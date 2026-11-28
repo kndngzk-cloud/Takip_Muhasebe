@@ -151,7 +151,9 @@
     // listede artik olmayan urunleri sepetten cikar
     Object.keys(sepet).forEach((id) => { if (!urunler.some((u) => u.id === +id)) delete sepet[id]; }); sepetYaz();
     const katSay = {}; urunler.forEach((u) => { if (u.kategori) katSay[u.kategori] = (katSay[u.kategori] || 0) + 1; });
-    const katlar = Object.keys(katSay).sort((a, b) => a.localeCompare(b, 'tr'));
+    // kategoriler alfabetik; ONCE_KAT'takiler en basta (bu sirayla)
+    const ONCE_KAT = ['makine testereleri'], once = (k) => { const i = ONCE_KAT.indexOf(k.toLocaleLowerCase('tr-TR').trim()); return i < 0 ? 99 : i; };
+    const katlar = Object.keys(katSay).sort((a, b) => once(a) - once(b) || a.localeCompare(b, 'tr'));
     const kdvNot = bilgi.fatura_secenek.includes('R') ? (bilgi.fatura_secenek.length > 1 ? 'Fiyatlar KDV hariçtir (faturalı siparişte KDV eklenir)' : `Fiyatlar KDV hariçtir · %${nfN.format(bilgi.kdv_orani * 100)} KDV eklenir`) : 'Fiyatlar size özel net fiyatlardır';
     $('#view').innerHTML = `
       ${bilgi.onay_bekleyen ? `<div class="card no-print" style="border-left:4px solid var(--orange);padding:10px 14px"><b>${bilgi.onay_bekleyen} siparişiniz onay bekliyor.</b> <a href="#" id="s-git">Siparişlerim</a></div>` : ''}
