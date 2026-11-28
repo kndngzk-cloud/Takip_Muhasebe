@@ -242,8 +242,8 @@
     const k = sepetKalem(); if (!k.length) return;
     const fs = bilgi.fatura_secenek;
     let ft = fs[0];
-    const ara = r2(k.reduce((a, x) => a + r2(x.m * x.u.fiyat), 0));
-    const toplamHtml = () => { const kdv = ft === 'R' ? r2(ara * bilgi.kdv_orani) : 0; return `<div class="tt"><span>Ara toplam</span><span>${tl(ara)}</span>${ft === 'R' ? `<span>KDV (%${nfN.format(bilgi.kdv_orani * 100)})</span><span>${tl(kdv)}</span>` : ''}<span class="b">Genel toplam</span><span class="b">${tl(ara + kdv)}</span></div>`; };
+    const araTop = r2(k.reduce((a, x) => a + r2(x.m * (x.u.fiyat || 0)), 0));
+    const toplamHtml = () => { const kdv = ft === 'R' ? r2(araTop * bilgi.kdv_orani) : 0; return `<div class="tt"><span>Ara toplam</span><span>${tl(araTop)}</span>${ft === 'R' ? `<span>KDV (%${nfN.format(bilgi.kdv_orani * 100)})</span><span>${tl(kdv)}</span>` : ''}<span class="b">Genel toplam</span><span class="b">${tl(araTop + kdv)}</span></div>`; };
     modal({
       title: 'Siparişi gözden geçirin',
       body: `<div class="table-wrap" style="margin-bottom:12px"><table class="tbl"><thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
@@ -261,7 +261,7 @@
           const b = e.currentTarget; b.disabled = true; b.textContent = 'Gönderiliyor…'; $('#o-m', m.el).textContent = '';
           try {
             const r = await cagir({ islem: 'siparis_ver', kalemler: k.map((x) => ({ urun_id: x.u.id, miktar: x.m })), fatura_tipi: ft, gonderim_sekli: $('#o-g', m.el)?.value || '', aciklama: $('#o-a', m.el).value });
-            sepet = {}; sepetYaz(); ara = ''; kat = ''; m.close();
+            m.close(); sepet = {}; sepetYaz(); ara = ''; kat = '';
             bilgi.onay_bekleyen += r.durum === 'Onay bekliyor' ? 1 : 0;
             modal({ title: 'Siparişiniz alındı', body: `<p style="font-size:16px">✓ ${r.fiyatsiz ? `Siparişiniz (fiyatı belli ürünler <b>${tl(r.genel_toplam)}</b>, ${r.fiyatsiz} ürünün fiyatı onayda belirlenecek)` : `<b>${tl(r.genel_toplam)}</b> tutarındaki siparişiniz`} ${r.durum === 'Onaylandı' ? `onaylandı${r.fis_no ? ` (Fiş ${r.fis_no})` : ''} ve hazırlanmaya alındı.` : 'firmamızın onayına gönderildi. Onaylanınca hazırlanmaya alınır.'}</p>`,
               foot: '<button class="btn primary" data-close id="o-tm">Siparişlerime git</button>', onMount: (m2) => { $('#o-tm', m2.el).addEventListener('click', () => { sekme = 'siparislerim'; ciz(); }); } });
