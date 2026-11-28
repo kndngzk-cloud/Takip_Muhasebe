@@ -1,6 +1,7 @@
 // Telefona / bilgisayara anlik bildirim (Web Push). Sunucu ici cagri (servis anahtari / yedek_token) ya da giris yapmis kullanici (yalniz kendine test).
 // body.konu: bildirim turu. Her cihaz push_abonelik.konular ile hangi turleri alacagini secer (bos = VARSAYILAN).
 // body.yapan: islemi yapan kullanici; o kullanicinin cihazlarina, "kendi" secili degilse gonderilmez.
+// body.kime: (sunucu ici) sadece bu kullanicinin cihazlarina gider, konu secimine bakilmaz (kisisel hatirlatmalar).
 import webpush from "npm:web-push@3.6.7";
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -32,7 +33,8 @@ Deno.serve(async (req) => {
     const et = String(body.etiket || "");
     const konu = String(body.konu || (/^(i|it|t)-/.test(et) ? "platform_iade" : et.startsWith("soru") ? "musteri_sorusu" : "platform_siparis"));
     const yapan = typeof body.yapan === "string" ? body.yapan : null;
-    const abone = kullanici ? tum : tum.filter((a: Record<string, any>) => {
+    const kime = !kullanici && typeof body.kime === "string" && body.kime ? body.kime : null;
+    const abone = kullanici ? tum : kime ? tum.filter((a: Record<string, any>) => a.kullanici_id === kime) : tum.filter((a: Record<string, any>) => {
       const k: string[] = Array.isArray(a.konular) ? a.konular : VARSAYILAN;
       return k.includes(konu) && !(yapan && a.kullanici_id === yapan && !k.includes("kendi"));
     });
