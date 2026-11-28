@@ -7678,7 +7678,7 @@ async function b2bTalep(t, sonra) {
       ${bek ? `<p class="tiny">Fiyatlar müşteriye özel fiyatlardan geldi. Burada değiştirirseniz sipariş yeni fiyatla açılır (müşterinin kayıtlı fiyatı değişmez). Onaylayınca sipariş “Beklemede” olarak açılır ve cariye işlenir; stoktan sevk edince düşer.</p>
         <div class="field"><label>Reddederseniz nedeni (müşteri görür)</label><input class="input" id="bt-red" placeholder="Örn. Ürün stokta yok, telefonla görüşelim"></div>` : ''}`,
     foot: bek ? '<button class="btn" data-close>Kapat</button><button class="btn red" id="bt-r">Reddet</button><button class="btn green" id="bt-ok">Onayla, siparişi aç</button>'
-      : `<button class="btn" data-close>Kapat</button>${t.siparis_id ? `<button class="btn primary" id="bt-sip">Siparişi aç</button>` : ''}`,
+      : `<button class="btn" data-close>Kapat</button>${isAdmin() && ['Reddedildi', 'İptal'].includes(t.durum) ? `<button class="btn red" id="bt-sil">${icon('trash')}Kaydı sil</button>` : ''}${t.siparis_id ? `<button class="btn primary" id="bt-sip">Siparişi aç</button>` : ''}`,
     onMount: (m) => {
       const kdvO = t.fatura_tipi === 'R' ? num(t.kdv_orani) : 0;
       const top = () => { const a = kal.reduce((s, k) => s + Math.round(num(k.miktar) * num(k.birim_fiyat) * 100) / 100, 0); $('#bt-top', m.el).innerHTML = `Ara toplam <b>${fmtTL(a)}</b>${kdvO ? ` · KDV ${fmtTL(a * kdvO)}` : ''} · Genel toplam <b>${fmtTL(a + Math.round(a * kdvO * 100) / 100)}</b>`; };
@@ -7689,6 +7689,12 @@ async function b2bTalep(t, sonra) {
         $(`[data-tt="${i}"]`, m.el).textContent = fmtTL(num(kal[i].miktar) * num(kal[i].birim_fiyat)); top();
       }));
       $('#bt-sip', m.el)?.addEventListener('click', () => { m.close(); go(`#/siparis/${t.siparis_id}`); });
+      // reddedilen / iptal edilen talep kaydi: tamamen silinir, musterinin portalindan da kalkar
+      $('#bt-sil', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        if (!(await confirmBox('Kayıt silinsin mi?', `Bayi siparişi #${t.id} (${t.durum.toLocaleLowerCase('tr-TR')}) kalıcı olarak silinir; müşterinin portalından da kalkar. Geri alınamaz.`, 'Sil', true))) return;
+        await api.rpc('b2b_talep_sil', { p_id: t.id });
+        m.close(); toast('Kayıt silindi', 'ok'); sonra && sonra();
+      }).catch(fail));
       $('#bt-r', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
         if (!(await confirmBox('Sipariş reddedilsin mi?', 'Müşteri portalda “Reddedildi” olarak görür.', 'Reddet', true))) return;
         await api.rpc('b2b_talep_reddet', { p_id: t.id, p_neden: $('#bt-red', m.el).value });
@@ -7730,7 +7736,7 @@ async function viewB2B() {
   $$('[data-c]').forEach((r) => (r.onclick = () => go(`#/cari/${r.dataset.c}`)));
 }
 
-const APP_V = '2.75';
+const APP_V = '2.76';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

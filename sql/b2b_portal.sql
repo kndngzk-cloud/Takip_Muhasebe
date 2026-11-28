@@ -160,3 +160,14 @@ create table if not exists public.b2b_urun_secimi (
   urunler bigint[] not null default '{}',
   guncelleme timestamptz not null default now()
 );
+
+-- Reddedilen / iptal edilen bayi talebinin kaydini siler (sadece yonetici). Musterinin portalinda da kaybolur.
+create or replace function public.b2b_talep_sil(p_id bigint)
+returns void language plpgsql security definer set search_path to '' as $$
+begin
+  if not private.is_admin() then raise exception 'Bu işlemi sadece yönetici yapabilir.'; end if;
+  delete from public.b2b_talepler where id = p_id and durum in ('Reddedildi', 'İptal');
+  if not found then raise exception 'Sadece reddedilen ya da iptal edilen siparişler silinebilir.'; end if;
+end $$;
+revoke execute on function public.b2b_talep_sil(bigint) from anon, public;
+grant execute on function public.b2b_talep_sil(bigint) to authenticated;
