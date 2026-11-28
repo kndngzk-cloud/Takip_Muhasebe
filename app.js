@@ -107,6 +107,7 @@ const ICON = {
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
@@ -496,7 +497,7 @@ function toast(msg, type = '') {
 }
 function fail(e) { console.error(e); toast(e.message || String(e), 'err'); }
 
-function modal({ title, body, foot = '', onMount, wide = false }) {
+function modal({ title, body, foot = '', onMount, onClose, wide = false }) {
   const ov = document.createElement('div');
   ov.className = 'overlay';
   // pencere disina tiklamak kapatmaz (yazilanlar kaybolmasin); alt tarafta Vazgec/Kapat varsa ustteki X de gizlenir
@@ -504,7 +505,7 @@ function modal({ title, body, foot = '', onMount, wide = false }) {
   ov.innerHTML = `<div class="sheet" style="${wide ? 'max-width:900px' : ''}">
       <div class="sh-head"><h3>${esc(title)}</h3>${altKapat ? '' : `<button class="icon-btn" data-close>${icon('x')}</button>`}</div>
       <div class="sh-body">${body}</div>${foot ? `<div class="sh-foot">${foot}</div>` : ''}</div>`;
-  const close = () => { ov.remove(); if (!$('#modal-root .overlay')) document.body.style.overflow = ''; };
+  const close = () => { ov.remove(); if (!$('#modal-root .overlay')) document.body.style.overflow = ''; onClose && onClose(); };
   ov.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
   $('#modal-root').appendChild(ov);
   document.body.style.overflow = 'hidden';
@@ -7567,16 +7568,77 @@ async function b2bUrunSecimi(c) {
     }
   });
 }
+// Hassas bilgi gostermeden once kimlik dogrulama: bu cihazin parmak izi / Face ID'si (WebAuthn), yoksa program sifresi.
+// Not: cihaz uzerinde bir onay adimidir; asil koruma sunucudaki yonetici kontroludur.
+const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+// cihazda parmak izi / Face ID var mi: onceden ogrenilir (Safari dogrulamayi ancak dokunusun hemen ardindan acar)
+let bioVar = null;
+try { window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then((v) => { bioVar = !!v; }, () => { bioVar = false; }); } catch { bioVar = false; }
+async function kimlikDogrula(neden) {
+  const u = api.session?.user || {}, anahtar = `ssc_bio_${u.id || ''}`;
+  let bio = bioVar;
+  if (bio === null) { try { bio = !!window.PublicKeyCredential && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { bio = false; } }
+  if (bio) {
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      let id = null; try { id = localStorage.getItem(anahtar); } catch {}
+      if (!id) { // bu cihazda ilk kullanim: parmak izi / Face ID kaydi (kayit sirasinda da dogrulama istenir)
+        const c = await navigator.credentials.create({ publicKey: { challenge, rp: { name: 'Sipariş Stok Cari' },
+          user: { id: new TextEncoder().encode(String(u.id || 'kullanici')), name: u.email || 'kullanici', displayName: u.user_metadata?.ad || u.email || 'Kullanıcı' },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+        try { localStorage.setItem(anahtar, b64u(c.rawId)); } catch {}
+        return true;
+      }
+      await navigator.credentials.get({ publicKey: { challenge, allowCredentials: [{ type: 'public-key', id: unb64u(id) }], userVerification: 'required', timeout: 60000 } });
+      return true;
+    } catch (e) { console.warn('biyometrik', e); /* iptal ya da kayit silinmis: program sifresiyle devam */ }
+  }
+  return new Promise((res) => modal({
+    title: 'Kimliğinizi doğrulayın',
+    body: `<p class="small" style="margin:0 0 10px">${esc(neden)} için ${bio ? 'parmak izi / Face ID doğrulanamadı; ' : ''}programa giriş şifrenizi yazın.</p>
+      <div class="field"><label>Şifreniz (${esc(u.email || '')})</label><input class="input" type="password" id="kd-s" autocomplete="current-password"></div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="kd-ok">Doğrula</button>',
+    onClose: () => res(false),
+    onMount: (m) => {
+      const ok = () => busy($('#kd-ok', m.el), async () => {
+        await api.auth('token?grant_type=password', { email: u.email, password: $('#kd-s', m.el).value }); // sadece dogrulama; oturum degismez
+        res(true); m.close();
+      }).catch(() => toast('Şifre hatalı', 'err'));
+      $('#kd-ok', m.el).onclick = ok;
+      $('#kd-s', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+      setTimeout(() => $('#kd-s', m.el)?.focus(), 50);
+    }
+  }));
+}
+// Bayi portali kullanicisinin kayitli sifresi (yonetici). Cevrimdisi kuyruga / onbellege girmemesi icin dogrudan istek.
+async function b2bSifreGetir(id) {
+  if (!navigator.onLine) throw new Error('Şifreyi görmek için internet bağlantısı gerekli');
+  if (api.session && api.session.expires_at - Date.now() < 60000) await api.refresh();
+  const r = await fetch(`${CFG.url}/rest/v1/rpc/b2b_sifre_goster`, { method: 'POST', headers: { apikey: CFG.key, Authorization: `Bearer ${api.session?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_id: id }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.message || 'Şifre alınamadı');
+  return j;
+}
 async function b2bKullanicilar(c) {
   if (!isAdmin()) return toast('Bayi portalı kullanıcılarını sadece yönetici düzenleyebilir', 'err');
   const lst = await api.get('b2b_kullanicilari', `select=id,cari_id,ad,kullanici,aktif,yetkiler,son_giris,olusturma&cari_id=eq.${c.id}&order=id.asc`);
   const mesaj = (u, sifre) => `Merhaba ${u.ad},\n${state.ayarlar?.firma_adi || 'Firmamızın'} bayi portalına buradan girebilirsiniz:\n${bayiUrl()}\n\nKullanıcı adı: ${u.kullanici}\n${sifre ? `Şifre: ${sifre}` : 'Şifrenizi ayrıca ileteceğim.'}\n\nPortaldan size özel fiyatlarla sipariş verebilir${u.yetkiler?.ekstre_r || u.yetkiler?.ekstre_gr ? ', cari hesabınızı görebilir' : ''}${u.yetkiler?.kart_odeme ? ', kartla ödeme yapabilir' : ''}siniz. Telefonda Paylaş → “Ana Ekrana Ekle” ile uygulama gibi kullanabilirsiniz. Şifrenizi portalda “Hesabım”dan değiştirebilirsiniz.`;
   const kurulum = (u, sifre) => modal({
     title: `${u.ad} · portal bilgileri`,
-    body: `<p class="small" style="margin:0 0 10px">Bu bilgileri müşteriye gönderin. ${sifre ? '<b>Şifre bir daha gösterilmez</b>; unutulursa yeni şifre belirlersiniz.' : ''}</p>
+    body: `<p class="small" style="margin:0 0 10px">Bu bilgileri müşteriye gönderin.${sifre ? '' : ' Şifreyi mesaja eklemek için <b>Şifreyi göster</b>e basın (parmak izi / Face ID ister).'}</p>
       <div class="card" style="margin:0 0 10px;white-space:pre-line;font-size:15px">${esc(mesaj(u, sifre))}</div>`,
-    foot: `<button class="btn" data-close>Kapat</button><button class="btn" id="kr-kp">Kopyala</button><a class="btn green" target="_blank" rel="noopener" href="https://wa.me/${(c.telefon || '').replace(/\D/g, '').replace(/^0/, '90').replace(/^(5\d{9})$/, '90$1')}?text=${encodeURIComponent(mesaj(u, sifre))}">WhatsApp ile gönder</a>`,
-    onMount: (m) => { $('#kr-kp', m.el).onclick = async () => { try { await navigator.clipboard.writeText(mesaj(u, sifre)); toast('Kopyalandı', 'ok'); } catch { toast('Kopyalanamadı', 'err'); } }; }
+    foot: `<button class="btn" data-close>Kapat</button>${sifre ? '' : `<button class="btn" id="kr-sg">${icon('lock')}Şifreyi göster</button>`}<button class="btn" id="kr-kp">Kopyala</button><a class="btn green" target="_blank" rel="noopener" href="https://wa.me/${(c.telefon || '').replace(/\D/g, '').replace(/^0/, '90').replace(/^(5\d{9})$/, '90$1')}?text=${encodeURIComponent(mesaj(u, sifre))}">WhatsApp ile gönder</a>`,
+    onMount: (m) => {
+      $('#kr-kp', m.el).onclick = async () => { try { await navigator.clipboard.writeText(mesaj(u, sifre)); toast('Kopyalandı', 'ok'); } catch { toast('Kopyalanamadı', 'err'); } };
+      $('#kr-sg', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        if (!(await kimlikDogrula(`${u.ad} kullanıcısının şifresini görmek`))) return;
+        const s = await b2bSifreGetir(u.id);
+        if (!s) return toast('Bu kullanıcının şifresi kayıtlı değil (bu özellikten önce belirlendi ya da müşteri portalda değiştirdi). “Yeni şifre” ile belirleyin; sonra burada görünür.', 'err');
+        m.close(); kurulum(u, s);
+      }).catch(fail));
+    }
   });
   const yeniden = () => { $('#modal-root').innerHTML = ''; document.body.style.overflow = ''; b2bKullanicilar(c); };
   const yetkiDuzenle = (u) => modal({
@@ -7736,7 +7798,7 @@ async function viewB2B() {
   $$('[data-c]').forEach((r) => (r.onclick = () => go(`#/cari/${r.dataset.c}`)));
 }
 
-const APP_V = '2.76';
+const APP_V = '2.77';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

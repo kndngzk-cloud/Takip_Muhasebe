@@ -171,3 +171,54 @@ begin
 end $$;
 revoke execute on function public.b2b_talep_sil(bigint) from anon, public;
 grant execute on function public.b2b_talep_sil(bigint) to authenticated;
+-- Bayi portali sifresinin yoneticinin gorebilecegi SIFRELI kopyasi (giris yine sifre_hash ile yapilir).
+-- Anahtar Supabase Vault'ta (b2b_sifre_anahtari); sifre_sakli sutunu istemcilere acik degil (sutun yetkisi yok).
+-- Musteri sifresini portalda kendisi degistirirse kopya silinir (yonetici musterinin kendi sectigi sifreyi goremez).
+alter table public.b2b_kullanicilari add column if not exists sifre_sakli bytea;
+do $$ begin
+  if not exists (select 1 from vault.secrets where name = 'b2b_sifre_anahtari') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'b2b_sifre_anahtari', 'Bayi portali sifrelerinin yonetici tarafindan gorulebilen sifreli kopyasi');
+  end if;
+end $$;
+create or replace function private.b2b_anahtar() returns text language sql stable security definer set search_path to '' as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'b2b_sifre_anahtari' limit 1
+$$;
+revoke all on function private.b2b_anahtar() from public, anon, authenticated;
+
+create or replace function public.b2b_kullanici_ayarla(p_id bigint, p_kullanici text, p_sifre text)
+returns void language plpgsql security definer set search_path to '' as $$
+begin
+  if not private.is_admin() then raise exception 'Bu işlem için yönetici olmalısınız.'; end if;
+  if coalesce(trim(p_kullanici), '') = '' then raise exception 'Kullanıcı adı girin.'; end if;
+  if p_sifre is not null and length(p_sifre) < 6 then raise exception 'Şifre en az 6 karakter olmalı.'; end if;
+  if exists (select 1 from public.b2b_kullanicilari where lower(kullanici) = lower(trim(p_kullanici)) and id <> p_id) then raise exception 'Bu kullanıcı adı başkasında kullanılıyor.'; end if;
+  update public.b2b_kullanicilari set kullanici = lower(trim(p_kullanici)),
+    sifre_hash = case when p_sifre is null then sifre_hash else extensions.crypt(p_sifre, extensions.gen_salt('bf')) end,
+    sifre_sakli = case when p_sifre is null then sifre_sakli else extensions.pgp_sym_encrypt(p_sifre, private.b2b_anahtar()) end,
+    token = case when p_sifre is null then token else replace(gen_random_uuid()::text, '-', '') end
+  where id = p_id;
+end $$;
+
+create or replace function public.b2b_sifre_degistir(p_token text, p_eski text, p_yeni text)
+returns text language plpgsql security definer set search_path to '' as $$
+declare t text;
+begin
+  if length(coalesce(p_yeni, '')) < 6 then raise exception 'Yeni şifre en az 6 karakter olmalı.'; end if;
+  update public.b2b_kullanicilari set sifre_hash = extensions.crypt(p_yeni, extensions.gen_salt('bf')), sifre_sakli = null, token = replace(gen_random_uuid()::text, '-', '')
+   where token = p_token and aktif and sifre_hash = extensions.crypt(p_eski, sifre_hash)
+   returning token into t;
+  return t;
+end $$;
+
+-- yonetici: kullanicinin sifresini gosterir (kayitli kopya yoksa null)
+create or replace function public.b2b_sifre_goster(p_id bigint)
+returns text language plpgsql security definer set search_path to '' as $$
+declare s bytea;
+begin
+  if not private.is_admin() then raise exception 'Bu işlem için yönetici olmalısınız.'; end if;
+  select sifre_sakli into s from public.b2b_kullanicilari where id = p_id;
+  if s is null then return null; end if;
+  return extensions.pgp_sym_decrypt(s, private.b2b_anahtar());
+end $$;
+revoke execute on function public.b2b_sifre_goster(bigint) from anon, public;
+grant execute on function public.b2b_sifre_goster(bigint) to authenticated;
