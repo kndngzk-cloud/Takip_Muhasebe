@@ -7674,7 +7674,7 @@ async function b2bTalep(t, sonra) {
           <td class="r">${bek ? `<input class="input" data-f="${i}" inputmode="decimal" value="${k.birim_fiyat === null ? '' : fmtN(k.birim_fiyat)}" ${k.birim_fiyat === null ? 'placeholder="Fiyat girin" style="width:110px;text-align:right;border-color:var(--orange)"' : 'style="width:110px;text-align:right"'}>${k.birim_fiyat === null ? '<div class="tiny" style="color:var(--orange)">portalda fiyatsız</div>' : ''}` : fmtTL(k.birim_fiyat)}</td>
           <td class="r" data-tt="${i}">${fmtTL(num(k.miktar) * num(k.birim_fiyat))}</td></tr>`; }).join('')}</tbody></table></div>
       <div id="bt-top" class="small" style="text-align:right;margin-top:8px"></div>
-      ${bek && kal.some((k) => k.birim_fiyat === null) ? '<div class="card" style="padding:10px 14px;margin:10px 0;border-left:4px solid var(--orange)"><b>Fiyatı olmayan ürün var.</b> Müşteri bu ürünleri portalda fiyatsız gördü; onaylamadan önce turuncu kutulara fiyat girin.</div>' : ''}
+      ${bek && kal.some((k) => k.birim_fiyat === null) ? '<div class="card" style="padding:10px 14px;margin:10px 0;border-left:4px solid var(--orange)"><b>Fiyatı olmayan ürün var.</b> Müşteri bu ürünleri portalda fiyatsız gördü; onaylamadan önce turuncu kutulara fiyat girin.<label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="bt-mf" checked style="margin-top:3px"> <span class="small">Girdiğim fiyatları bu müşterinin <b>özel fiyatı</b> olarak kaydet (sonraki siparişlerde portalda bu fiyatla görünür)</span></label></div>' : ''}
       ${bek ? `<p class="tiny">Fiyatlar müşteriye özel fiyatlardan geldi. Burada değiştirirseniz sipariş yeni fiyatla açılır (müşterinin kayıtlı fiyatı değişmez). Onaylayınca sipariş “Beklemede” olarak açılır ve cariye işlenir; stoktan sevk edince düşer.</p>
         <div class="field"><label>Reddederseniz nedeni (müşteri görür)</label><input class="input" id="bt-red" placeholder="Örn. Ürün stokta yok, telefonla görüşelim"></div>` : ''}`,
     foot: bek ? '<button class="btn" data-close>Kapat</button><button class="btn red" id="bt-r">Reddet</button><button class="btn green" id="bt-ok">Onayla, siparişi aç</button>'
@@ -7700,7 +7700,10 @@ async function b2bTalep(t, sonra) {
         if (kal.some((k) => !(num(k.miktar) > 0) || !(num(k.birim_fiyat) >= 0))) throw new Error('Miktar ve fiyatları kontrol edin');
         const degisti = kal.some((k, i) => num(k.miktar) !== num(t.kalemler[i].miktar) || t.kalemler[i].birim_fiyat === null || num(k.birim_fiyat) !== num(t.kalemler[i].birim_fiyat));
         const r = await api.rpc('b2b_talep_onayla', { p_id: t.id, p_kalemler: degisti ? kal.map((k) => ({ urun_id: k.urun_id, miktar: num(k.miktar), birim_fiyat: num(k.birim_fiyat) })) : null });
-        cache.dirty('cariler'); m.close(); toast(`Sipariş açıldı · Fiş ${r.fis_no}`, 'ok'); go(`#/siparis/${r.id}`);
+        // fiyatsiz gelen urunlere girilen fiyatlar: istenirse musteriye ozel fiyat olarak kaydedilir (TL)
+        const yeniMf = $('#bt-mf', m.el)?.checked ? kal.filter((k, i) => t.kalemler[i].birim_fiyat === null && num(k.birim_fiyat) > 0).map((k) => ({ cari_id: t.cari_id, urun_id: k.urun_id, fiyat: num(k.birim_fiyat), para_birimi: 'TRY', tarih: today() })) : [];
+        if (yeniMf.length) await api.insert('musteri_fiyatlari', Object.values(Object.fromEntries(yeniMf.map((x) => [x.urun_id, x]))), { upsert: true, onConflict: 'cari_id,urun_id' }).catch((er) => toast(`Sipariş açıldı ama özel fiyatlar kaydedilemedi: ${er.message}`, 'err'));
+        cache.dirty('cariler'); m.close(); toast(`Sipariş açıldı · Fiş ${r.fis_no}${yeniMf.length ? ` · ${yeniMf.length} özel fiyat kaydedildi` : ''}`, 'ok'); go(`#/siparis/${r.id}`);
       }).catch(fail));
     }
   });
@@ -7727,7 +7730,7 @@ async function viewB2B() {
   $$('[data-c]').forEach((r) => (r.onclick = () => go(`#/cari/${r.dataset.c}`)));
 }
 
-const APP_V = '2.74';
+const APP_V = '2.75';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

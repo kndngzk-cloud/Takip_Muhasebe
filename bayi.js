@@ -349,8 +349,8 @@
   async function hesapCiz() {
     const y = bilgi.yetkiler, tipler = [y.ekstre_r && 'R', y.ekstre_gr && 'GR'].filter(Boolean);
     // iki hesabi da gorebiliyorsa: R ve GR ayni tabloda (TUM)
-    const sekmeler = tipler.length > 1 ? [...tipler, 'TUM'] : tipler;
-    if (!sekmeler.includes(eTip)) eTip = tipler[0];
+    const sekmeler = tipler.length > 1 ? ['TUM', ...tipler] : tipler;
+    if (!sekmeler.includes(eTip)) eTip = sekmeler[0]; // ilk acilista birlesik gorunum
     const tum = eTip === 'TUM', tipAd = (t) => (t === 'R' ? 'Faturalı' : t === 'GR' ? 'Faturasız' : 'Faturalı + Faturasız');
     const no = cizNo; yukleniyor();
     let d;
