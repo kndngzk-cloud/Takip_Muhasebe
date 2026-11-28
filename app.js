@@ -7692,7 +7692,7 @@ async function b2bTalep(t, sonra) {
       // reddedilen / iptal edilen talep kaydi: tamamen silinir, musterinin portalindan da kalkar
       $('#bt-sil', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
         if (!(await confirmBox('Kayıt silinsin mi?', `Bayi siparişi #${t.id} (${t.durum.toLocaleLowerCase('tr-TR')}) kalıcı olarak silinir; müşterinin portalından da kalkar. Geri alınamaz.`, 'Sil', true))) return;
-        await api.rpc('b2b_talep_sil', { p_id: t.id });
+        await api.rpc('b2b_talep_sil', { p_id: t.id }).catch((er) => { throw /b2b_talep_sil|PGRST202|could not find/i.test(er.message) ? new Error('Silme özelliği veritabanında henüz etkin değil (b2b_talep_sil fonksiyonu eklenmeli).') : er; });
         m.close(); toast('Kayıt silindi', 'ok'); sonra && sonra();
       }).catch(fail));
       $('#bt-r', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
