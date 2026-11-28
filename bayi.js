@@ -23,6 +23,7 @@
     kart: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
     kisi: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
     yaz: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    ara: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>'
   };
   const ik = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">${IK[n]}</svg>`;
@@ -141,56 +142,101 @@
   /* ---------- Sipariş ver ---------- */
   const STOK = { Var: 'b-green', Az: 'b-orange', Yok: 'b-red', Yolda: 'b-blue' };
   const STOK_AD = { Var: 'Stokta', Az: 'Az stok', Yok: 'Stokta yok', Yolda: 'Yolda' };
-  let ara = '', kat = '', sadeceSepet = false;
+  // Siparis ekrani: urunler acilista listelenmez. Musteri arar ya da kategori secer; secilenler "Sepetiniz"de toplanir.
+  let ara = '', kat = '';
+  const ARA_MIN = 2, SONUC_MAX = 60;
   async function siparisCiz() {
     const no = cizNo;
     if (!urunler) { yukleniyor(); try { urunler = (await cagir({ islem: 'urunler' })).urunler; } catch (e) { return eski(no) || hataGoster(e); } if (eski(no)) return; }
     // listede artik olmayan urunleri sepetten cikar
     Object.keys(sepet).forEach((id) => { if (!urunler.some((u) => u.id === +id)) delete sepet[id]; }); sepetYaz();
-    const katlar = [...new Set(urunler.map((u) => u.kategori).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+    const katSay = {}; urunler.forEach((u) => { if (u.kategori) katSay[u.kategori] = (katSay[u.kategori] || 0) + 1; });
+    const katlar = Object.keys(katSay).sort((a, b) => a.localeCompare(b, 'tr'));
     const kdvNot = bilgi.fatura_secenek.includes('R') ? (bilgi.fatura_secenek.length > 1 ? 'Fiyatlar KDV hariçtir (faturalı siparişte KDV eklenir)' : `Fiyatlar KDV hariçtir · %${nfN.format(bilgi.kdv_orani * 100)} KDV eklenir`) : 'Fiyatlar size özel net fiyatlardır';
     $('#view').innerHTML = `
       ${bilgi.onay_bekleyen ? `<div class="card no-print" style="border-left:4px solid var(--orange);padding:10px 14px"><b>${bilgi.onay_bekleyen} siparişiniz onay bekliyor.</b> <a href="#" id="s-git">Siparişlerim</a></div>` : ''}
-      <div class="card" style="padding:10px;display:flex;gap:8px;align-items:center">
-        <input class="input" id="s-ara" placeholder="Ürün adı ya da kodu ile ara" value="${esc(ara)}" style="flex:1;min-width:0" autocomplete="off">
+      <div class="card sp-ara">
+        <div class="sp-baslik">Yeni sipariş</div>
+        <div class="sp-kutu">${ik('ara')}<input class="input" id="s-ara" type="search" placeholder="Ürün adı ya da kodu yazın" value="${esc(ara)}" autocomplete="off" enterkeyhint="search">
+          <button class="sp-temizle" id="s-tmz" aria-label="Aramayı temizle" ${ara ? '' : 'hidden'}>${ik('x')}</button></div>
+        ${katlar.length ? `<div class="sp-kat-bas">Kategoriler</div><div class="sp-katlar" id="s-kat">${katlar.map((k) => `<button class="sp-kat ${kat === k ? 'on' : ''}" data-k="${esc(k)}"><span>${esc(k)}</span><small>${katSay[k]} ürün</small></button>`).join('')}</div>` : ''}
+        <p class="tiny" style="margin:10px 0 0">${kdvNot}. Size tanımlı ${urunler.length} ürün var.</p>
       </div>
-      ${katlar.length > 1 ? `<div class="chips" id="s-kat"><button class="chip ${!kat ? 'on' : ''}" data-k="">Tümü</button>${katlar.map((k) => `<button class="chip ${kat === k ? 'on' : ''}" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
-      <p class="tiny" style="margin:0 4px 8px">${kdvNot}. Fiyatlar firmamızca belirlenmiştir.</p>
-      <div class="list" id="s-liste"></div>
+      <div id="s-sonuc"></div>
+      <div id="s-sepet"></div>
       <div id="s-bar"></div>`;
     $('#s-git')?.addEventListener('click', (e) => { e.preventDefault(); sekme = 'siparislerim'; ciz(); });
-    $('#s-ara').oninput = (e) => { ara = e.target.value; listeCiz(); };
-    $('#s-kat')?.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; kat = b.dataset.k; $$('#s-kat .chip').forEach((x) => x.classList.toggle('on', x === b)); listeCiz(); });
-    listeCiz(); barCiz();
+    $('#s-ara').oninput = (e) => { ara = e.target.value; if (ara.trim()) kat = ''; $$('#s-kat .sp-kat').forEach((x) => x.classList.toggle('on', x.dataset.k === kat)); $('#s-tmz').hidden = !ara; sonucCiz(); };
+    $('#s-tmz').onclick = () => { ara = ''; $('#s-ara').value = ''; $('#s-tmz').hidden = true; sonucCiz(); $('#s-ara').focus(); };
+    $('#s-kat')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      kat = kat === b.dataset.k ? '' : b.dataset.k; ara = ''; $('#s-ara').value = ''; $('#s-tmz').hidden = true;
+      $$('#s-kat .sp-kat').forEach((x) => x.classList.toggle('on', x.dataset.k === kat)); sonucCiz();
+      if (kat) $('#s-sonuc').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    sonucCiz(); sepetCiz(); barCiz();
   }
   const fiyatAlt = (u) => (u.pb !== 'TRY' && u.doviz_fiyat ? `<span class="tiny">${pbF(u.doviz_fiyat, u.pb)} × ${nfN.format(u.kur)} kur</span>` : '');
-  function listeCiz() {
-    const q = ara.trim().toLocaleLowerCase('tr-TR');
-    const f = urunler.filter((u) => (!kat || u.kategori === kat) && (!sadeceSepet || sepet[u.id]) && (!q || `${u.ad} ${u.kod}`.toLocaleLowerCase('tr-TR').includes(q)));
-    $('#s-liste').innerHTML = f.length ? f.slice(0, 300).map((u) => `<div class="ur ${sepet[u.id] ? 'secili' : ''}" data-u="${u.id}">
-        <div style="flex:1;min-width:0"><div class="ad">${esc(u.ad)}</div>
-          <div class="alt">${u.kod ? `<span>${esc(u.kod)}</span>` : ''}${u.stok ? `<span class="badge ${STOK[u.stok]}">${STOK_AD[u.stok]}</span>` : ''}${u.kosul ? `<span>${esc(u.kosul)}</span>` : ''}</div>
-          <div style="margin-top:4px">${u.fiyat === null ? '<span class="fy" style="color:var(--muted);font-size:14px">Fiyat onayda bildirilir</span>' : `<span class="fy">${tl(u.fiyat)}</span> <span class="tiny">/ ${esc(u.birim)}</span> ${fiyatAlt(u)}`}</div></div>
-        <div class="adet"><button data-e="-1" aria-label="azalt">−</button><input class="input" inputmode="decimal" value="${sepet[u.id] ? nfN.format(sepet[u.id]) : ''}" placeholder="0" aria-label="miktar"><button data-e="1" aria-label="artır">+</button></div></div>`).join('')
-      : `<div class="empty">${urunler.length ? 'Aramanıza uygun ürün yok.' : 'Size tanımlı ürün fiyatı henüz yok. Lütfen firmamızla iletişime geçin.'}</div>`;
-    $$('#s-liste .ur').forEach((row) => {
+  const fiyatYaz = (u) => (u.fiyat === null ? '<span class="fy" style="color:var(--text-2);font-size:13.5px">Fiyat onayda bildirilir</span>' : `<span class="fy">${tl(u.fiyat)}</span> <span class="tiny">/ ${esc(u.birim)}</span> ${fiyatAlt(u)}`);
+  const urunSatir = (u, sepette) => `<div class="ur ${sepet[u.id] ? 'secili' : ''}" data-u="${u.id}">
+      <div style="flex:1;min-width:0"><div class="ad">${esc(u.ad)}</div>
+        <div class="alt">${u.kod ? `<span>${esc(u.kod)}</span>` : ''}${u.stok ? `<span class="badge ${STOK[u.stok]}">${STOK_AD[u.stok]}</span>` : ''}${u.kosul ? `<span>${esc(u.kosul)}</span>` : ''}</div>
+        <div style="margin-top:4px">${fiyatYaz(u)}${sepette && u.fiyat !== null ? ` <span class="tiny">· tutar <b>${tl(r2(sepet[u.id] * u.fiyat))}</b></span>` : ''}</div></div>
+      ${sepette ? `<button class="sp-sil" data-sil aria-label="Sepetten çıkar">${ik('x')}</button>` : ''}
+      <div class="adet"><button data-e="-1" aria-label="azalt">−</button><input class="input" inputmode="decimal" value="${sepet[u.id] ? nfN.format(sepet[u.id]) : ''}" placeholder="0" aria-label="miktar"><button data-e="1" aria-label="artır">+</button></div></div>`;
+  function satirBagla(kap) {
+    $$('.ur', kap).forEach((row) => {
       const id = +row.dataset.u, inp = $('input', row);
-      const ayarla = (v) => { v = r2(Math.max(0, v)); if (v > 0) sepet[id] = v; else delete sepet[id]; inp.value = v > 0 ? nfN.format(v) : ''; row.classList.toggle('secili', v > 0); sepetYaz(); barCiz(); };
+      const ayarla = (v) => {
+        v = r2(Math.max(0, v)); const vardi = !!sepet[id];
+        if (v > 0) sepet[id] = v; else delete sepet[id];
+        inp.value = v > 0 ? nfN.format(v) : ''; row.classList.toggle('secili', v > 0); sepetYaz();
+        // sonuc listesindeki satir yerinde kalir; sepet bolumu yeniden cizilir
+        if (kap.id === 's-sonuc' || vardi !== v > 0) sepetCiz(); else sepetCiz(true);
+        if (kap.id === 's-sepet') { const s = $(`#s-sonuc .ur[data-u="${id}"]`); if (s) { $('input', s).value = v > 0 ? nfN.format(v) : ''; s.classList.toggle('secili', v > 0); } }
+        barCiz();
+      };
       $$('[data-e]', row).forEach((b) => (b.onclick = () => ayarla((sepet[id] || 0) + Number(b.dataset.e))));
+      $('[data-sil]', row)?.addEventListener('click', () => ayarla(0));
       inp.onchange = () => ayarla(sayi(inp.value) || 0);
       inp.onfocus = () => inp.select();
     });
   }
+  function sonucCiz() {
+    const kap = $('#s-sonuc'); if (!kap) return;
+    const q = ara.trim().toLocaleLowerCase('tr-TR');
+    if (!kat && q.length < ARA_MIN) { kap.innerHTML = q ? '<p class="tiny" style="margin:0 6px 10px">Aramak için en az 2 harf yazın.</p>' : ''; return; }
+    const f = urunler.filter((u) => (!kat || u.kategori === kat) && (!q || `${u.ad} ${u.kod}`.toLocaleLowerCase('tr-TR').includes(q)));
+    const bas = kat && !q ? esc(kat) : `“${esc(ara.trim())}” için sonuçlar`;
+    kap.innerHTML = `<div class="section-title sp-st"><span>${bas} <span class="tiny">(${f.length})</span></span><button class="btn sm" id="s-kapat">Kapat</button></div>
+      <div class="list">${f.length ? f.slice(0, SONUC_MAX).map((u) => urunSatir(u)).join('') + (f.length > SONUC_MAX ? `<div class="empty">İlk ${SONUC_MAX} ürün gösteriliyor; aramayı daraltın.</div>` : '') : '<div class="empty">Aramanıza uygun ürün bulunamadı.</div>'}</div>`;
+    $('#s-kapat').onclick = () => { ara = ''; kat = ''; const i = $('#s-ara'); if (i) i.value = ''; $('#s-tmz').hidden = true; $$('#s-kat .sp-kat').forEach((x) => x.classList.remove('on')); sonucCiz(); };
+    satirBagla(kap);
+  }
+  function sepetCiz(sadeceTutar) {
+    const kap = $('#s-sepet'); if (!kap) return;
+    const k = sepetKalem();
+    if (sadeceTutar && k.length) { // miktar degisti: sadece tutarlari guncelle (odak kaybolmasin)
+      k.forEach((x) => { const r = $(`.ur[data-u="${x.u.id}"] .alt + div`, kap); if (r) r.innerHTML = `${fiyatYaz(x.u)}${x.u.fiyat !== null ? ` <span class="tiny">· tutar <b>${tl(r2(x.m * x.u.fiyat))}</b></span>` : ''}`; });
+      const t = $('#s-sp-top', kap); if (t) t.innerHTML = sepetToplamHtml(k); return;
+    }
+    kap.innerHTML = `<div class="section-title sp-st"><span>Sepetiniz ${k.length ? `<span class="tiny">(${k.length} ürün)</span>` : ''}</span>${k.length ? '<button class="btn sm" id="s-bosalt">Sepeti boşalt</button>' : ''}</div>
+      ${k.length ? `<div class="list">${k.map((x) => urunSatir(x.u, true)).join('')}<div class="sp-top" id="s-sp-top">${sepetToplamHtml(k)}</div></div>`
+        : `<div class="card sp-bos">${ik('sepet')}<div><b>Sepetiniz boş</b><div class="tiny">Yukarıdan ürün arayın ya da bir kategori seçin, miktarı girerek sepete ekleyin.</div></div></div>`}`;
+    $('#s-bosalt')?.addEventListener('click', () => { if (!confirm('Sepetteki tüm ürünler çıkarılsın mı?')) return; sepet = {}; sepetYaz(); sonucCiz(); sepetCiz(); barCiz(); });
+    satirBagla(kap);
+  }
+  const sepetToplamHtml = (k) => { const top = r2(k.reduce((a, x) => a + r2(x.m * (x.u.fiyat || 0)), 0)), n = fsz(k); return `<span>Ara toplam${bilgi.fatura_secenek.includes('R') ? ' (KDV hariç)' : ''}</span><b>${tl(top)}</b>${n ? `<span class="tiny" style="grid-column:1/-1">${fszNot(n)}</span>` : ''}`; };
   const sepetKalem = () => Object.entries(sepet).map(([id, m]) => ({ u: urunler.find((x) => x.id === +id), m })).filter((x) => x.u);
   // fiyati olmayan urun (fiyat: null): fiyati firma onayda belirler; toplamlara katilmaz
   const fsz = (k) => k.filter((x) => x.u.fiyat === null).length;
   const fszNot = (n) => (n ? `${n} ürünün fiyatı firmamızca onayda belirlenir; toplama dahil değildir.` : '');
   function barCiz() {
-    const k = sepetKalem(), top = r2(k.reduce((a, x) => a + r2(x.m * x.u.fiyat), 0));
-    $('#s-bar').innerHTML = k.length ? `<div class="sepet-bar no-print"><div class="ozet"><b>Sepet: ${k.length} kalem · ${tl(top)}${fsz(k) ? ' +' : ''}</b>${fsz(k) ? ` <span class="tiny" style="color:#cfd8ea">${fsz(k)} fiyatsız ürün</span>` : ''}${bilgi.fatura_secenek.includes('R') ? ' <span class="tiny" style="color:#cfd8ea">KDV hariç</span>' : ''}</div>
-      <button class="btn sm" id="s-sadece" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4);flex:1">${sadeceSepet ? 'Tümünü göster' : 'Sepeti göster'}</button><button class="btn green" id="s-onay" style="flex:2">Siparişi tamamla</button></div>` : '';
+    const k = sepetKalem(), top = r2(k.reduce((a, x) => a + r2(x.m * (x.u.fiyat || 0)), 0));
+    $('#s-bar').innerHTML = k.length ? `<div class="sepet-bar no-print"><div class="ozet"><b>Sepet: ${k.length} ürün · ${tl(top)}${fsz(k) ? ' +' : ''}</b>${fsz(k) ? ` <span class="tiny" style="color:#cfd8ea">${fsz(k)} fiyatsız ürün</span>` : ''}${bilgi.fatura_secenek.includes('R') ? ' <span class="tiny" style="color:#cfd8ea">KDV hariç</span>' : ''}</div>
+      <button class="btn sm" id="s-sadece" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4);flex:1">Sepete git</button><button class="btn green" id="s-onay" style="flex:2">Siparişi tamamla</button></div>` : '';
     $('#s-onay')?.addEventListener('click', siparisOnay);
-    $('#s-sadece')?.addEventListener('click', () => { sadeceSepet = !sadeceSepet; listeCiz(); barCiz(); });
+    $('#s-sadece')?.addEventListener('click', () => $('#s-sepet').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
   function siparisOnay() {
     const k = sepetKalem(); if (!k.length) return;
@@ -215,7 +261,7 @@
           const b = e.currentTarget; b.disabled = true; b.textContent = 'Gönderiliyor…'; $('#o-m', m.el).textContent = '';
           try {
             const r = await cagir({ islem: 'siparis_ver', kalemler: k.map((x) => ({ urun_id: x.u.id, miktar: x.m })), fatura_tipi: ft, gonderim_sekli: $('#o-g', m.el)?.value || '', aciklama: $('#o-a', m.el).value });
-            sepet = {}; sepetYaz(); sadeceSepet = false; m.close();
+            sepet = {}; sepetYaz(); ara = ''; kat = ''; m.close();
             bilgi.onay_bekleyen += r.durum === 'Onay bekliyor' ? 1 : 0;
             modal({ title: 'Siparişiniz alındı', body: `<p style="font-size:16px">✓ ${r.fiyatsiz ? `Siparişiniz (fiyatı belli ürünler <b>${tl(r.genel_toplam)}</b>, ${r.fiyatsiz} ürünün fiyatı onayda belirlenecek)` : `<b>${tl(r.genel_toplam)}</b> tutarındaki siparişiniz`} ${r.durum === 'Onaylandı' ? `onaylandı${r.fis_no ? ` (Fiş ${r.fis_no})` : ''} ve hazırlanmaya alındı.` : 'firmamızın onayına gönderildi. Onaylanınca hazırlanmaya alınır.'}</p>`,
               foot: '<button class="btn primary" data-close id="o-tm">Siparişlerime git</button>', onMount: (m2) => { $('#o-tm', m2.el).addEventListener('click', () => { sekme = 'siparislerim'; ciz(); }); } });
@@ -302,28 +348,46 @@
   let eTip = '';
   async function hesapCiz() {
     const y = bilgi.yetkiler, tipler = [y.ekstre_r && 'R', y.ekstre_gr && 'GR'].filter(Boolean);
-    if (!tipler.includes(eTip)) eTip = tipler[0];
+    // iki hesabi da gorebiliyorsa: R ve GR ayni tabloda (TUM)
+    const sekmeler = tipler.length > 1 ? [...tipler, 'TUM'] : tipler;
+    if (!sekmeler.includes(eTip)) eTip = tipler[0];
+    const tum = eTip === 'TUM', tipAd = (t) => (t === 'R' ? 'Faturalı' : t === 'GR' ? 'Faturasız' : 'Faturalı + Faturasız');
     const no = cizNo; yukleniyor();
-    let d; try { d = await cagir({ islem: 'ekstre', tip: eTip }); } catch (e) { return eski(no) || hataGoster(e); }
+    let d;
+    try {
+      if (!tum) d = await cagir({ islem: 'ekstre', tip: eTip });
+      else {
+        const [r, g] = await Promise.all(['R', 'GR'].map((t) => cagir({ islem: 'ekstre', tip: t })));
+        // tarihe gore birlestir (her hesabin kendi sirasi korunur); birlesik bakiye = iki hesabin o ana kadarki bakiyelerinin toplami
+        const A = r.hareketler.map((x) => ({ ...x, tip: 'R' })), B = g.hareketler.map((x) => ({ ...x, tip: 'GR' }));
+        const h = []; let i = 0, j = 0, sonR = 0, sonG = 0;
+        while (i < A.length || j < B.length) {
+          const x = j >= B.length || (i < A.length && A[i].tarih <= B[j].tarih) ? A[i++] : B[j++];
+          if (x.tip === 'R') sonR = x.bakiye; else sonG = x.bakiye;
+          h.push({ ...x, bakiye: r2(sonR + sonG) });
+        }
+        d = { tip: 'TUM', bakiye: r2(r.bakiye + g.bakiye), bakiyeR: r.bakiye, bakiyeG: g.bakiye, hareketler: h };
+      }
+    } catch (e) { return eski(no) || hataGoster(e); }
     if (eski(no)) return;
     const h = d.hareketler, say = h.filter((x) => !x.bekliyor);
     const tb = r2(say.reduce((a, x) => a + x.borc, 0)), ta = r2(say.reduce((a, x) => a + x.alacak, 0));
     const bk = d.bakiye, bkY = bk > 0.005 ? 'Borcunuz' : bk < -0.005 ? 'Alacağınız' : 'Hesap kapalı';
     const dvz = (x) => (x.doviz ? `<div class="tiny">${pbF(x.doviz.tutar, x.doviz.pb)} × ${nfN.format(x.doviz.kur)}</div>` : '');
     $('#view').innerHTML = `
-      <div class="print-only"><h2 style="margin:0">${esc(bilgi.cari.unvan)} · Cari hesap ekstresi (${eTip === 'R' ? 'Faturalı' : 'Faturasız'})</h2><p class="small">${esc(bilgi.firma)} · ${new Date().toLocaleDateString('tr-TR')}</p></div>
-      ${tipler.length > 1 ? `<div class="chips no-print" id="e-tip">${tipler.map((t) => `<button class="chip ${t === eTip ? 'on' : ''}" data-t="${t}">${t === 'R' ? 'Faturalı (R)' : 'Faturasız (GR)'}</button>`).join('')}</div>` : ''}
-      <div class="kpis"><div class="kpi ${bk > 0.005 ? 'orange' : 'green'}"><div class="l">${bkY}</div><div class="v num">${tl(Math.abs(bk))}</div><div class="s">${eTip === 'R' ? 'Faturalı' : 'Faturasız'} hesap bakiyesi</div></div>
+      <div class="print-only"><h2 style="margin:0">${esc(bilgi.cari.unvan)} · Cari hesap ekstresi (${tipAd(eTip)})</h2><p class="small">${esc(bilgi.firma)} · ${new Date().toLocaleDateString('tr-TR')}</p></div>
+      ${sekmeler.length > 1 ? `<div class="chips no-print" id="e-tip">${sekmeler.map((t) => `<button class="chip ${t === eTip ? 'on' : ''}" data-t="${t}">${t === 'R' ? 'Faturalı (R)' : t === 'GR' ? 'Faturasız (GR)' : 'R + GR birlikte'}</button>`).join('')}</div>` : ''}
+      <div class="kpis"><div class="kpi ${bk > 0.005 ? 'orange' : 'green'}"><div class="l">${bkY}</div><div class="v num">${tl(Math.abs(bk))}</div><div class="s">${tum ? `R ${tl(d.bakiyeR)} · GR ${tl(d.bakiyeG)}` : `${tipAd(eTip)} hesap bakiyesi`}</div></div>
         <div class="kpi"><div class="l">Toplam borç / ödeme</div><div class="v num" style="font-size:16px">${tl(tb)} / ${tl(ta)}</div><div class="s">${say.length} hareket</div></div></div>
       <div class="btn-row no-print" style="margin-bottom:8px">${y.kart_odeme ? `<button class="btn green" id="e-ode">${ik('kart')}Kartla öde</button>` : ''}<button class="btn" id="e-yaz">${ik('yaz')}Yazdır / PDF</button></div>
-      <div class="list">${h.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>İşlem</th><th>Belge</th><th class="r">Borç</th><th class="r">Ödeme</th><th class="r">Bakiye</th></tr></thead>
+      <div class="list">${h.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th>${tum ? '<th>Hesap</th>' : ''}<th>İşlem</th><th>Belge</th><th class="r">Borç</th><th class="r">Ödeme</th><th class="r">Bakiye</th></tr></thead>
         <tbody>${h.slice().reverse().map((x) => `<tr${x.bekliyor ? ' style="opacity:.6"' : ''}>
-          <td class="num">${fmtD(x.tarih)}</td>
+          <td class="num">${fmtD(x.tarih)}</td>${tum ? `<td><span class="badge ${x.tip === 'R' ? 'b-blue' : ''}">${x.tip}</span></td>` : ''}
           <td>${esc(x.islem)}${x.bekliyor ? ` <span class="badge b-orange">${x.ithalat ? 'İthalat siparişi' : 'Sevk bekliyor'} · bakiyede yok</span>` : ''}${x.odeme_sekli ? `<div class="tiny">${esc(x.odeme_sekli)}</div>` : ''}${x.aciklama ? `<div class="tiny">${esc(x.aciklama)}</div>` : ''}</td>
           <td class="small">${esc(x.belge)}</td>
           <td class="r" ${x.borc ? 'data-l="Borç"' : ''}>${x.borc ? tl(x.borc) + dvz(x) : ''}</td><td class="r" ${x.alacak ? 'data-l="Ödeme"' : ''}>${x.alacak ? tl(x.alacak) + dvz(x) : ''}</td>
           <td class="r push" data-l="Bakiye"><b>${tl(x.bakiye)}</b></td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="3" class="r"><b>Toplam</b></td><td class="r" data-l="Borç">${tl(tb)}</td><td class="r" data-l="Ödeme">${tl(ta)}</td><td class="r push" data-l="Bakiye">${tl(tb - ta)}</td></tr></tfoot></table></div>` : '<div class="empty">Hareket yok.</div>'}</div>
+        <tfoot><tr><td colspan="${tum ? 4 : 3}" class="r"><b>Toplam</b></td><td class="r" data-l="Borç">${tl(tb)}</td><td class="r" data-l="Ödeme">${tl(ta)}</td><td class="r push" data-l="Bakiye">${tl(tb - ta)}</td></tr></tfoot></table></div>` : '<div class="empty">Hareket yok.</div>'}</div>
       <p class="tiny no-print" style="margin:0 4px">Pozitif bakiye size ait borcu gösterir. Sevk edilmemiş siparişler sevk edilince bakiyeye girer.</p>`;
     $('#e-tip')?.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; eTip = b.dataset.t; cizNo++; hesapCiz(); });
     $('#e-yaz').onclick = () => window.print();
