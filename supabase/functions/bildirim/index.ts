@@ -1,6 +1,7 @@
 // Telefona / bilgisayara anlik bildirim (Web Push). Sunucu ici cagri (servis anahtari / yedek_token) ya da giris yapmis kullanici (yalniz kendine test).
 // body.konu: bildirim turu. Her cihaz push_abonelik.konular ile hangi turleri alacagini secer (bos = VARSAYILAN).
 // body.yapan: islemi yapan kullanici; o kullanicinin cihazlarina, "kendi" secili degilse gonderilmez.
+// body.veri: bildirime eklenen veri (or. hatirlatmanin Tamamla / Ertele butonlari: {ajanda: {id, token, url}}).
 // body.kime: (sunucu ici) sadece bu kullanicinin cihazlarina gider, konu secimine bakilmaz (kisisel hatirlatmalar).
 import webpush from "npm:web-push@3.6.7";
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
       const k: string[] = Array.isArray(a.konular) ? a.konular : VARSAYILAN;
       return k.includes(konu) && !(yapan && a.kullanici_id === yapan && !k.includes("kendi"));
     });
-    const yuk = JSON.stringify({ baslik: String(body.baslik || "Sipariş • Stok • Cari").slice(0, 120), metin: String(body.metin || "").slice(0, 400), url: String(body.url || "#/"), etiket: body.etiket ? String(body.etiket) : undefined });
+    const yuk = JSON.stringify({ baslik: String(body.baslik || "Sipariş • Stok • Cari").slice(0, 120), metin: String(body.metin || "").slice(0, 400), url: String(body.url || "#/"), etiket: body.etiket ? String(body.etiket) : undefined, veri: body.veri && typeof body.veri === "object" ? body.veri : undefined });
     let gonderilen = 0; const silinen: number[] = []; const hatalar: string[] = [];
     await Promise.all(abone.map(async (a: Record<string, any>) => {
       try { await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, yuk, { TTL: 86400, urgency: "high" }); gonderilen++; }
