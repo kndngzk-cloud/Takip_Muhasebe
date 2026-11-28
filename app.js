@@ -7488,7 +7488,11 @@ document.addEventListener('click', (e) => {
 /* B2B BAYİ PORTALI: musteri kullanicilari ve portaldan gelen siparisler  */
 /* Musteri bayi.html'e kendi kullanici adi + sifresiyle girer; neleri yapabilecegini burada secilen yetkiler belirler.
    Portaldan gelen siparis once "Onay bekliyor" talebidir (stok ve cariye dokunmaz); onaylaninca gercek siparis acilir. */
-const bayiUrl = () => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}bayi`;
+// Ayarlar > Odeme linki > Link alan adi (orn. gradde.netlify.app) tanimliysa bayi portali adresi de onunla verilir
+const bayiUrl = () => {
+  const ad = String(state.ayarlar?.odeme_link?.alan_adi || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  return ad ? `https://${ad}/bayi` : `${location.origin}${location.pathname.replace(/[^/]*$/, '')}bayi`;
+};
 const B2B_VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: true, ekstre_gr: false, kart_odeme: false, odeme_tipi: 'R', max_taksit: 1, fatura: 'R' };
 const B2B_YETKI = [
   ['Sipariş', [['siparis', 'Sipariş verebilsin', 'Sadece size özel fiyatı tanımlı ürünleri görür; fiyatları değiştiremez'], ['tum_urunler', 'Özel fiyatı olmayan ürünleri de liste fiyatıyla görsün', ''], ['stok', 'Stok durumunu görsün', 'Stokta / az stok / yok / yolda (adet gösterilmez)'], ['oto_onay', 'Siparişleri onay beklemeden işlensin', 'Risk limiti aşılırsa yine onayınıza düşer']]],
@@ -7723,7 +7727,7 @@ async function viewB2B() {
   $$('[data-c]').forEach((r) => (r.onclick = () => go(`#/cari/${r.dataset.c}`)));
 }
 
-const APP_V = '2.73';
+const APP_V = '2.74';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
