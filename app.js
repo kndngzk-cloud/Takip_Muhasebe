@@ -7523,12 +7523,12 @@ async function b2bUrunSecimi(c) {
   const sec = new Set(ilk ? (ilk.urunler || []).map(Number) : ls.filter((u) => num(M[u.id]?.fiyat) > 0).map((u) => u.id));
   const kats = [...new Set(ls.map((u) => u.kategori || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
   let ara = '', kat = '', sadeceSecili = false;
-  const fiyatYazi = (u) => { const m = M[u.id]; return num(m?.fiyat) > 0 ? `<span class="badge b-green">özel ${fmtPB(m.fiyat, m.para_birimi || 'TRY')}</span>` : num(u.satis_fiyati) > 0 ? `<span class="badge">liste ${fmtTL(u.satis_fiyati)}</span>` : '<span class="badge b-red">fiyatı yok</span>'; };
+  const fiyatYazi = (u) => { const m = M[u.id]; return num(m?.fiyat) > 0 ? `<span class="badge b-green">özel ${fmtPB(m.fiyat, m.para_birimi || 'TRY')}</span>` : num(u.satis_fiyati) > 0 ? `<span class="badge">liste ${fmtTL(u.satis_fiyati)}</span>` : '<span class="badge b-orange">fiyatsız görünür</span>'; };
   const norm = (x) => String(x || '').toLocaleLowerCase('tr-TR');
   modal({
     title: `${c.unvan} · portalda görünecek ürünler`,
     wide: true,
-    body: `<label class="check" style="display:flex;gap:10px;align-items:flex-start;margin:0 0 10px"><input type="checkbox" id="us-aktif" ${aktif ? 'checked' : ''} style="margin-top:3px"><span><b>Sadece seçtiğim ürünler görünsün</b><div class="tiny">Açıkken müşteri portalda yalnızca aşağıda işaretlediğiniz ürünleri görür ve sipariş verebilir. Fiyat: müşteriye özel fiyatı varsa o, yoksa ürünün liste (satış) fiyatı. Fiyatı olmayan ürün işaretli olsa da görünmez. Kapalıyken eskisi gibi müşteriye özel fiyatı olan ürünler görünür.</div></span></label>
+    body: `<label class="check" style="display:flex;gap:10px;align-items:flex-start;margin:0 0 10px"><input type="checkbox" id="us-aktif" ${aktif ? 'checked' : ''} style="margin-top:3px"><span><b>Sadece seçtiğim ürünler görünsün</b><div class="tiny">Açıkken müşteri portalda yalnızca aşağıda işaretlediğiniz ürünleri görür ve sipariş verebilir. Fiyat: müşteriye özel fiyatı varsa o, yoksa ürünün liste (satış) fiyatı. İkisi de yoksa ürün portalda <b>fiyatsız</b> görünür; müşteri sipariş verebilir, fiyatını siz onay ekranında girersiniz. Kapalıyken eskisi gibi müşteriye özel fiyatı olan ürünler görünür.</div></span></label>
       <div id="us-govde">
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><input class="input" id="us-ara" placeholder="Ürün ara (ad, kod)" style="flex:1 1 200px">
         <select class="input" id="us-kat" style="flex:0 1 200px"><option value="">Tüm kategoriler</option>${kats.map((k) => `<option>${esc(k)}</option>`).join('')}</select></div>
@@ -7542,7 +7542,7 @@ async function b2bUrunSecimi(c) {
       const ciz = () => {
         $('#us-govde', m.el).style.opacity = aktif ? '' : '.45';
         const g = gor();
-        $('#us-say', m.el).innerHTML = `<b>${sec.size}</b> ürün seçili · listede ${g.length} ürün${[...sec].some((id) => { const u = ls.find((x) => x.id === id); return u && !(num(M[id]?.fiyat) > 0) && !(num(u.satis_fiyati) > 0); }) ? ' · <span style="color:var(--red)">fiyatı olmayan seçili ürünler portalda görünmez</span>' : ''}`;
+        $('#us-say', m.el).innerHTML = `<b>${sec.size}</b> ürün seçili · listede ${g.length} ürün${(() => { const n2 = [...sec].filter((id) => { const u = ls.find((x) => x.id === id); return u && !(num(M[id]?.fiyat) > 0) && !(num(u.satis_fiyati) > 0); }).length; return n2 ? ` · <span style="color:var(--orange)">${n2} seçili ürün portalda fiyatsız görünür (fiyatı onayda girersiniz)</span>` : ''; })()}`;
         $('#us-lst', m.el).innerHTML = g.slice(0, 600).map((u) => `<label class="row" style="gap:10px;cursor:pointer;align-items:center"><input type="checkbox" data-u="${u.id}" ${sec.has(u.id) ? 'checked' : ''}>
           <div class="main-col"><div class="t">${esc(u.ad)}</div><div class="st">${esc([u.kod, u.kategori].filter(Boolean).join(' · '))}</div></div><div>${fiyatYazi(u)}</div></label>`).join('') + (g.length > 600 ? `<div class="empty">İlk 600 ürün gösteriliyor, aramayı daraltın</div>` : '') || '<div class="empty">Ürün bulunamadı</div>';
       };
@@ -7667,9 +7667,10 @@ async function b2bTalep(t, sonra) {
         <tbody>${kal.map((k, i) => { const u = stokU(k.urun_id); return `<tr><td><a href="#/urun/${k.urun_id}"><b>${esc(k.ad)}</b></a><div class="tiny">${esc(k.kod || '')}${k.pb && k.pb !== 'TRY' ? ` · ${fmtPB(k.doviz_fiyat, k.pb)} × ${fmtN(k.kur)}` : ''}</div></td>
           <td class="r small ${u && num(u.sevk_sonrasi_stok) < num(k.miktar) ? 'neg' : ''}">${u ? fmtN(u.sevk_sonrasi_stok) : ''}</td>
           <td class="r">${bek ? `<input class="input" data-m="${i}" inputmode="decimal" value="${fmtN(k.miktar)}" style="width:80px;text-align:right">` : fmtN(k.miktar)}</td>
-          <td class="r">${bek ? `<input class="input" data-f="${i}" inputmode="decimal" value="${fmtN(k.birim_fiyat)}" style="width:110px;text-align:right">` : fmtTL(k.birim_fiyat)}</td>
+          <td class="r">${bek ? `<input class="input" data-f="${i}" inputmode="decimal" value="${k.birim_fiyat === null ? '' : fmtN(k.birim_fiyat)}" ${k.birim_fiyat === null ? 'placeholder="Fiyat girin" style="width:110px;text-align:right;border-color:var(--orange)"' : 'style="width:110px;text-align:right"'}>${k.birim_fiyat === null ? '<div class="tiny" style="color:var(--orange)">portalda fiyatsız</div>' : ''}` : fmtTL(k.birim_fiyat)}</td>
           <td class="r" data-tt="${i}">${fmtTL(num(k.miktar) * num(k.birim_fiyat))}</td></tr>`; }).join('')}</tbody></table></div>
       <div id="bt-top" class="small" style="text-align:right;margin-top:8px"></div>
+      ${bek && kal.some((k) => k.birim_fiyat === null) ? '<div class="card" style="padding:10px 14px;margin:10px 0;border-left:4px solid var(--orange)"><b>Fiyatı olmayan ürün var.</b> Müşteri bu ürünleri portalda fiyatsız gördü; onaylamadan önce turuncu kutulara fiyat girin.</div>' : ''}
       ${bek ? `<p class="tiny">Fiyatlar müşteriye özel fiyatlardan geldi. Burada değiştirirseniz sipariş yeni fiyatla açılır (müşterinin kayıtlı fiyatı değişmez). Onaylayınca sipariş “Beklemede” olarak açılır ve cariye işlenir; stoktan sevk edince düşer.</p>
         <div class="field"><label>Reddederseniz nedeni (müşteri görür)</label><input class="input" id="bt-red" placeholder="Örn. Ürün stokta yok, telefonla görüşelim"></div>` : ''}`,
     foot: bek ? '<button class="btn" data-close>Kapat</button><button class="btn red" id="bt-r">Reddet</button><button class="btn green" id="bt-ok">Onayla, siparişi aç</button>'
@@ -7679,7 +7680,8 @@ async function b2bTalep(t, sonra) {
       const top = () => { const a = kal.reduce((s, k) => s + Math.round(num(k.miktar) * num(k.birim_fiyat) * 100) / 100, 0); $('#bt-top', m.el).innerHTML = `Ara toplam <b>${fmtTL(a)}</b>${kdvO ? ` · KDV ${fmtTL(a * kdvO)}` : ''} · Genel toplam <b>${fmtTL(a + Math.round(a * kdvO * 100) / 100)}</b>`; };
       top();
       $$('[data-m],[data-f]', m.el).forEach((inp) => inp.addEventListener('input', () => {
-        const i = +(inp.dataset.m ?? inp.dataset.f); kal[i][inp.dataset.m !== undefined ? 'miktar' : 'birim_fiyat'] = parseNum(inp.value);
+        const i = +(inp.dataset.m ?? inp.dataset.f), alan = inp.dataset.m !== undefined ? 'miktar' : 'birim_fiyat';
+        kal[i][alan] = alan === 'birim_fiyat' && t.kalemler[i].birim_fiyat === null && !inp.value.trim() ? null : parseNum(inp.value);
         $(`[data-tt="${i}"]`, m.el).textContent = fmtTL(num(kal[i].miktar) * num(kal[i].birim_fiyat)); top();
       }));
       $('#bt-sip', m.el)?.addEventListener('click', () => { m.close(); go(`#/siparis/${t.siparis_id}`); });
@@ -7689,8 +7691,10 @@ async function b2bTalep(t, sonra) {
         m.close(); toast('Reddedildi', 'ok'); sonra && sonra();
       }).catch(fail));
       $('#bt-ok', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        const bos = kal.filter((k) => k.birim_fiyat === null);
+        if (bos.length) throw new Error(`Fiyatı girilmemiş ürün var: ${bos.map((k) => k.ad).join(', ')}`);
         if (kal.some((k) => !(num(k.miktar) > 0) || !(num(k.birim_fiyat) >= 0))) throw new Error('Miktar ve fiyatları kontrol edin');
-        const degisti = kal.some((k, i) => num(k.miktar) !== num(t.kalemler[i].miktar) || num(k.birim_fiyat) !== num(t.kalemler[i].birim_fiyat));
+        const degisti = kal.some((k, i) => num(k.miktar) !== num(t.kalemler[i].miktar) || t.kalemler[i].birim_fiyat === null || num(k.birim_fiyat) !== num(t.kalemler[i].birim_fiyat));
         const r = await api.rpc('b2b_talep_onayla', { p_id: t.id, p_kalemler: degisti ? kal.map((k) => ({ urun_id: k.urun_id, miktar: num(k.miktar), birim_fiyat: num(k.birim_fiyat) })) : null });
         cache.dirty('cariler'); m.close(); toast(`Sipariş açıldı · Fiş ${r.fis_no}`, 'ok'); go(`#/siparis/${r.id}`);
       }).catch(fail));
@@ -7719,7 +7723,7 @@ async function viewB2B() {
   $$('[data-c]').forEach((r) => (r.onclick = () => go(`#/cari/${r.dataset.c}`)));
 }
 
-const APP_V = '2.72';
+const APP_V = '2.73';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

@@ -114,6 +114,10 @@ begin
   if not found then raise exception 'Talep bulunamadı.'; end if;
   if t.durum <> 'Onay bekliyor' then raise exception 'Bu talep zaten %.', lower(t.durum); end if;
   v_k := coalesce(p_kalemler, (select jsonb_agg(jsonb_build_object('urun_id', x->'urun_id', 'miktar', x->'miktar', 'birim_fiyat', x->'birim_fiyat')) from jsonb_array_elements(t.kalemler) x));
+  -- portalda fiyatsiz gorunen urunler (b2b_urun_secimi) fiyatsiz gelir: fiyati yonetici onay ekraninda girer
+  if exists (select 1 from jsonb_array_elements(v_k) x where coalesce(jsonb_typeof(x->'birim_fiyat'), 'null') = 'null') then
+    raise exception 'Fiyatı girilmemiş ürün var. Onaylamadan önce tüm ürünlerin fiyatını girin.';
+  end if;
   r := public.siparis_kaydet(t.cari_id, v_k, t.fatura_tipi, t.gonderim_sekli, (now() at time zone 'Europe/Istanbul')::date, null,
         trim(both ' ·' from concat_ws(' · ', 'Bayi siparişi #' || t.id, nullif(t.kullanici_ad, ''), nullif(t.aciklama, ''))), null, null);
   update public.b2b_talepler set durum = 'Onaylandı', siparis_id = (r->>'id')::bigint, karar_veren = auth.uid(), karar_zamani = now() where id = p_id;
@@ -148,7 +152,8 @@ drop trigger if exists bld_b2b on public.b2b_talepler;
 create trigger bld_b2b after insert or update of durum, oto on public.b2b_talepler for each row execute function private.tg_bld_b2b();
 
 -- (28.11.2026, b2b_urun_secimi migration'i ile uygulandi) Carinin portalda siparis verebilecegi urunler: yonetici tek tek secer.
--- aktif=true iken portalda SADECE urunler[] gorunur (fiyat: musteriye ozel fiyat, yoksa urunun satis fiyati). RLS: sadece yonetici.
+-- aktif=true iken portalda SADECE urunler[] gorunur (fiyat: musteriye ozel fiyat, yoksa urunun satis fiyati, o da yoksa FIYATSIZ:
+-- musteri siparis verebilir, kalem birim_fiyat=null gelir, fiyati yonetici onayda girer; b2b_talep_onayla fiyatsiz kalemle onaylamaz). RLS: sadece yonetici.
 create table if not exists public.b2b_urun_secimi (
   cari_id bigint primary key references public.cariler(id) on delete cascade,
   aktif boolean not null default true,

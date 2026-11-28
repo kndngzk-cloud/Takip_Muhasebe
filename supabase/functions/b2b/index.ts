@@ -3,6 +3,7 @@
 //  POST {islem:"giris", kullanici, sifre}            -> { t }
 //  POST {islem:"bilgi", t}                           -> kullanici, cari, yetkiler, bakiye (yetkiye gore), gonderim secenekleri
 //  POST {islem:"urunler", t}                         -> musteriye ozel fiyatli urunler (yetki varsa liste fiyatli diger urunler), stok durumu
+//                                                       (urun secimi aciksa sadece secilenler; fiyati olmayan secili urun fiyat: null ile gelir)
 //  POST {islem:"siparis_ver", t, kalemler:[{urun_id, miktar}], fatura_tipi, gonderim_sekli, aciklama}
 //       -> fiyatlar SUNUCUDA musteriye ozel fiyattan hesaplanir (istemciden gelen fiyat kullanilmaz). Talep "Onay bekliyor" olur;
 //          otomatik onay yetkisi varsa (ve risk limiti asilmiyorsa) hemen gercek siparis acilir.
@@ -49,6 +50,7 @@ async function ayar() {
 }
 // Musteriye fiyat: musteriye ozel fiyat (doviz ise guncel kurla TL), yetki varsa diger urunler icin liste fiyati.
 // Yonetici bu cari icin urun secimi yaptiysa (b2b_urun_secimi.aktif) SADECE secilen urunler gorunur; ozel fiyati yoksa liste fiyatiyla.
+// Secilen urunun hic fiyati yoksa (ya da doviz kuru yoksa) FIYATSIZ gorunur (fiyat: null); siparis verilebilir, fiyati yonetici onayda girer.
 async function katalog(cariId: number, y: Yetki, a: Record<string, any>) {
   const mf = await rest(`musteri_fiyatlari?select=urun_id,fiyat,para_birimi,odeme_kosulu&cari_id=eq.${cariId}`);
   const [sec] = await rest(`b2b_urun_secimi?select=aktif,urunler&cari_id=eq.${cariId}`).catch(() => []);
@@ -63,10 +65,10 @@ async function katalog(cariId: number, y: Yetki, a: Record<string, any>) {
     let fiyat: number | null = null, pb = "TRY", doviz: number | null = null, k = 1, ozel = false;
     if (m && n(m.fiyat) > 0) {
       pb = m.para_birimi || "TRY"; k = kur(pb);
-      if (!(k > 0)) continue; // kur yoksa fiyat verilemez
-      doviz = pb === "TRY" ? null : n(m.fiyat); fiyat = r2(n(m.fiyat) * k); ozel = true;
+      if (!(k > 0)) { if (!secili) continue; k = 1; pb = "TRY"; } // kur yoksa fiyat verilemez (secimde fiyatsiz gorunur)
+      else { doviz = pb === "TRY" ? null : n(m.fiyat); fiyat = r2(n(m.fiyat) * k); ozel = true; }
     } else if ((secili || y.tum_urunler) && n(u.satis_fiyati) > 0) fiyat = r2(n(u.satis_fiyati));
-    if (fiyat === null) continue;
+    if (fiyat === null && !secili) continue;
     const s = n(u.sevk_sonrasi_stok);
     const stok = !y.stok || u.stok_takibi === false ? null : s > Math.max(0, n(u.min_stok)) ? "Var" : s > 0 ? "Az" : n(u.yolda) > 0 ? "Yolda" : "Yok";
     liste.push({ id: u.id, kod: u.kod || "", ad: u.ad, kategori: u.kategori || "", birim: u.birim || "Adet", fiyat, pb, doviz_fiyat: doviz, kur: pb === "TRY" ? null : k, ozel, kosul: m?.odeme_kosulu || "", stok });
@@ -134,14 +136,15 @@ Deno.serve(async (req) => {
         const x = K.get(id)!;
         return { urun_id: id, kod: x.kod, ad: x.ad, birim: x.birim, miktar, birim_fiyat: x.fiyat, pb: x.pb, doviz_fiyat: x.doviz_fiyat, kur: x.kur };
       });
-      const ara = r2(kalemler.reduce((t, k) => t + r2(k.miktar * k.birim_fiyat), 0));
+      const fiyatsiz = kalemler.filter((k) => k.birim_fiyat === null).length;
+      const ara = r2(kalemler.reduce((t, k) => t + r2(k.miktar * n(k.birim_fiyat)), 0));
       const kdvO = ft === "R" ? n(a.kdv_orani) : 0, kdv = r2(ara * kdvO), genel = r2(ara + kdv);
       const gonderimler: string[] = Array.isArray(a.gonderim_sekilleri) ? a.gonderim_sekilleri : [];
       const gon = gonderimler.includes(b.gonderim_sekli) ? b.gonderim_sekli : null;
       const aciklama = String(b.aciklama || "").trim().slice(0, 500) || null;
       // otomatik onay: risk limiti tanimliysa ve bu siparisle asiliyorsa onaya duser
       const riskAsim = c.risk_limiti !== null && n(c.risk_toplam) + genel > n(c.risk_limiti) + 0.005;
-      const oto = !!y.oto_onay && !riskAsim;
+      const oto = !!y.oto_onay && !riskAsim && !fiyatsiz; // fiyatsiz kalem varsa fiyati yonetici girer: hep onaya duser
       const [t] = await rest("b2b_talepler", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({
         cari_id: c.id, kullanici_id: u.id, kullanici_ad: u.ad, kalemler, fatura_tipi: ft, gonderim_sekli: gon, aciklama,
         ara_toplam: ara, kdv_orani: kdvO, kdv_tutari: kdv, genel_toplam: genel, oto }) });
@@ -154,7 +157,7 @@ Deno.serve(async (req) => {
           await rest(`b2b_talepler?id=eq.${t.id}`, { method: "PATCH", body: JSON.stringify({ oto: false }) }).catch(() => {});
         }
       }
-      return json({ ok: true, id: t.id, durum: "Onay bekliyor", genel_toplam: genel, risk: riskAsim && !!y.oto_onay });
+      return json({ ok: true, id: t.id, durum: "Onay bekliyor", genel_toplam: genel, fiyatsiz, risk: riskAsim && !!y.oto_onay });
     }
 
     if (b.islem === "siparislerim") {
@@ -167,7 +170,8 @@ Deno.serve(async (req) => {
       }
       return json({
         talepler: talep.filter((x: Record<string, any>) => x.durum !== "Onaylandı" || !y.siparislerim).map((x: Record<string, any>) => ({ id: x.id, zaman: x.olusturma, durum: x.durum, fatura_tipi: x.fatura_tipi, genel_toplam: n(x.genel_toplam), kalem: x.kalemler?.length || 0,
-          ozet: (x.kalemler || []).slice(0, 3).map((k: Record<string, any>) => `${k.ad} × ${k.miktar}`).join(", "), red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "", siparis_id: x.siparis_id })),
+          ozet: (x.kalemler || []).slice(0, 3).map((k: Record<string, any>) => `${k.ad} × ${k.miktar}`).join(", "), red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "", siparis_id: x.siparis_id,
+          fiyatsiz: (x.kalemler || []).some((k: Record<string, any>) => k.birim_fiyat === null) })),
         siparisler: sip.map((s) => ({ id: s.id, fis_no: s.fis_no, tarih: s.tarih, durum: s.durum, fatura_tipi: s.fatura_tipi, genel_toplam: n(s.genel_toplam), para_birimi: s.para_birimi, doviz_toplam: s.doviz_toplam,
           sevk_tarihi: s.sevk_tarihi, gonderim: s.gonderim_sekli || "", ozet: s.urun_ozet || "", kalem: s.kalem_sayisi })),
       });
@@ -177,7 +181,7 @@ Deno.serve(async (req) => {
       const [x] = await rest(`b2b_talepler?select=*&id=eq.${Math.round(n(b.id))}&cari_id=eq.${c.id}`);
       if (!x) return json({ hata: "Sipariş bulunamadı." }, 404);
       return json({ id: x.id, zaman: x.olusturma, durum: x.durum, fatura_tipi: x.fatura_tipi, gonderim: x.gonderim_sekli || "", aciklama: x.aciklama || "", red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "",
-        kalemler: (x.kalemler || []).map((k: Record<string, any>) => ({ urun_id: k.urun_id, kod: k.kod, ad: k.ad, birim: k.birim, miktar: n(k.miktar), birim_fiyat: n(k.birim_fiyat), tutar: r2(n(k.miktar) * n(k.birim_fiyat)), pb: k.pb, doviz_fiyat: k.doviz_fiyat })),
+        kalemler: (x.kalemler || []).map((k: Record<string, any>) => ({ urun_id: k.urun_id, kod: k.kod, ad: k.ad, birim: k.birim, miktar: n(k.miktar), birim_fiyat: k.birim_fiyat === null ? null : n(k.birim_fiyat), tutar: k.birim_fiyat === null ? null : r2(n(k.miktar) * n(k.birim_fiyat)), pb: k.pb, doviz_fiyat: k.doviz_fiyat })),
         ara_toplam: n(x.ara_toplam), kdv_tutari: n(x.kdv_tutari), genel_toplam: n(x.genel_toplam), siparis_id: x.siparis_id });
     }
 

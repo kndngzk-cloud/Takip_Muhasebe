@@ -170,7 +170,7 @@
     $('#s-liste').innerHTML = f.length ? f.slice(0, 300).map((u) => `<div class="ur ${sepet[u.id] ? 'secili' : ''}" data-u="${u.id}">
         <div style="flex:1;min-width:0"><div class="ad">${esc(u.ad)}</div>
           <div class="alt">${u.kod ? `<span>${esc(u.kod)}</span>` : ''}${u.stok ? `<span class="badge ${STOK[u.stok]}">${STOK_AD[u.stok]}</span>` : ''}${u.kosul ? `<span>${esc(u.kosul)}</span>` : ''}</div>
-          <div style="margin-top:4px"><span class="fy">${tl(u.fiyat)}</span> <span class="tiny">/ ${esc(u.birim)}</span> ${fiyatAlt(u)}</div></div>
+          <div style="margin-top:4px">${u.fiyat === null ? '<span class="fy" style="color:var(--muted);font-size:14px">Fiyat onayda bildirilir</span>' : `<span class="fy">${tl(u.fiyat)}</span> <span class="tiny">/ ${esc(u.birim)}</span> ${fiyatAlt(u)}`}</div></div>
         <div class="adet"><button data-e="-1" aria-label="azalt">−</button><input class="input" inputmode="decimal" value="${sepet[u.id] ? nfN.format(sepet[u.id]) : ''}" placeholder="0" aria-label="miktar"><button data-e="1" aria-label="artır">+</button></div></div>`).join('')
       : `<div class="empty">${urunler.length ? 'Aramanıza uygun ürün yok.' : 'Size tanımlı ürün fiyatı henüz yok. Lütfen firmamızla iletişime geçin.'}</div>`;
     $$('#s-liste .ur').forEach((row) => {
@@ -182,9 +182,12 @@
     });
   }
   const sepetKalem = () => Object.entries(sepet).map(([id, m]) => ({ u: urunler.find((x) => x.id === +id), m })).filter((x) => x.u);
+  // fiyati olmayan urun (fiyat: null): fiyati firma onayda belirler; toplamlara katilmaz
+  const fsz = (k) => k.filter((x) => x.u.fiyat === null).length;
+  const fszNot = (n) => (n ? `${n} ürünün fiyatı firmamızca onayda belirlenir; toplama dahil değildir.` : '');
   function barCiz() {
     const k = sepetKalem(), top = r2(k.reduce((a, x) => a + r2(x.m * x.u.fiyat), 0));
-    $('#s-bar').innerHTML = k.length ? `<div class="sepet-bar no-print"><div class="ozet"><b>Sepet: ${k.length} kalem · ${tl(top)}</b>${bilgi.fatura_secenek.includes('R') ? ' <span class="tiny" style="color:#cfd8ea">KDV hariç</span>' : ''}</div>
+    $('#s-bar').innerHTML = k.length ? `<div class="sepet-bar no-print"><div class="ozet"><b>Sepet: ${k.length} kalem · ${tl(top)}${fsz(k) ? ' +' : ''}</b>${fsz(k) ? ` <span class="tiny" style="color:#cfd8ea">${fsz(k)} fiyatsız ürün</span>` : ''}${bilgi.fatura_secenek.includes('R') ? ' <span class="tiny" style="color:#cfd8ea">KDV hariç</span>' : ''}</div>
       <button class="btn sm" id="s-sadece" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4);flex:1">${sadeceSepet ? 'Tümünü göster' : 'Sepeti göster'}</button><button class="btn green" id="s-onay" style="flex:2">Siparişi tamamla</button></div>` : '';
     $('#s-onay')?.addEventListener('click', siparisOnay);
     $('#s-sadece')?.addEventListener('click', () => { sadeceSepet = !sadeceSepet; listeCiz(); barCiz(); });
@@ -198,12 +201,12 @@
     modal({
       title: 'Siparişi gözden geçirin',
       body: `<div class="table-wrap" style="margin-bottom:12px"><table class="tbl"><thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
-          <tbody>${k.map((x) => `<tr><td><b>${esc(x.u.ad)}</b>${x.u.kod ? `<div class="tiny">${esc(x.u.kod)}</div>` : ''}</td><td class="r">${nfN.format(x.m)} ${esc(x.u.birim)}</td><td class="r">${tl(x.u.fiyat)}</td><td class="r">${tl(r2(x.m * x.u.fiyat))}</td></tr>`).join('')}</tbody></table></div>
+          <tbody>${k.map((x) => `<tr><td><b>${esc(x.u.ad)}</b>${x.u.kod ? `<div class="tiny">${esc(x.u.kod)}</div>` : ''}</td><td class="r">${nfN.format(x.m)} ${esc(x.u.birim)}</td><td class="r">${x.u.fiyat === null ? '<span class="tiny">onayda</span>' : tl(x.u.fiyat)}</td><td class="r">${x.u.fiyat === null ? '—' : tl(r2(x.m * x.u.fiyat))}</td></tr>`).join('')}</tbody></table></div>
         ${fs.length > 1 ? `<div class="field"><label>Fatura</label><div class="chips" id="o-ft">${fs.map((f) => `<button class="chip ${f === ft ? 'on' : ''}" data-f="${f}">${f === 'R' ? 'Faturalı (R)' : 'Faturasız (GR)'}</button>`).join('')}</div></div>` : ''}
         ${bilgi.gonderimler.length ? `<div class="field"><label>Gönderim şekli</label><select class="input" id="o-g"><option value="">Firma belirlesin</option>${bilgi.gonderimler.map((g) => `<option>${esc(g)}</option>`).join('')}</select></div>` : ''}
         <div class="field"><label>Not (isteğe bağlı)</label><textarea class="input" id="o-a" rows="2" maxlength="500" placeholder="Örn. teslimat adresi, istenen tarih"></textarea></div>
         <div id="o-t" class="card" style="background:var(--surface-2);box-shadow:none">${toplamHtml()}</div>
-        <p class="tiny">Siparişiniz firmamızın onayına gönderilir; onaylanınca “Siparişlerim”de görünür.</p>
+        <p class="tiny">${fsz(k) ? `<b>${fszNot(fsz(k))}</b> ` : ''}Siparişiniz firmamızın onayına gönderilir; onaylanınca “Siparişlerim”de görünür.</p>
         <div class="by-msj err" id="o-m"></div>`,
       foot: '<button class="btn" data-close>Geri</button><button class="btn green" id="o-ok">Siparişi gönder</button>',
       onMount: (m) => {
@@ -214,7 +217,7 @@
             const r = await cagir({ islem: 'siparis_ver', kalemler: k.map((x) => ({ urun_id: x.u.id, miktar: x.m })), fatura_tipi: ft, gonderim_sekli: $('#o-g', m.el)?.value || '', aciklama: $('#o-a', m.el).value });
             sepet = {}; sepetYaz(); sadeceSepet = false; m.close();
             bilgi.onay_bekleyen += r.durum === 'Onay bekliyor' ? 1 : 0;
-            modal({ title: 'Siparişiniz alındı', body: `<p style="font-size:16px">✓ <b>${tl(r.genel_toplam)}</b> tutarındaki siparişiniz ${r.durum === 'Onaylandı' ? `onaylandı${r.fis_no ? ` (Fiş ${r.fis_no})` : ''} ve hazırlanmaya alındı.` : 'firmamızın onayına gönderildi. Onaylanınca hazırlanmaya alınır.'}</p>`,
+            modal({ title: 'Siparişiniz alındı', body: `<p style="font-size:16px">✓ ${r.fiyatsiz ? `Siparişiniz (fiyatı belli ürünler <b>${tl(r.genel_toplam)}</b>, ${r.fiyatsiz} ürünün fiyatı onayda belirlenecek)` : `<b>${tl(r.genel_toplam)}</b> tutarındaki siparişiniz`} ${r.durum === 'Onaylandı' ? `onaylandı${r.fis_no ? ` (Fiş ${r.fis_no})` : ''} ve hazırlanmaya alındı.` : 'firmamızın onayına gönderildi. Onaylanınca hazırlanmaya alınır.'}</p>`,
               foot: '<button class="btn primary" data-close id="o-tm">Siparişlerime git</button>', onMount: (m2) => { $('#o-tm', m2.el).addEventListener('click', () => { sekme = 'siparislerim'; ciz(); }); } });
             cizNo++; siparisCiz();
           } catch (err) { $('#o-m', m.el).textContent = err.message; b.disabled = false; b.textContent = 'Siparişi gönder'; if (/Listede olmayan/.test(err.message)) urunler = null; }
@@ -233,7 +236,7 @@
     const acik = d.talepler.filter((t) => t.durum === 'Onay bekliyor'), diger = d.talepler.filter((t) => t.durum !== 'Onay bekliyor');
     bilgi.onay_bekleyen = acik.length;
     const talepRow = (t) => `<div class="row" data-t="${t.id}"><div class="main-col"><div class="t">${fmtZ(t.zaman)} <span class="badge ${TAL_D[t.durum]?.[1] || ''}">${TAL_D[t.durum]?.[0] || esc(t.durum)}</span> <span class="badge">${t.fatura_tipi}</span></div>
-        <div class="st">${esc(t.ozet)}${t.kalem > 3 ? ` +${t.kalem - 3}` : ''}${t.red_nedeni ? ` · <span style="color:var(--red)">${esc(t.red_nedeni)}</span>` : ''}</div></div><div class="end"><div class="amt">${tl(t.genel_toplam)}</div></div></div>`;
+        <div class="st">${esc(t.ozet)}${t.kalem > 3 ? ` +${t.kalem - 3}` : ''}${t.red_nedeni ? ` · <span style="color:var(--red)">${esc(t.red_nedeni)}</span>` : ''}</div></div><div class="end"><div class="amt">${tl(t.genel_toplam)}${t.fiyatsiz && t.durum === 'Onay bekliyor' ? ' +' : ''}</div>${t.fiyatsiz && t.durum === 'Onay bekliyor' ? '<div class="tiny">fiyatsız ürün var</div>' : ''}</div></div>`;
     const sipRow = (s) => `<div class="row" data-sp="${s.id}"><div class="main-col"><div class="t">Fiş ${esc(s.fis_no)} · ${fmtD(s.tarih)} <span class="badge ${SIP_D[s.durum]?.[1] || ''}">${SIP_D[s.durum]?.[0] || esc(s.durum)}</span> <span class="badge">${s.fatura_tipi}</span></div>
         <div class="st">${esc(s.ozet)}${s.sevk_tarihi ? ` · sevk ${fmtD(s.sevk_tarihi)}` : ''}${s.gonderim ? ` · ${esc(s.gonderim)}` : ''}</div></div>
         <div class="end"><div class="amt">${s.para_birimi && s.para_birimi !== 'TRY' && s.doviz_toplam ? pbF(s.doviz_toplam, s.para_birimi) : tl(s.genel_toplam)}</div></div></div>`;
@@ -246,7 +249,7 @@
     $$('#view [data-sp]').forEach((r) => (r.onclick = () => siparisDetay(+r.dataset.sp)));
   }
   const kalemTablo = (kal, pbli) => `<div class="table-wrap"><table class="tbl"><thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
-      <tbody>${kal.map((k) => `<tr><td><b>${esc(k.ad)}</b>${k.kod ? `<div class="tiny">${esc(k.kod)}</div>` : ''}</td><td class="r">${nfN.format(k.miktar)} ${esc(k.birim || '')}</td><td class="r">${pbli && k.doviz_fiyat ? pbF(k.doviz_fiyat, pbli) : tl(k.birim_fiyat)}</td><td class="r">${pbli && k.doviz_fiyat ? pbF(r2(k.doviz_fiyat * k.miktar), pbli) : tl(k.tutar)}</td></tr>`).join('')}</tbody></table></div>`;
+      <tbody>${kal.map((k) => `<tr><td><b>${esc(k.ad)}</b>${k.kod ? `<div class="tiny">${esc(k.kod)}</div>` : ''}</td><td class="r">${nfN.format(k.miktar)} ${esc(k.birim || '')}</td><td class="r">${k.birim_fiyat === null ? '<span class="tiny">onayda</span>' : pbli && k.doviz_fiyat ? pbF(k.doviz_fiyat, pbli) : tl(k.birim_fiyat)}</td><td class="r">${k.birim_fiyat === null ? '—' : pbli && k.doviz_fiyat ? pbF(r2(k.doviz_fiyat * k.miktar), pbli) : tl(k.tutar)}</td></tr>`).join('')}</tbody></table></div>`;
   const tekrarla = (kal) => {
     if (!bilgi.yetkiler.siparis) return '';
     return '<button class="btn" id="d-tek">Aynı ürünleri sepete ekle</button>';
@@ -269,6 +272,7 @@
         ${t.red_nedeni ? `<div class="card" style="border-left:4px solid var(--red);padding:10px 14px"><b>Ret nedeni:</b> ${esc(t.red_nedeni)}</div>` : ''}
         ${kalemTablo(t.kalemler)}
         <div class="tt" style="margin-top:10px"><span>Ara toplam</span><span>${tl(t.ara_toplam)}</span>${t.kdv_tutari ? `<span>KDV</span><span>${tl(t.kdv_tutari)}</span>` : ''}<span class="b">Genel toplam</span><span class="b">${tl(t.genel_toplam)}</span></div>
+        ${t.kalemler.some((k) => k.birim_fiyat === null) && t.durum === 'Onay bekliyor' ? `<p class="tiny"><b>${fszNot(t.kalemler.filter((k) => k.birim_fiyat === null).length)}</b></p>` : ''}
         ${t.aciklama ? `<p class="small"><b>Not:</b> ${esc(t.aciklama)}</p>` : ''}`,
       foot: `${t.durum === 'Onay bekliyor' ? '<button class="btn red" id="d-ipt">Talebi iptal et</button>' : ''}${tekrarla(t.kalemler)}<button class="btn" data-close>Kapat</button>`,
       onMount: (m) => {
