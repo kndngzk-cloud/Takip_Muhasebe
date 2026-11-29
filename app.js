@@ -3052,6 +3052,7 @@ async function musteriFiyat(c, x = null) {
 /* RAPORLAR                                                            */
 /* ------------------------------------------------------------------ */
 const RAPORLAR = [
+  ['grafik', 'Grafikler', 'Müşteri, platform, ürün, gider… istediğiniz veriyi ay ay grafikle karşılaştırın'],
   ['kar', 'Kâr', 'Ürün bazında satış, maliyet (FIFO/LIFO) ve brüt kâr'],
   ['platform', 'Platform kârlılığı', 'Hepsiburada, Trendyol, Koçtaş ve doğrudan satışın karşılaştırması'],
   ['satis', 'Satış analizi', 'Aylık satış, en çok satan ürünler, müşteriler, şehirler'],
@@ -3095,7 +3096,7 @@ async function viewRaporlar() {
   $('#view').innerHTML = `
     <div class="rapor-sec" id="r-tur">${RAPORLAR.map(([k, t, d]) => `<button class="rapor-k ${ui.tur === k ? 'on' : ''}" data-k="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
     <div id="r-icerik"></div>`;
-  const ciz = () => { const el = $('#r-icerik'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; ({ kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
+  const ciz = () => { const el = $('#r-icerik'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
   $('#r-tur').onclick = (e) => { const b = e.target.closest('.rapor-k'); if (!b) return; ui.tur = b.dataset.k; $$('#r-tur .rapor-k').forEach((x) => x.classList.toggle('on', x === b)); ciz(); };
   ciz();
 }
@@ -8998,7 +8999,301 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.89';
+/* ---------- Grafikler: istenen veriyi ay ay, istenen kirilima gore (musteri, platform, urun, gider kategorisi...) ---------- */
+const RG_AY = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const RG_AY_UZUN = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const RG_YOK = { yok: 'Toplam (kırılım yok)' };
+const RG_VERI = {
+  satis: { t: 'Satışlar', d: 'Siparişler, iptaller hariç', olcu: { top: ['Tutar (KDV dahil)', 'tl'], ara: ['Tutar (KDV hariç)', 'tl'], adet: ['Sipariş sayısı', 'adet'] },
+    kir: { ...RG_YOK, cari: 'Müşteri', kanal: 'Kanal / platform', fatura: 'Fatura tipi (R / GR)', tip: 'Cari tipi (toptan / perakende)', sehir: 'Şehir', gonderim: 'Gönderim şekli' } },
+  urun: { t: 'Ürün satışları', d: 'Sipariş kalemleri, iptaller hariç', olcu: { adet: ['Adet', 'adet'], tutar: ['Tutar (KDV hariç)', 'tl'] },
+    kir: { ...RG_YOK, urun: 'Ürün', kategori: 'Ürün kategorisi', cari: 'Müşteri', kanal: 'Kanal / platform' } },
+  platform: { t: 'Platform siparişleri', d: 'Pazaryeri siparişleri, iptaller hariç', olcu: { brut: ['Brüt satış', 'tl'], net: ['Net (kesintiler sonrası)', 'tl'], komisyon: ['Komisyon', 'tl'], kargo: ['Kargo kesintisi', 'tl'], adet: ['Sipariş sayısı', 'adet'], iade: ['İade adedi', 'adet'] },
+    kir: { ...RG_YOK, platform: 'Platform', sehir: 'Şehir' } },
+  tahsilat: { t: 'Tahsilatlar', d: 'Carilerden alınan ödemeler', olcu: { tutar: ['Tutar', 'tl'], adet: ['İşlem sayısı', 'adet'] },
+    kir: { ...RG_YOK, cari: 'Müşteri', sekil: 'Ödeme şekli', fatura: 'Hesap (R / GR)' } },
+  odeme: { t: 'Ödemeler / giderler', d: 'Yapılmış ödemeler, ödeme tarihine göre', olcu: { tutar: ['Tutar (TL)', 'tl'], adet: ['Ödeme sayısı', 'adet'] },
+    kir: { ...RG_YOK, kategori: 'Kategori', gider: 'Gider kategorisi', fabrika: 'Fabrika', cari: 'Cari' } },
+  alis: { t: 'Mal alışları', d: 'Stok girişleri (alış), maliyetle', olcu: { tutar: ['Tutar (maliyet)', 'tl'], adet: ['Adet', 'adet'] },
+    kir: { ...RG_YOK, urun: 'Ürün', kategori: 'Ürün kategorisi', tedarikci: 'Tedarikçi' } }
+};
+const RG_HAZIR = [
+  ['Müşterilere göre aylık satış', { veri: 'satis', olcu: 'top', kir: 'cari', tur: 'yigin', mod: 'en', n: 8 }],
+  ['Platformlara göre aylık satış', { veri: 'platform', olcu: 'brut', kir: 'platform', tur: 'cizgi', mod: 'en', n: 8 }],
+  ['Kanallara göre satış', { veri: 'satis', olcu: 'top', kir: 'kanal', tur: 'yigin', mod: 'en', n: 8 }],
+  ['En çok satan ürünler (adet)', { veri: 'urun', olcu: 'adet', kir: 'urun', tur: 'cizgi', mod: 'en', n: 5 }],
+  ['Kategorilere göre satış', { veri: 'urun', olcu: 'tutar', kir: 'kategori', tur: 'yigin', mod: 'en', n: 8 }],
+  ['Platform komisyonları', { veri: 'platform', olcu: 'komisyon', kir: 'platform', tur: 'yigin', mod: 'en', n: 8 }],
+  ['Gider kategorileri', { veri: 'odeme', olcu: 'tutar', kir: 'kategori', tur: 'yigin', mod: 'en', n: 8 }],
+  ['Tahsilatlar (ödeme şekli)', { veri: 'tahsilat', olcu: 'tutar', kir: 'sekil', tur: 'yigin', mod: 'en', n: 8 }],
+  ['Toplam aylık satış', { veri: 'satis', olcu: 'top', kir: 'yok', tur: 'sutun' }]
+];
+const rgYerelTarih = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const rgKanal = (s) => (s.platform ? s.platform : s.cari_tip === 'Perakende' ? 'Perakende (doğrudan)' : 'Toptan');
+const rgBuyuk = (t) => String(t || '').trim().toLocaleUpperCase('tr-TR');
+const RG_ON = {}; // oturum onbellegi: kaynak -> satirlar
+// her kaynak: [{ t: 'YYYY-MM-DD', o: { olcu: deger }, k: { kirilim: [anahtar, ad] } }]
+async function rgYukle(veri, zorla) {
+  if (RG_ON[veri] && !zorla) return RG_ON[veri];
+  const E = encodeURIComponent;
+  const sipGetir = () => api.get('v_siparisler', `select=id,tarih,cari_id,cari_unvan,cari_tip,sevk_sehri,gonderim_sekli,fatura_tipi,ara_toplam,genel_toplam,platform&durum=neq.${E('İptal')}&limit=20000`);
+  let r = [];
+  if (veri === 'satis') {
+    r = (await sipGetir()).map((s) => ({ t: s.tarih, o: { top: num(s.genel_toplam), ara: num(s.ara_toplam), adet: 1 },
+      k: { cari: [s.cari_id, s.cari_unvan || '—'], kanal: [rgKanal(s), rgKanal(s)], fatura: [s.fatura_tipi, s.fatura_tipi === 'R' ? 'Faturalı (R)' : 'Faturasız (GR)'], tip: [s.cari_tip || '—', s.cari_tip || '—'], sehir: [rgBuyuk(s.sevk_sehri) || '—', rgBuyuk(s.sevk_sehri) || '—'], gonderim: [s.gonderim_sekli || '—', s.gonderim_sekli || '—'] } }));
+  } else if (veri === 'urun') {
+    const [sp, kal] = await Promise.all([sipGetir(), api.get('siparis_kalemleri', 'select=siparis_id,miktar,tutar,urun_id,urunler(kod,ad,kategori)&limit=50000')]);
+    const S = new Map(sp.map((s) => [s.id, s]));
+    r = kal.filter((k) => S.has(k.siparis_id)).map((k) => { const s = S.get(k.siparis_id), kat = k.urunler?.kategori || 'Kategorisiz';
+      return { t: s.tarih, o: { adet: num(k.miktar), tutar: num(k.tutar) }, k: { urun: [k.urun_id, k.urunler?.ad || '?'], kategori: [kat, kat], cari: [s.cari_id, s.cari_unvan || '—'], kanal: [rgKanal(s), rgKanal(s)] } }; });
+  } else if (veri === 'platform') {
+    r = (await api.get('v_platform_siparisler', `select=tarih,platform,sehir,brut,net,komisyon,kargo_kesinti,iade_adet,durum&durum=neq.${E('İptal')}&limit=20000`)).map((p) => ({ t: rgYerelTarih(p.tarih),
+      o: { brut: num(p.brut), net: num(p.net), komisyon: num(p.komisyon), kargo: num(p.kargo_kesinti), adet: 1, iade: num(p.iade_adet) }, k: { platform: [p.platform || '—', p.platform || '—'], sehir: [rgBuyuk(p.sehir) || '—', rgBuyuk(p.sehir) || '—'] } }));
+  } else if (veri === 'tahsilat') {
+    r = (await api.get('cari_hareketler', 'select=tarih,alacak,odeme_sekli,fatura_tipi,cari_id,cariler(unvan)&islem=eq.Tahsilat&limit=50000')).map((h) => ({ t: h.tarih, o: { tutar: num(h.alacak), adet: 1 },
+      k: { cari: [h.cari_id, h.cariler?.unvan || '—'], sekil: [h.odeme_sekli || 'Belirtilmemiş', h.odeme_sekli || 'Belirtilmemiş'], fatura: [h.fatura_tipi || '—', h.fatura_tipi === 'GR' ? 'Faturasız (GR)' : 'Faturalı (R)'] } }));
+  } else if (veri === 'odeme') {
+    r = (await api.get('v_odeme_takvimi', `select=odeme_tarihi,kategori,gider_kategori,fabrika_ad,cari_id,cari_unvan,tutar,tutar_tl,para_birimi,odenen_kur&yon=eq.${E('Ödeme')}&odendi=is.true&limit=20000`)).filter((p) => p.odeme_tarihi).map((p) => {
+      const tl = num(p.tutar_tl) || (p.para_birimi && p.para_birimi !== 'TRY' ? num(p.tutar) * num(p.odenen_kur || 0) : num(p.tutar));
+      return { t: p.odeme_tarihi, o: { tutar: tl, adet: 1 }, k: { kategori: [p.kategori || 'Diğer', p.kategori || 'Diğer'], gider: [p.gider_kategori || p.kategori || 'Diğer', p.gider_kategori || p.kategori || 'Diğer'], fabrika: [p.fabrika_ad || '—', p.fabrika_ad || '—'], cari: [p.cari_id || '—', p.cari_unvan || '—'] } };
+    });
+  } else if (veri === 'alis') {
+    r = (await api.get('stok_hareketleri', `select=tarih,miktar,birim_maliyet,tedarikci,urun_id,urunler(ad,kategori)&tur=eq.${E('Giriş')}&islem=eq.${E('Alış')}&limit=50000`)).map((s) => { const kat = s.urunler?.kategori || 'Kategorisiz', ted = s.tedarikci || 'Belirtilmemiş';
+      return { t: s.tarih, o: { tutar: num(s.miktar) * num(s.birim_maliyet), adet: num(s.miktar) }, k: { urun: [s.urun_id, s.urunler?.ad || '?'], kategori: [kat, kat], tedarikci: [ted, ted] } }; });
+  }
+  return (RG_ON[veri] = r.filter((x) => x.t));
+}
+// donem -> [ilkAy, sonAy] (YYYY-MM)
+function rgDonem(ui, satirlar) {
+  const b = today().slice(0, 7), ayEkle = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const ilkVeri = satirlar.reduce((a, x) => (x.t < a ? x.t : a), '9999').slice(0, 7);
+  if (ui.donem === '6') return [ayEkle(b, -5), b];
+  if (ui.donem === '12') return [ayEkle(b, -11), b];
+  if (ui.donem === 'yil') return [`${b.slice(0, 4)}-01`, b];
+  if (ui.donem === 'gecen') { const y = +b.slice(0, 4) - 1; return [`${y}-01`, `${y}-12`]; }
+  if (ui.donem === 'ozel' && ui.bas && ui.bit) return ui.bas <= ui.bit ? [ui.bas, ui.bit] : [ui.bit, ui.bas];
+  return [ilkVeri === '9999' ? b : ilkVeri, b]; // tum
+}
+const rgAylar = (a, b) => { const r = []; let [y, m] = a.split('-').map(Number); const [y2, m2] = b.split('-').map(Number); while ((y < y2 || (y === y2 && m <= m2)) && r.length < 240) { r.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } } return r; };
+const rgAyAd = (ym, uzun) => `${(uzun ? RG_AY_UZUN : RG_AY)[+ym.slice(5) - 1]} ${uzun ? ym.slice(0, 4) : ym.slice(2, 4)}`;
+const rgDeger = (v, birim, kisa) => {
+  if (birim === 'adet') return fmtN(Math.round(v * 100) / 100);
+  if (!kisa) return fmtTL(v);
+  const a = Math.abs(v);
+  return a >= 1e6 ? `${fmtN(Math.round(v / 1e5) / 10)} mn ₺` : a >= 1e3 ? `${fmtN(Math.round(v / 100) / 10)} bin ₺` : `${fmtN(Math.round(v))} ₺`;
+};
+// renk her zaman varliga bagli (siralamaya degil): ilk gorulen bos yuvayi alir, sonra hep onu kullanir
+function rgRenkAta(ui, anahtarlar) {
+  const m = (ui.renk ||= {}), kullan = new Set();
+  anahtarlar.forEach((k) => { if (m[k] != null && !kullan.has(m[k])) kullan.add(m[k]); else delete m[k]; });
+  anahtarlar.forEach((k) => { if (m[k] != null) return; for (let i = 0; i < 8; i++) if (!kullan.has(i)) { m[k] = i; kullan.add(i); return; } m[k] = 0; });
+  return (k) => (k === '__diger' ? 'var(--rg-diger)' : `var(--rg${(m[k] ?? 0) + 1})`);
+}
+const rgYuvarlakUst = (x, y, w, h, r) => { if (h <= 0 || w <= 0) return ''; r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+function rgOlcek(maks) {
+  if (!(maks > 0)) return { maks: 1, adim: 0.25 };
+  const ham = maks / 4, us = Math.pow(10, Math.floor(Math.log10(ham))), f = ham / us;
+  const adim = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * us;
+  return { maks: Math.ceil(maks / adim) * adim, adim };
+}
+// SVG grafik (cizgi / yigilmis sutun / yan yana sutun); fare ya da dokunmayla ay ay degerler
+function rgCiz(kap, aylar, seriler, tur, birim, renk) {
+  const W = Math.max(300, kap.clientWidth), dar = W < 640, H = dar ? 260 : 340;
+  const etiketli = tur === 'cizgi' && seriler.length <= 4 && seriler.length > 1 && !dar; // 4 ve daha az cizgide sag uca dogrudan etiket
+  const yigin = tur === 'yigin' || (tur === 'sutun' && seriler.length === 1);
+  const toplamlar = aylar.map((a) => seriler.reduce((t, s) => t + (s.ay[a] || 0), 0));
+  const enBuyuk = yigin ? Math.max(0, ...toplamlar) : Math.max(0, ...seriler.flatMap((s) => aylar.map((a) => s.ay[a] || 0)));
+  const { maks, adim } = rgOlcek(enBuyuk);
+  const yEt = []; for (let v = 0; v <= maks + adim / 2; v += adim) yEt.push(v);
+  const solG = Math.max(...yEt.map((v) => rgDeger(v, birim, true).length)) * 6.6 + 14;
+  const M = { s: solG, u: 12, a: 30, sg: etiketli ? 118 : 14 };
+  const pw = W - M.s - M.sg, ph = H - M.u - M.a, n = aylar.length, bw = pw / n;
+  const X = (i) => M.s + bw * (i + 0.5), Y = (v) => M.u + ph - (v / maks) * ph;
+  const her = Math.ceil(n / Math.floor(pw / (dar ? 44 : 56))) || 1;
+  let g = `<g class="rg-izgara">${yEt.map((v) => `<line x1="${M.s}" x2="${W - M.sg}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${M.s - 8}" y="${Y(v) + 4}" text-anchor="end">${esc(rgDeger(v, birim, true))}</text>`).join('')}</g>`;
+  g += `<g class="rg-xet">${aylar.map((a, i) => (i % her === 0 || i === n - 1 ? `<text x="${X(i)}" y="${H - 9}" text-anchor="middle">${rgAyAd(a)}</text>` : '')).join('')}</g>`;
+  if (tur === 'cizgi') {
+    seriler.forEach((s) => {
+      const pts = aylar.map((a, i) => [X(i), Y(s.ay[a] || 0)]);
+      g += `<path class="rg-cizgi" d="${pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('')}" stroke="${renk(s.k)}"/>`;
+      if (n <= 18) g += pts.map((p) => `<circle class="rg-nokta" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.5" fill="${renk(s.k)}"/>`).join('');
+    });
+    if (etiketli) { // sag uc etiketleri, cakismasin diye aralanir
+      const et = seriler.map((s) => ({ s, y: Y(s.ay[aylar[n - 1]] || 0) })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < et.length; i++) if (et[i].y - et[i - 1].y < 15) et[i].y = et[i - 1].y + 15;
+      g += et.map(({ s, y }) => `<text class="rg-uc" x="${X(n - 1) + 8}" y="${y + 4}">${esc(s.ad.length > 16 ? s.ad.slice(0, 15) + '…' : s.ad)}</text>`).join('');
+    }
+  } else if (yigin) {
+    const gen = Math.min(bw * 0.62, 56);
+    aylar.forEach((a, i) => {
+      let alt = 0; const dolu = seriler.filter((s) => (s.ay[a] || 0) > 0); const son = dolu[dolu.length - 1];
+      dolu.forEach((s) => {
+        const v = s.ay[a], y0 = Y(alt), y1 = Y(alt + v), h = y0 - y1 - (s === son ? 0 : 2); alt += v; // dilimler arasi 2px bosluk
+        if (h <= 0.4) return;
+        g += s === son ? `<path d="${rgYuvarlakUst(X(i) - gen / 2, y1, gen, h, 4)}" fill="${renk(s.k)}"/>` : `<rect x="${X(i) - gen / 2}" y="${y1 + 2}" width="${gen}" height="${h}" fill="${renk(s.k)}"/>`;
+      });
+    });
+  } else { // yan yana sutun
+    const grupG = Math.min(bw * 0.8, 26 * seriler.length + 8), k = seriler.length, sg = Math.max(2, (grupG - 2 * (k - 1)) / k);
+    aylar.forEach((a, i) => seriler.forEach((s, j) => { const v = s.ay[a] || 0; if (v <= 0) return; const x = X(i) - grupG / 2 + j * (sg + 2); g += `<path d="${rgYuvarlakUst(x, Y(v), sg, Y(0) - Y(v), 4)}" fill="${renk(s.k)}"/>`; }));
+  }
+  g += `<line class="rg-taban" x1="${M.s}" x2="${W - M.sg}" y1="${Y(0)}" y2="${Y(0)}"/>`;
+  g += `<line class="rg-imlec" id="rg-imlec" x1="0" x2="0" y1="${M.u}" y2="${M.u + ph}" visibility="hidden"/><g id="rg-vurgu"></g>`;
+  g += aylar.map((a, i) => `<rect class="rg-alan" data-i="${i}" x="${M.s + bw * i}" y="${M.u}" width="${bw}" height="${ph}"/>`).join('');
+  kap.innerHTML = `<svg class="rg-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Aylık grafik">${g}</svg><div class="rg-ipucu" id="rg-ipucu" hidden></div>`;
+  // ipucu
+  const svg = $('svg', kap), ip = $('#rg-ipucu', kap), imlec = $('#rg-imlec', kap), vurgu = $('#rg-vurgu', kap);
+  const goster = (i, cx, cy) => {
+    const a = aylar[i], ls = seriler.map((s) => ({ s, v: s.ay[a] || 0 })).sort((x, y) => y.v - x.v);
+    ip.innerHTML = `<b>${rgAyAd(a, true)}</b>${ls.slice(0, 12).map(({ s, v }) => `<div><i style="background:${renk(s.k)}"></i><span>${esc(s.ad)}</span><b>${esc(rgDeger(v, birim))}</b></div>`).join('')}${ls.length > 12 ? `<div class="tiny">+${ls.length - 12} daha</div>` : ''}${seriler.length > 1 ? `<div class="rg-ip-top"><span>Toplam</span><b>${esc(rgDeger(toplamlar[i], birim))}</b></div>` : ''}`;
+    ip.hidden = false;
+    const kr = kap.getBoundingClientRect(), iw = ip.offsetWidth, ih = ip.offsetHeight;
+    let lx = cx - kr.left + 14; if (lx + iw > kr.width) lx = cx - kr.left - iw - 14; if (lx < 0) lx = Math.max(0, (kr.width - iw) / 2);
+    ip.style.left = `${lx}px`; ip.style.top = `${Math.max(0, Math.min(cy - kr.top - ih / 2, H - ih))}px`;
+    if (tur === 'cizgi') { imlec.setAttribute('x1', X(i)); imlec.setAttribute('x2', X(i)); imlec.setAttribute('visibility', 'visible'); vurgu.innerHTML = seriler.map((s) => `<circle class="rg-vurgu" cx="${X(i)}" cy="${Y(s.ay[a] || 0)}" r="4.5" fill="${renk(s.k)}"/>`).join(''); }
+    $$('.rg-alan', svg).forEach((r) => r.classList.toggle('on', +r.dataset.i === i));
+  };
+  const gizle = () => { ip.hidden = true; imlec.setAttribute('visibility', 'hidden'); vurgu.innerHTML = ''; $$('.rg-alan.on', svg).forEach((r) => r.classList.remove('on')); };
+  svg.addEventListener('pointermove', (e) => { const r = e.target.closest('.rg-alan'); if (r) goster(+r.dataset.i, e.clientX, e.clientY); });
+  svg.addEventListener('pointerdown', (e) => { const r = e.target.closest('.rg-alan'); if (r) goster(+r.dataset.i, e.clientX, e.clientY); });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') gizle(); });
+}
+
+async function raporGrafik(el) {
+  let kayitli = {}; try { kayitli = JSON.parse(localStorage.getItem('rg_ayar') || '{}'); } catch { kayitli = {}; }
+  const ui = state.ui.rgrafik ||= { veri: 'satis', olcu: 'top', kir: 'cari', tur: 'yigin', mod: 'en', n: 8, donem: 'tum', secili: [], gizli: [], ara: '', ...kayitli };
+  const sakla = () => { try { const { ara, renk, ...k } = ui; localStorage.setItem('rg_ayar', JSON.stringify(k)); } catch { /* */ } };
+  el.innerHTML = `<div class="card rg-ayar">
+      <h2 style="margin-bottom:10px">Grafikler <span class="tiny" style="font-weight:500;text-transform:none;letter-spacing:0">· istediğiniz veriyi ay ay, istediğiniz kırılımla</span></h2>
+      <div class="rg-hazir" id="rg-hazir">${RG_HAZIR.map(([t], i) => `<button class="chip" data-h="${i}">${esc(t)}</button>`).join('')}</div>
+      <div class="rg-alanlar">
+        <div class="field"><label>Veri</label><select class="input" id="rg-veri">${Object.entries(RG_VERI).map(([k, v]) => `<option value="${k}" ${ui.veri === k ? 'selected' : ''}>${v.t}</option>`).join('')}</select></div>
+        <div class="field"><label>Ölçü</label><select class="input" id="rg-olcu"></select></div>
+        <div class="field"><label>Kırılım</label><select class="input" id="rg-kir"></select></div>
+        <div class="field"><label>Dönem</label><select class="input" id="rg-donem">${[['6', 'Son 6 ay'], ['12', 'Son 12 ay'], ['yil', 'Bu yıl'], ['gecen', 'Geçen yıl'], ['tum', 'Tümü'], ['ozel', 'Özel aralık']].map(([k, t]) => `<option value="${k}" ${ui.donem === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field rg-ozel" id="rg-ozel" ${ui.donem === 'ozel' ? '' : 'hidden'}><label>Aylar</label><div style="display:flex;gap:6px"><input class="input" type="month" id="rg-bas" value="${ui.bas || ''}"><input class="input" type="month" id="rg-bit" value="${ui.bit || ''}"></div></div>
+      </div>
+      <div class="rg-alt">
+        <div class="seg" id="rg-tur">${[['cizgi', 'Çizgi'], ['yigin', 'Yığılmış sütun'], ['sutun', 'Yan yana sütun']].map(([k, t]) => `<button type="button" data-v="${k}" class="${ui.tur === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="seg" id="rg-mod"></div>
+        <button class="btn sm" id="rg-sec">Seç…</button>
+        <button class="btn sm" id="rg-csv" style="margin-left:auto">${icon('download')}Excel (CSV)</button>
+      </div>
+      <p class="tiny" id="rg-acik" style="margin:8px 0 0"></p>
+    </div>
+    <div id="rg-out"><div class="loading"><div class="spinner"></div></div></div>`;
+  let satirlar = [], son = null;
+  const secenekleriYaz = () => {
+    const v = RG_VERI[ui.veri];
+    if (!v.olcu[ui.olcu]) ui.olcu = Object.keys(v.olcu)[0];
+    if (!v.kir[ui.kir]) ui.kir = Object.keys(v.kir)[1] || 'yok';
+    $('#rg-olcu').innerHTML = Object.entries(v.olcu).map(([k, [t]]) => `<option value="${k}" ${ui.olcu === k ? 'selected' : ''}>${t}</option>`).join('');
+    $('#rg-kir').innerHTML = Object.entries(v.kir).map(([k, t]) => `<option value="${k}" ${ui.kir === k ? 'selected' : ''}>${t}</option>`).join('');
+    $('#rg-acik').textContent = `${v.t}: ${v.d}.`;
+  };
+  const ciz = () => {
+    const v = RG_VERI[ui.veri], [olcuAd, birim] = v.olcu[ui.olcu], kirAd = v.kir[ui.kir];
+    const [ilk, sonAy] = rgDonem(ui, satirlar), aylar = rgAylar(ilk, sonAy), ayS = new Set(aylar);
+    // toplama
+    const S = new Map();
+    satirlar.forEach((x) => {
+      const a = x.t.slice(0, 7); if (!ayS.has(a)) return;
+      const [k, ad] = ui.kir === 'yok' ? ['toplam', 'Toplam'] : x.k[ui.kir] || ['—', '—'], val = x.o[ui.olcu] || 0;
+      const key = String(k ?? '—'); const s = S.get(key) || { k: key, ad: String(ad ?? '—'), ay: {}, top: 0 };
+      s.ay[a] = (s.ay[a] || 0) + val; s.top += val; S.set(key, s);
+    });
+    const tum = [...S.values()].filter((s) => Math.abs(s.top) > 1e-9).sort((a, b) => b.top - a.top);
+    // gosterilecek seriler: en buyuk N (+ Diger) ya da secilenler
+    let seriler;
+    if (ui.kir === 'yok') seriler = tum;
+    else if (ui.mod === 'sec' && ui.secili.length) seriler = ui.secili.map((k) => tum.find((s) => s.k === k) || S.get(k)).filter(Boolean).slice(0, 8);
+    else {
+      seriler = tum.slice(0, ui.n); const kalan = tum.slice(ui.n);
+      if (kalan.length) { const d = { k: '__diger', ad: `Diğer (${kalan.length})`, ay: {}, top: 0 }; kalan.forEach((s) => { aylar.forEach((a) => { if (s.ay[a]) d.ay[a] = (d.ay[a] || 0) + s.ay[a]; }); d.top += s.top; }); seriler.push(d); }
+    }
+    const renk = rgRenkAta(ui, seriler.filter((s) => s.k !== '__diger').map((s) => s.k));
+    const gorunen = seriler.filter((s) => !ui.gizli.includes(s.k));
+    const genelTop = seriler.reduce((t, s) => t + s.top, 0), ayTop = aylar.map((a) => seriler.reduce((t, s) => t + (s.ay[a] || 0), 0));
+    const enIyi = ayTop.reduce((b, x, i) => (x > ayTop[b] ? i : b), 0), sonD = ayTop[ayTop.length - 1], onceD = ayTop[ayTop.length - 2];
+    const degisim = aylar.length > 1 && onceD ? ((sonD - onceD) / Math.abs(onceD)) * 100 : null;
+    son = { aylar, seriler, birim, olcuAd, kirAd, v, ayTop, genelTop };
+    $('#rg-mod').innerHTML = ui.kir === 'yok' ? '' : [[5, 'İlk 5'], [8, 'İlk 8']].map(([k, t]) => `<button type="button" data-n="${k}" class="${ui.mod !== 'sec' && ui.n === k ? 'on' : ''}">${t}</button>`).join('') + `<button type="button" data-n="sec" class="${ui.mod === 'sec' ? 'on' : ''}">Seçtiklerim${ui.secili.length ? ` (${ui.secili.length})` : ''}</button>`;
+    $('#rg-sec').hidden = ui.kir === 'yok';
+    if (!tum.length) { $('#rg-out').innerHTML = `<div class="card empty">${esc(rgAyAd(aylar[0], true))} – ${esc(rgAyAd(aylar[aylar.length - 1], true))} arasında bu veri için kayıt yok.</div>`; return; }
+    $('#rg-out').innerHTML = `
+      <div class="kpis">
+        ${kpi(`Toplam · ${esc(olcuAd.toLocaleLowerCase('tr-TR'))}`, esc(rgDeger(genelTop, birim)), `${aylar.length} ay${ui.kir !== 'yok' && ui.mod !== 'sec' ? ` · ${tum.length} ${esc(kirAd.toLocaleLowerCase('tr-TR'))}` : ''}`)}
+        ${kpi('Aylık ortalama', esc(rgDeger(genelTop / aylar.length, birim)), 'seçili dönemde', 'purple')}
+        ${kpi('En yüksek ay', esc(rgAyAd(aylar[enIyi], true)), esc(rgDeger(ayTop[enIyi], birim)), 'green')}
+        ${kpi(`${esc(rgAyAd(aylar[aylar.length - 1], true))}${aylar[aylar.length - 1] === today().slice(0, 7) ? ' (sürüyor)' : ''}`, esc(rgDeger(sonD, birim)), degisim == null ? 'önceki ay yok' : `önceki aya göre ${degisim >= 0 ? '▲' : '▼'} %${fmtN(Math.abs(Math.round(degisim)))}`, degisim == null ? '' : degisim >= 0 ? 'green' : 'orange')}
+      </div>
+      <div class="card rg-kart">
+        <div class="rg-baslik"><b>${esc(v.t)} · ${esc(olcuAd)}</b>${ui.kir !== 'yok' ? ` <span class="tiny">· ${esc(kirAd)} bazında</span>` : ''}</div>
+        ${seriler.length > 1 ? `<div class="rg-lejant" id="rg-lejant">${seriler.map((s) => `<button class="${ui.gizli.includes(s.k) ? 'kapali' : ''}" data-s="${esc(s.k)}" title="Göster / gizle"><i style="background:${renk(s.k)}"></i><span>${esc(s.ad)}</span><small>${esc(rgDeger(s.top, birim, true))}</small></button>`).join('')}</div>` : ''}
+        <div class="rg-alan-kap" id="rg-grafik"></div>
+        <p class="tiny" style="margin:6px 2px 0">Aylara dokunun ya da fareyle üzerine gelin: o ayın değerleri görünür. Açıklamadaki bir öğeye tıklayınca grafikte gizlenir / gösterilir.</p>
+      </div>
+      <div class="card rg-tablo-kap"><div class="table-wrap"><table class="tbl rg-tablo"><thead><tr><th>${esc(ui.kir === 'yok' ? olcuAd : kirAd)}</th>${aylar.map((a) => `<th class="r">${rgAyAd(a)}</th>`).join('')}<th class="r">Toplam</th></tr></thead>
+        <tbody>${seriler.map((s) => `<tr><td class="w">${s.k !== '__diger' && seriler.length > 1 ? `<i class="rg-kare" style="background:${renk(s.k)}"></i>` : ''}${ui.kir === 'cari' && s.k !== '__diger' && /^\d+$/.test(s.k) ? `<a href="#/cari/${s.k}">${esc(s.ad)}</a>` : ui.kir === 'urun' && s.k !== '__diger' && /^\d+$/.test(s.k) ? `<a href="#/urun/${s.k}">${esc(s.ad)}</a>` : esc(s.ad)}</td>${aylar.map((a) => `<td class="r">${s.ay[a] ? esc(rgDeger(s.ay[a], birim)) : '<span class="tiny">–</span>'}</td>`).join('')}<td class="r"><b>${esc(rgDeger(s.top, birim))}</b></td></tr>`).join('')}</tbody>
+        ${seriler.length > 1 ? `<tfoot><tr><td><b>Toplam</b></td>${ayTop.map((t) => `<td class="r"><b>${esc(rgDeger(t, birim))}</b></td>`).join('')}<td class="r"><b>${esc(rgDeger(genelTop, birim))}</b></td></tr></tfoot>` : ''}</table></div></div>`;
+    const grafigiCiz = () => { const k = $('#rg-grafik'); if (k) rgCiz(k, aylar, gorunen.length ? gorunen : seriler, ui.tur, birim, renk); };
+    grafigiCiz();
+    $('#rg-lejant')?.addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s; ui.gizli = ui.gizli.includes(k) ? ui.gizli.filter((x) => x !== k) : [...ui.gizli, k]; if (ui.gizli.length >= seriler.length) ui.gizli = []; sakla(); ciz(); });
+    son.yeniden = grafigiCiz;
+  };
+  const yukle = async () => {
+    $('#rg-out').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    try { satirlar = await rgYukle(ui.veri); } catch (e) { $('#rg-out').innerHTML = `<div class="card empty">Veri alınamadı: ${esc(e.message)}</div>`; return; }
+    ciz();
+  };
+  const degis = (yeniVeri) => { ui.gizli = []; if (yeniVeri) { ui.secili = []; } sakla(); if (yeniVeri) { secenekleriYaz(); yukle(); } else ciz(); };
+  secenekleriYaz();
+  $('#rg-veri').onchange = (e) => { ui.veri = e.target.value; degis(true); };
+  $('#rg-olcu').onchange = (e) => { ui.olcu = e.target.value; degis(); };
+  $('#rg-kir').onchange = (e) => { ui.kir = e.target.value; ui.secili = []; ui.mod = 'en'; degis(); };
+  $('#rg-donem').onchange = (e) => { ui.donem = e.target.value; $('#rg-ozel').hidden = ui.donem !== 'ozel'; if (ui.donem === 'ozel' && !ui.bas) { const [a, b] = rgDonem({ donem: '12' }, satirlar); ui.bas = a; ui.bit = b; $('#rg-bas').value = a; $('#rg-bit').value = b; } degis(); };
+  $('#rg-bas').onchange = (e) => { ui.bas = e.target.value; degis(); }; $('#rg-bit').onchange = (e) => { ui.bit = e.target.value; degis(); };
+  $('#rg-tur').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ui.tur = b.dataset.v; $$('#rg-tur button').forEach((x) => x.classList.toggle('on', x === b)); sakla(); son?.yeniden?.(); };
+  $('#rg-mod').onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; if (b.dataset.n === 'sec') { if (!ui.secili.length) return secPencere(); ui.mod = 'sec'; } else { ui.mod = 'en'; ui.n = +b.dataset.n; } degis(); };
+  $('#rg-hazir').onclick = (e) => { const b = e.target.closest('[data-h]'); if (!b) return; const [, h] = RG_HAZIR[+b.dataset.h]; const yeniVeri = h.veri !== ui.veri; Object.assign(ui, h, { secili: [], gizli: [] }); $('#rg-veri').value = ui.veri; $$('#rg-tur button').forEach((x) => x.classList.toggle('on', x.dataset.v === ui.tur)); secenekleriYaz(); sakla(); if (yeniVeri) yukle(); else ciz(); };
+  // secim penceresi: grafikte gosterilecek musteri / urun / platform...
+  const secPencere = () => {
+    const v = RG_VERI[ui.veri], [ilk, sonAy] = rgDonem(ui, satirlar), ayS = new Set(rgAylar(ilk, sonAy)), T = new Map();
+    satirlar.forEach((x) => { if (!ayS.has(x.t.slice(0, 7))) return; const [k, ad] = x.k[ui.kir] || ['—', '—']; const key = String(k ?? '—'); const o = T.get(key) || { k: key, ad: String(ad ?? '—'), top: 0 }; o.top += x.o[ui.olcu] || 0; T.set(key, o); });
+    const ls = [...T.values()].sort((a, b) => b.top - a.top); let sec = new Set(ui.secili);
+    modal({
+      title: `${v.kir[ui.kir]} seç (en fazla 8)`,
+      body: `<input class="input" id="rs-ara" placeholder="Ara…" style="margin-bottom:8px"><div class="tiny" id="rs-say" style="margin-bottom:6px"></div><div class="rg-secls" id="rs-ls"></div>`,
+      foot: '<button class="btn" id="rs-temiz">Temizle</button><button class="btn" data-close>Vazgeç</button><button class="btn primary" id="rs-ok">Grafikte göster</button>',
+      onMount: (m) => {
+        const yaz = () => { const q = norm($('#rs-ara', m.el).value); $('#rs-say', m.el).textContent = `${sec.size} / 8 seçili · dönem toplamına göre sıralı`; $('#rs-ls', m.el).innerHTML = ls.filter((o) => !q || norm(o.ad).includes(q)).slice(0, 400).map((o) => `<label class="check"><input type="checkbox" value="${esc(o.k)}" ${sec.has(o.k) ? 'checked' : ''} ${!sec.has(o.k) && sec.size >= 8 ? 'disabled' : ''}> <span>${esc(o.ad)}</span><small>${esc(rgDeger(o.top, v.olcu[ui.olcu][1], true))}</small></label>`).join('') || '<div class="empty">Sonuç yok</div>'; };
+        yaz();
+        $('#rs-ara', m.el).oninput = yaz;
+        $('#rs-ls', m.el).onchange = (e) => { const k = e.target.value; e.target.checked ? sec.add(k) : sec.delete(k); yaz(); };
+        $('#rs-temiz', m.el).onclick = () => { sec = new Set(); yaz(); };
+        $('#rs-ok', m.el).onclick = () => { ui.secili = [...sec]; ui.mod = ui.secili.length ? 'sec' : 'en'; m.close(); degis(); };
+        setTimeout(() => $('#rs-ara', m.el).focus(), 50);
+      }
+    });
+  };
+  $('#rg-sec').onclick = secPencere;
+  // Excel'de acilan CSV (Turkce: noktali virgul, ondalik virgul)
+  $('#rg-csv').onclick = () => {
+    if (!son) return;
+    const sayi = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+    const satir = (a) => a.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';');
+    const tek = son.kirAd === RG_YOK.yok;
+    const ls = [satir([tek ? son.olcuAd : son.kirAd, ...son.aylar.map((a) => rgAyAd(a, true)), 'Toplam']), ...son.seriler.map((s) => satir([tek ? son.olcuAd : s.ad, ...son.aylar.map((a) => sayi(s.ay[a] || 0)), sayi(s.top)])), ...(tek ? [] : [satir(['Toplam', ...son.ayTop.map(sayi), sayi(son.genelTop)])])];
+    const blob = new Blob(['﻿' + ls.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `grafik-${son.v.t}-${son.olcuAd}-${today()}.csv`.replace(/[ğĞ]/g, 'g').replace(/[üÜ]/g, 'u').replace(/[şŞ]/g, 's').replace(/[öÖ]/g, 'o').replace(/[çÇ]/g, 'c').replace(/[ıİ]/g, 'i').replace(/[^\w.-]+/g, '_'); /* bazi tarayicilar Turkce karakterli dosya adini reddeder */ document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  // ekran boyutu degisince grafigi yeniden ciz
+  let zz = 0; const boyut = () => { if (!$('#rg-grafik')) return removeEventListener('resize', boyut); clearTimeout(zz); zz = setTimeout(() => son?.yeniden?.(), 150); };
+  addEventListener('resize', boyut);
+  yukle();
+}
+
+const APP_V = '2.90';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

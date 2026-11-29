@@ -986,3 +986,47 @@ ul.aj-cl > li[data-ok="0"] + li[data-ok="1"]::after { content: ''; position: abs
 #gn-gun, #gn-filtre { scroll-margin-top: 70px; }
 #gn-filtre { margin-top: 12px; }
 #gn-filtre .toolbar { margin-bottom: 8px; }
+/* ---------------- Raporlar > Grafikler ---------------- */
+/* kategorik renkler: dataviz referans paleti (sira renk korlugune gore dogrulandi; acik / koyu ayri secildi) */
+:root { --rg1: #257de0; --rg2: #f47230; --rg3: #00b894; --rg4: #f2a600; --rg5: #ee7fac; --rg6: #008a17; --rg7: #6a4ce2; --rg8: #ec4647; --rg-diger: #a7aebb; }
+html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg5: #e24d8b; --rg6: #0aac23; --rg7: #9887ef; --rg8: #eb6263; --rg-diger: #5b6580; }
+.rg-hazir { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; } .rg-hazir .chip { margin: 0; font-size: 12.5px; }
+.rg-alanlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.rg-alanlar .field { margin: 0; }
+.rg-alt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.rg-alt .seg { margin: 0; }
+.rg-kart { padding: 14px 14px 10px; position: relative; }
+.rg-baslik { margin-bottom: 8px; font-size: 15px; }
+.rg-lejant { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 8px; }
+.rg-lejant button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 99px; padding: 4px 10px 4px 8px; font: inherit; font-size: 12.5px; cursor: pointer; max-width: 100%; }
+.rg-lejant button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.rg-lejant button small { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rg-lejant button i, .rg-ipucu i, .rg-kare { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+.rg-kare { margin-right: 7px; vertical-align: -1px; }
+.rg-lejant button.kapali { opacity: .45; } .rg-lejant button.kapali span { text-decoration: line-through; }
+.rg-alan-kap { position: relative; width: 100%; overflow: hidden; }
+.rg-svg { display: block; max-width: 100%; touch-action: pan-y; }
+.rg-svg text { font-size: 11.5px; fill: var(--text-3); font-variant-numeric: tabular-nums; }
+.rg-izgara line { stroke: var(--line); stroke-width: 1; }
+.rg-taban { stroke: var(--text-3); stroke-width: 1; opacity: .6; }
+.rg-cizgi { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rg-nokta { stroke: var(--surface); stroke-width: 1.5; }
+.rg-vurgu { stroke: var(--surface); stroke-width: 2; }
+.rg-uc { font-size: 12px !important; fill: var(--text-2) !important; font-weight: 600; }
+.rg-imlec { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.rg-alan { fill: transparent; cursor: crosshair; }
+.rg-alan.on { fill: rgba(127,127,127,.08); }
+.rg-ipucu { position: absolute; z-index: 5; pointer-events: none; min-width: 180px; max-width: 280px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 8px 10px; font-size: 12.5px; }
+.rg-ipucu > b { display: block; margin-bottom: 4px; }
+.rg-ipucu div { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.rg-ipucu div span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.rg-ipucu div b { font-variant-numeric: tabular-nums; }
+.rg-ip-top { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px !important; }
+.rg-tablo th, .rg-tablo td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rg-tablo td.w { white-space: normal; min-width: 160px; }
+.rg-tablo-kap { padding: 0; overflow: hidden; } .rg-tablo-kap .table-wrap { margin: 0; }
+.rg-secls { max-height: 55vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.rg-secls .check { display: flex; gap: 8px; align-items: center; margin: 0; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.rg-secls .check span { flex: 1; min-width: 0; } .rg-secls .check small { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rg-alt .seg button { flex: none; white-space: nowrap; padding: 7px 11px; }
+@media (max-width: 640px) { .rg-lejant button { font-size: 12px; padding: 3px 9px 3px 7px; } .rg-lejant button small { display: none; } .rg-lejant button span { max-width: 140px; } }
