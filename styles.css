@@ -823,3 +823,69 @@ html.koyu .aj-cz { background: #0b1020; }
 .aj-yayr { height: 1px; background: var(--line); margin: 8px 6px; }
 @media (max-width: 899px) { .aj-yayr { width: 1px; height: auto; margin: 4px 2px; flex: none; } }
 .aj-rt { min-height: 180px; }
+/* ajanda v3: Google Keep tarzi */
+.aj-alin { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto 14px; background: var(--surface); border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.08); padding: 4px 6px 4px 16px; cursor: text; }
+.aj-alin > span { flex: 1; color: var(--text-2); font-size: 15px; font-weight: 600; padding: 9px 0; }
+.aj-alin-ara { display: flex; } .aj-alin-ara .icon-btn { color: var(--text-2); } .aj-alin-ara .icon-btn svg { width: 20px; height: 20px; }
+.aj-alin:hover { box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 4px 12px rgba(0,0,0,.1); }
+.aj-ara { max-width: 600px; margin-left: auto; margin-right: auto; }
+.aj-yl b.mavi { color: #fff; background: var(--accent); border-radius: 99px; padding: 1px 7px; }
+.aj-kov { position: fixed; inset: 0; z-index: 900; background: rgba(15, 20, 30, .55); display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; overflow: auto; animation: ajAc .14s ease-out; }
+@keyframes ajAc { from { opacity: 0; } }
+.aj-keep { width: 100%; max-width: 640px; background: var(--aj-bg, var(--surface)); border: 1px solid var(--aj-br, transparent); border-radius: 12px; box-shadow: 0 8px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; max-height: calc(92vh - 16px); overflow: hidden; }
+.aj-keep.aj-birak { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.aj-kgovde { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 8px; }
+.aj-kresimler { display: grid; gap: 2px; margin: 0 -16px 8px; }
+.aj-kresimler:empty { display: none; }
+.aj-kresimler.n2 { grid-template-columns: 1fr 1fr; } .aj-kresimler.n3 { grid-template-columns: 1fr 1fr 1fr; }
+.aj-kr { position: relative; cursor: zoom-in; background: var(--surface-2); }
+.aj-kr img { width: 100%; display: block; max-height: 360px; object-fit: cover; min-height: 80px; }
+.aj-kresimler.n2 .aj-kr img, .aj-kresimler.n3 .aj-kr img { height: 180px; }
+.aj-kr .aj-ek-sil { opacity: 0; transition: opacity .15s; } .aj-kr:hover .aj-ek-sil { opacity: .9; }
+@media (hover: none) { .aj-kr .aj-ek-sil { opacity: .85; } }
+.aj-kust { display: flex; align-items: center; gap: 6px; padding-top: 10px; }
+.aj-kust .aj-ed-bas { flex: 1; font-size: 18px; padding: 6px 0; }
+.aj-kpin { color: var(--text-3); } .aj-kpin.on { color: var(--text); } .aj-kpin.on svg { fill: currentColor; }
+.aj-keep .aj-rt { min-height: 60px; padding: 4px 0 10px; }
+.aj-keep .aj-tb { position: static; margin: 0 0 6px; }
+.aj-koneri:empty { display: none; } .aj-oneri { border: 1px dashed var(--accent); color: var(--accent); background: transparent; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; }
+.aj-kchip { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
+.aj-kchip:empty { display: none; }
+.aj-kchip .aj-chip { padding-right: 4px; cursor: default; }
+.aj-kchip .aj-chip[data-ch] { cursor: pointer; }
+.aj-kchip .aj-chip button { border: 0; background: transparent; color: inherit; padding: 0 2px; margin-left: 2px; cursor: pointer; display: inline-flex; opacity: .6; border-radius: 50%; }
+.aj-kchip .aj-chip button:hover { opacity: 1; background: rgba(127,127,127,.2); }
+.aj-ust { text-decoration: line-through; opacity: .7; }
+.aj-kalt2 { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; flex-wrap: wrap; }
+.aj-kara { display: flex; flex-wrap: wrap; gap: 0; flex: 1; min-width: 0; }
+.aj-kara .icon-btn { color: var(--text-2); padding: 8px; border-radius: 50%; }
+.aj-kara .icon-btn:hover { background: rgba(127,127,127,.16); color: var(--text); }
+.aj-kara .icon-btn.on { background: rgba(127,127,127,.2); color: var(--text); }
+.aj-kara .icon-btn svg { width: 18px; height: 18px; }
+.aj-kzaman { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.aj-kkapat { background: transparent; border-color: transparent; font-weight: 700; }
+.aj-kkapat:hover { background: rgba(127,127,127,.16); }
+.aj-menu-bas { font-size: 13px; font-weight: 700; padding: 4px 6px 8px; color: var(--text); }
+.aj-hform { display: flex; flex-direction: column; gap: 6px; width: 270px; padding: 0 4px 4px; }
+.aj-hform .input { font-size: 14px; }
+.aj-etsec { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
+.aj-etsec .check { margin: 0; padding: 4px 2px; }
+.aj-etd { display: flex; flex-direction: column; gap: 6px; }
+.aj-etd-s { display: flex; align-items: center; gap: 8px; } .aj-etd-s > svg { width: 18px; height: 18px; color: var(--text-3); flex: none; }
+.aj-etd-s.silinecek input { text-decoration: line-through; opacity: .5; } .aj-etd-s.silinecek .icon-btn { color: var(--red); }
+.aj-isaretli { font-size: 12.5px; color: var(--text-3); padding: 2px 0 0 4px; }
+ul.aj-cl > li[data-ok="0"] + li[data-ok="1"] { margin-top: 8px; }
+ul.aj-cl > li[data-ok="0"] + li[data-ok="1"]::after { content: ''; position: absolute; left: 0; right: 0; top: -5px; border-top: 1px solid rgba(127,127,127,.3); }
+.aj-kart li.aj-kapan { opacity: .3; text-decoration: line-through; transition: opacity .15s; }
+.aj-kart .aj-etk { color: var(--text-2); }
+@media (max-width: 899px) {
+  .aj-kov { padding: 0; align-items: stretch; }
+  .aj-keep { max-width: none; max-height: none; height: 100%; border-radius: 0; border: 0; }
+  .aj-kgovde { padding-top: var(--safe-top); }
+  .aj-kalt2 { padding-bottom: calc(6px + var(--safe-bottom)); }
+  .aj-kzaman { display: none; }
+  .aj-seg-t { display: none; }
+}
+.aj-seg-t { margin-left: 5px; }
+.aj-tb[hidden] { display: none !important; }
+@media (max-width: 899px) { .aj-kalt2 { flex-wrap: nowrap; gap: 2px; padding-left: 4px; padding-right: 4px; } .aj-kara { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .aj-kara::-webkit-scrollbar { display: none; } .aj-kara .icon-btn { padding: 6px; flex: none; } .aj-kkapat { padding: 0 8px; flex: none; } }
