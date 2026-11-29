@@ -969,3 +969,9 @@ ul.aj-cl > li[data-ok="0"] + li[data-ok="1"]::after { content: ''; position: abs
   .gn-k { font-size: 9px; padding: 0 2px; text-align: center; letter-spacing: -.3px; }
   .gn-gec { width: 12px; height: 12px; font-size: 9px; top: 2px; right: 2px; }
 }
+/* takvimlerde ay secici: ortadaki dugme bakilan ayi gosterir, baska aydayken "bugune don" */
+.aj-ay-sec button[data-ay="0"], .aj-ay-sec button[data-gna="0"] { font-weight: 700; min-width: 110px; }
+.aj-ay-sec button.aj-ay-diger { color: var(--accent); }
+.aj-ay-sec button:disabled { opacity: .35; cursor: default; }
+.gn-g[data-gd] { cursor: pointer; }
+.gn-g.sec { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }

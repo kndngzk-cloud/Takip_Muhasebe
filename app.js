@@ -5695,12 +5695,28 @@ async function viewOdemeTakvimi() {
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Cari, fabrika, çek no, platform, açıklama ara…" value="${esc(ui.q)}"></div></div>
     <div class="chips" id="c1">${Object.keys(FILT).map((d) => `<button class="chip ${ui.f === d ? 'on' : ''}" data-f="${d}">${d}</button>`).join('')}<span style="width:8px"></span><button class="chip ${ui.odenen ? 'on' : ''}" id="c-od">${ui.odenen ? '✓ Kapananlar' : 'Ödenmiş / tahsil edilmişleri göster'}</button></div>
     <div id="lst"></div>`;
+  const GUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  const gunAd = (d) => `${fmtD(d)} ${GUN[new Date(d + 'T12:00:00').getDay()]}${d === bugun ? ' · bugün' : ''}`;
+  // takvimde secili gunun kalemleri (bugun secilince vadesi gecmisler de); "tarihsiz" = tarihi belli olmayanlar
+  const gunGoster = (d, kaydir) => {
+    const el = $('#gn-gun'); if (!el) return;
+    d = d || ui.gnSec || bugun; if (d !== 'tarihsiz' && d < bugun) d = ui.gnSec = bugun;
+    const f = data.filter(FILT[ui.f]).filter((p) => (d === 'tarihsiz' ? !p.vade : d === bugun ? p.vade && p.vade <= bugun : p.vade === d));
+    const tarihsiz = data.filter(FILT[ui.f]).filter((p) => !p.vade).length;
+    const gel = top(f.filter((p) => p.yon === 'Tahsilat')), git = top(f.filter((p) => p.yon === 'Ödeme'));
+    el.innerHTML = `<div class="section-title" style="margin-top:14px">${d === 'tarihsiz' ? 'Tarihi belli olmayan kalemler' : gunAd(d)}${d === bugun && f.some((p) => p.vade < bugun) ? ' · gecikmişler dahil' : ''} <span class="tiny" style="text-transform:none;letter-spacing:0">${f.length} kalem${gel ? ` · <span style="color:var(--green)">+${fmtTL(gel)}</span>` : ''}${git ? ` · <span style="color:var(--orange)">−${fmtTL(git)}</span>` : ''}${ui.f !== 'Tümü' ? ` · süzgeç: ${esc(ui.f)}` : ''}</span></div>
+      <div class="list" style="margin-bottom:6px">${f.length ? f.map((p) => (p._n ? nakitRow(p) : planRow(p, { baslik: true }))).join('') : '<div class="empty">Bu gün için kalem yok</div>'}</div>
+      ${tarihsiz && d !== 'tarihsiz' ? `<button class="btn sm ghost" id="gn-tsiz">Tarihi belli olmayan ${tarihsiz} kalemi göster</button>` : ''}`;
+    bindPlanRows(el, f.filter((p) => !p._n), null);
+    bindNakitRows(el, f.filter((p) => p._n));
+    $('#gn-tsiz', el)?.addEventListener('click', () => { ui.gnSec = 'tarihsiz'; $$('.gn-g.sec').forEach((x) => x.classList.remove('sec')); gunGoster('tarihsiz', true); });
+    if (kaydir) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const draw = () => {
     const q = norm(ui.q);
+    if (!ui.odenen && !q && $('#gn-gun')) { $('#lst').innerHTML = '<div class="tiny" style="margin:0 4px 10px">Takvimden bir güne dokunun ya da yukarıdan arayın; arama tüm açık kalemlerde yapılır.</div>'; gunGoster(); return; }
     const f = data.filter(FILT[ui.f]).filter((p) => !q || norm([p.aciklama, p.kategori, p.cari_unvan, p.fabrika_ad, p.kesideci, p.kaynak, p.belge_no, p.cin_no ? `${cinNo(p.cin_no, p.cin_kod)} CN-${p.cin_no}` : '', p.fis_no].filter(Boolean).join(' ')).includes(q));
     if (!f.length) { $('#lst').innerHTML = '<div class="list"><div class="empty">Kayıt yok</div></div>'; return; }
-    const GUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
-    const gunAd = (d) => `${fmtD(d)} ${GUN[new Date(d + 'T12:00:00').getDay()]}${d === bugun ? ' · bugün' : ''}`;
     const tarihler = [...new Set(f.filter((p) => p.vade && p.vade >= bugun).map((p) => p.vade))].sort();
     const gruplar = ui.odenen ? [['Ödenmiş / tahsil edilmiş', f]] : [
       ['Gecikmiş', f.filter((p) => p.vade && p.vade < bugun)],
@@ -5719,12 +5735,9 @@ async function viewOdemeTakvimi() {
   };
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
   bindKasa($('#view'), kasa);
-  if (!ui.odenen) gnTakvimCiz(acik, kasaTop);
+  if (!ui.odenen) gnTakvimCiz(acik, kasaTop, gunGoster);
   $('#gn-gor')?.addEventListener('click', (e) => { const b = e.target.closest('[data-gng]'); if (!b) return; yerelYaz('od_gn_gor', b.dataset.gng); $$('#gn-gor .chip').forEach((c) => c.classList.toggle('on', c === b)); $('#gn-takvim').hidden = b.dataset.gng !== 'takvim'; $('#gn-liste').hidden = b.dataset.gng !== 'liste'; });
-  $$('#gn-tab tr[data-gd]').forEach((tr) => tr.onclick = () => {
-    const d = tr.dataset.gd; const el = $(`#lst .section-title[data-sd="${d}"]`) || (d === today() ? $('#lst .section-title') : null);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+  $$('#gn-tab tr[data-gd]').forEach((tr) => tr.onclick = () => { ui.gnSec = tr.dataset.gd; gunGoster(ui.gnSec, true); gnTakvimCiz(acik, kasaTop, gunGoster); });
   const dokumAc = async () => {
     try {
       if (!ui.odenen) return nakitDokum(acik, kasa);
@@ -6854,11 +6867,12 @@ function gunlukNakit(items, kasaTop) {
     <div id="gn-takvim" ${gnGorunum() === 'takvim' ? '' : 'hidden'}></div>
     <div class="table-wrap" id="gn-liste" style="max-height:520px;overflow:auto" ${gnGorunum() === 'liste' ? '' : 'hidden'}><table class="tbl stack" id="gn-tab"><thead><tr><th>Tarih</th><th class="r">Girecek (kasa + çek + platform + taksit)</th><th class="r">Çıkacak (ödemeler)</th><th class="r">Kalan bakiye</th></tr></thead>
       <tbody><tr><td class="w"><b>Başlangıç</b> <span class="tiny">kasadaki para</span></td><td class="r zero" data-l="Kasa">${fmtTL(kasaTop)}</td><td class="r" data-l="">–</td><td class="r" data-l="Kalan"><b>${fmtTL(kasaTop)}</b></td></tr>${satir}</tbody></table></div>
-    <p class="tiny" style="margin:6px 2px">Güne / satıra dokununca o günün kalemleri aşağıda gösterilir. Döviz kalemler yaklaşık kurla. Vadesi geçmiş kalemler bugüne sayılır.</p></div>`;
+    <p class="tiny" style="margin:6px 2px">Bir güne / satıra dokununca o günün kalemleri hemen aşağıda gösterilir. Döviz kalemler yaklaşık kurla. Vadesi geçmiş kalemler bugüne sayılır.</p>
+    <div id="gn-gun"></div></div>`;
 }
 // Gunluk nakit: takvim gorunumu (her gun: girecek, cikacak, gun sonu kalan bakiye)
 const gnGorunum = () => (yerelAl('od_gn_gor', 'takvim') === 'liste' ? 'liste' : 'takvim');
-function gnTakvimCiz(items, kasaTop) {
+function gnTakvimCiz(items, kasaTop, gunSec) {
   const el = $('#gn-takvim'); if (!el) return;
   const bugun = today(), B = {};
   items.forEach((p) => { if (!p.vade) return; const d = p.vade < bugun ? bugun : p.vade; const o = B[d] ||= { g: 0, c: 0, n: 0, gec: false }; o.n++; if (p.vade < bugun) o.gec = true; if (p.yon === 'Tahsilat') o.g += tlTahmin(p); else o.c += tlTahmin(p); });
@@ -6877,7 +6891,7 @@ function gnTakvimCiz(items, kasaTop) {
     if (k >= bugun) bakiye[k] = bak;
     const o = B[k], diger = d.getMonth() !== m - 1;
     if (o && !diger) { ayGel += o.g; ayGit += o.c; }
-    hucre.push(`<div class="gn-g ${diger ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k < bugun ? 'gecmis' : ''} ${o ? 'var' : ''}" ${o ? `data-gd="${k}"` : ''}>
+    hucre.push(`<div class="gn-g ${diger ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k < bugun ? 'gecmis' : ''} ${o ? 'var' : ''} ${k === (ui.gnSec || bugun) ? 'sec' : ''}" ${k >= bugun ? `data-gd="${k}"` : ''}>
       <div class="gn-no">${d.getDate()}</div>
       ${o?.g ? `<div class="gn-t gel" title="Girecek ${fmtTL(o.g)}">+${kisa(o.g)}</div>` : ''}${o?.c ? `<div class="gn-t git" title="Çıkacak ${fmtTL(o.c)}">−${kisa(o.c)}</div>` : ''}
       ${k >= bugun && (o || d.getDay() === 0 || k === bugun) ? `<div class="gn-k ${bak < -0.005 ? 'eksi' : ''}" title="Gün sonu kalan ${fmtTL(bak)}">${bak < -0.005 ? '−' : ''}${kisa(bak)}</div>` : ''}
@@ -6885,15 +6899,16 @@ function gnTakvimCiz(items, kasaTop) {
   }
   const ayAd = `${AY_AD[m - 1]} ${y}`;
   const ayBas = gunler.length ? gunler[0].slice(0, 7) : bugun.slice(0, 7), aySon = gunler.length ? gunler[gunler.length - 1].slice(0, 7) : bugun.slice(0, 7);
-  el.innerHTML = `<div class="gn-ust"><b>${ayAd}</b><span class="tiny"><span style="color:var(--green)">+${fmtTL(ayGel)}</span> · <span style="color:var(--orange)">−${fmtTL(ayGit)}</span></span>
-      <div class="aj-seg sm" style="margin-left:auto"><button data-gna="-1" ${ay <= bugun.slice(0, 7) ? 'disabled' : ''} title="Önceki ay">${icon('back')}</button><button data-gna="0">Bugün</button><button data-gna="1" ${ay >= aySon ? 'disabled' : ''} title="Sonraki ay" style="transform:scaleX(-1)">${icon('back')}</button></div></div>
+  const buAy = ay === bugun.slice(0, 7);
+  el.innerHTML = `<div class="gn-ust"><div class="aj-seg sm aj-ay-sec"><button data-gna="-1" ${ay <= bugun.slice(0, 7) ? 'disabled' : ''} title="Önceki ay">${icon('back')}</button><button data-gna="0" class="${buAy ? '' : 'aj-ay-diger'}" title="${buAy ? 'Bu ay' : 'Bugüne dön'}">${ayAd}${buAy ? '' : ' · bugüne dön'}</button><button data-gna="1" ${ay >= aySon ? 'disabled' : ''} title="Sonraki ay" style="transform:scaleX(-1)">${icon('back')}</button></div>
+      <span class="tiny">Bu ay <span style="color:var(--green)">+${fmtTL(ayGel)}</span> · <span style="color:var(--orange)">−${fmtTL(ayGit)}</span></span></div>
     <div class="gn-takvim"><div class="gn-bas">${['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((g) => `<div>${g}</div>`).join('')}</div><div class="gn-grid">${hucre.join('')}</div></div>
     <div class="gn-lej tiny"><span><i class="gel"></i>girecek</span><span><i class="git"></i>çıkacak</span><span><i class="kal"></i>gün sonu kalan bakiye (kasa dahil)</span>${ayBas < bugun.slice(0, 7) ? '' : ''}</div>`;
   el.onclick = (e) => {
-    const a = e.target.closest('[data-gna]'); if (a) { const v = +a.dataset.gna; if (!v) ui.gnAy = bugun.slice(0, 7); else { const t = new Date(y, m - 1 + v, 1); ui.gnAy = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; } gnTakvimCiz(items, kasaTop); return; }
+    const a = e.target.closest('[data-gna]'); if (a) { const v = +a.dataset.gna; if (!v) { ui.gnAy = bugun.slice(0, 7); ui.gnSec = bugun; gunSec && gunSec(bugun); } else { const t = new Date(y, m - 1 + v, 1); ui.gnAy = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; } gnTakvimCiz(items, kasaTop, gunSec); return; }
     const g = e.target.closest('[data-gd]'); if (!g) return;
-    const d = g.dataset.gd; const hedef = $(`#lst .section-title[data-sd="${d}"]`) || (d === bugun ? $('#lst .section-title') : null);
-    if (hedef) hedef.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    ui.gnSec = g.dataset.gd; $$('.gn-g.sec', el).forEach((x) => x.classList.remove('sec')); g.classList.add('sec');
+    gunSec && gunSec(ui.gnSec, true);
   };
 }
 
@@ -8692,17 +8707,14 @@ function ajAdim(d, tekrar) {
   else d.setFullYear(d.getFullYear() + 1);
 }
 const ajGunAnahtar = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-// Takvimde gosterilen odemeler: odenmemis odeme plani (gidecek) + bekleyen cek / senet / platform odemeleri (gelecek)
+// Notlar takviminde: sadece tahsil edilecek (portfoydeki) cek / senetler
 let AJ_ODEME = null, AJ_ODEME_Z = 0;
 async function ajOdemeYukle(force) {
   if (!force && AJ_ODEME && Date.now() - AJ_ODEME_Z < 120000) return;
   AJ_ODEME_Z = Date.now();
   try {
-    const [plan, nakit] = await Promise.all([
-      api.get('v_odeme_takvimi', 'select=*&odendi=is.false&vade=not.is.null&order=vade.asc&limit=5000'),
-      api.get('v_nakit_girisleri', 'select=*&durum=eq.Bekliyor&order=vade.asc&limit=5000').catch(() => [])
-    ]);
-    AJ_ODEME = [...plan, ...nakit.map(nakitKalem)].filter((p) => p.vade);
+    const nakit = await api.get('v_nakit_girisleri', 'select=*&durum=eq.Bekliyor&order=vade.asc&limit=5000');
+    AJ_ODEME = nakit.filter((n) => n.tur !== 'Platform' && n.vade).map(nakitKalem);
   } catch { AJ_ODEME = AJ_ODEME || []; }
   if ($('#aj-takvim-od') || $('.aj-takvim')) ajIcerikCiz();
 }
@@ -8715,10 +8727,10 @@ function ajTakvimHtml(ui, odemeli) {
   const son = new Date(bas); son.setDate(son.getDate() + 42);
   const gm = new Map(), ekle = (k, v) => { if (!gm.has(k)) gm.set(k, []); gm.get(k).push(v); };
   // odemeler: gelecek (yesil) / gidecek (kirmizi), secime gore
-  const og = ui.odGoster ||= (yerelAl('aj_od_goster', 'gelecek,gidecek,hatirlatma')).split(',');
+  const og = ui.odGoster ||= (yerelAl('aj_tk_goster', 'cek,hatirlatma')).split(',');
   const om = new Map(), bugunK = ajGunAnahtar(new Date());
   if (odemeli && AJ_ODEME) AJ_ODEME.forEach((p) => {
-    const gel = p.yon === 'Tahsilat'; if (!og.includes(gel ? 'gelecek' : 'gidecek')) return;
+    if (!og.includes('cek')) return;
     const k = String(p.vade).slice(0, 10); const d = new Date(`${k}T12:00:00`); if (d < bas || d >= son) return;
     if (!om.has(k)) om.set(k, []); om.get(k).push(p);
   });
@@ -8751,19 +8763,20 @@ function ajTakvimHtml(ui, odemeli) {
   const gecOd = (AJ_ODEME || []).filter((p) => String(p.vade) < bugunK);
   const secOd = (om.get(sec) || []).slice().sort((a, b) => (a.yon === 'Tahsilat' ? 0 : 1) - (b.yon === 'Tahsilat' ? 0 : 1) || tlTahmin(b) - tlTahmin(a));
   const odSatir = (p) => { const gel = p.yon === 'Tahsilat', pb = p.para_birimi && p.para_birimi !== 'TRY' && !p._n; return `<div class="aj-sat aj-od-sat" data-od-cari="${p.cari_id || ''}"><span class="aj-od-ik ${gel ? 'gel' : 'git'}">${gel ? '+' : '−'}</span><div class="aj-govde"><div class="aj-t">${esc(ajOdKim(p))}</div>
-      <div class="aj-alt"><span>${gel ? 'Gelecek' : 'Gidecek'} · ${esc(p._n ? (p.tur || p.kategori) : p.kategori || '')}${p.cin_no ? ` · ${esc(cinNo(p.cin_no, p.cin_kod))}` : ''}${p.fis_no ? ` · Fiş ${p.fis_no}` : ''}</span>${p.aciklama && p.aciklama !== ajOdKim(p) ? `<span>${esc(p.aciklama)}</span>` : ''}${p.vade_kesin === false ? '<span class="tiny">tahmini tarih</span>' : ''}${String(p.vade) < bugunK ? '<span class="aj-gec">gecikti</span>' : ''}</div></div>
+      <div class="aj-alt"><span>${esc(p._n ? `${p.tur || 'Çek'}${p.belge_no ? ` no ${p.belge_no}` : ''}${p.kaynak ? ` · ${p.kaynak}` : ''}` : `${gel ? 'Gelecek' : 'Gidecek'} · ${p.kategori || ''}`)}${p.cin_no ? ` · ${esc(cinNo(p.cin_no, p.cin_kod))}` : ''}${p.fis_no ? ` · Fiş ${p.fis_no}` : ''}</span>${p.aciklama && p.aciklama !== ajOdKim(p) ? `<span>${esc(p.aciklama)}</span>` : ''}${p.vade_kesin === false ? '<span class="tiny">tahmini tarih</span>' : ''}${String(p.vade) < bugunK ? '<span class="aj-gec">gecikti</span>' : ''}</div></div>
       <div class="aj-od-tutar ${gel ? 'gel' : 'git'}">${gel ? '+' : '−'}${fmtTL(tlTahmin(p))}${pb ? `<small>${fmtPB(p.tutar_hesap, p.para_birimi)}</small>` : ''}</div></div>`; };
   const odUst = odemeli ? `<div class="aj-od-ust" id="aj-takvim-od">
-      <div class="chips" style="margin:0">${[['gelecek', 'Gelecek ödemeler', 'gel'], ['gidecek', 'Gidecek ödemeler', 'git'], ['hatirlatma', 'Hatırlatıcılar', '']].map(([k, t, c]) => `<button class="chip ${og.includes(k) ? 'on' : ''} ${c ? `aj-chip-${c}` : ''}" data-odg="${k}">${og.includes(k) ? '✓ ' : ''}${t}</button>`).join('')}</div>
-      ${AJ_ODEME ? `<div class="aj-od-oz"><span class="gel">Bu ay gelecek <b>+${fmtTL(ayGel)}</b></span><span class="git">gidecek <b>−${fmtTL(ayGit)}</b></span><span>net <b>${fmtTL(ayGel - ayGit)}</b></span>${gecOd.length ? `<a href="#/odemeler" class="aj-gec">${gecOd.length} gecikmiş kalem</a>` : ''}</div>` : '<div class="tiny">Ödemeler yükleniyor…</div>'}
+      <div class="chips" style="margin:0">${[['cek', 'Tahsil edilecek çekler', 'gel'], ['hatirlatma', 'Hatırlatıcılar', '']].map(([k, t, c]) => `<button class="chip ${og.includes(k) ? 'on' : ''} ${c ? `aj-chip-${c}` : ''}" data-odg="${k}">${og.includes(k) ? '✓ ' : ''}${t}</button>`).join('')}</div>
+      ${AJ_ODEME ? `<div class="aj-od-oz"><span class="gel">Bu ay tahsil edilecek çek / senet <b>+${fmtTL(ayGel)}</b> · ${ayOd.length} adet</span>${gecOd.length ? `<a href="#/odemeler" class="aj-gec">${gecOd.length} vadesi geçmiş çek</a>` : ''}</div>` : '<div class="tiny">Çekler yükleniyor…</div>'}
     </div>` : '';
-  return `<div class="aj-bas"><h2>${ayAd}</h2><div class="aj-seg sm"><button data-ay="-1" title="Önceki ay">${icon('back')}</button><button data-ay="0">Bugün</button><button data-ay="1" title="Sonraki ay" style="transform:scaleX(-1)">${icon('back')}</button></div></div>
+  const buAy = ay.getFullYear() === new Date().getFullYear() && ay.getMonth() === new Date().getMonth();
+  return `<div class="aj-bas"><h2>Takvim</h2><div class="aj-seg sm aj-ay-sec"><button data-ay="-1" title="Önceki ay">${icon('back')}</button><button data-ay="0" class="${buAy ? '' : 'aj-ay-diger'}" title="${buAy ? 'Bu ay' : 'Bugüne dön'}">${ayAd}${buAy ? '' : ' · bugüne dön'}</button><button data-ay="1" title="Sonraki ay" style="transform:scaleX(-1)">${icon('back')}</button></div></div>
     ${odUst}
     <div class="aj-takvim"><div class="aj-tgun">${['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((g) => `<div>${g}</div>`).join('')}</div><div class="aj-tgrid">${hucre.join('')}</div></div>
     <div class="aj-grup">${esc(ajGunBaslik(secD))} <span>${secLs.length + secOd.length}</span><button class="btn sm" data-gune-ekle="${sec}">${icon('plus')}Bu güne ekle</button></div>
     ${secOd.length ? `<div class="aj-liste" style="margin-bottom:8px">${secOd.map(odSatir).join('')}</div>` : ''}
-    ${secLs.length ? `<div class="aj-liste">${secLs.map(({ x, d: z, sanal }) => (sanal ? `<div class="aj-sat sanal" data-id="${x.id}"><span class="aj-cb-bos">${icon('tekrar')}</span><div class="aj-govde" data-ac><div class="aj-t">${esc(ajBaslikYaz(x))}</div><div class="aj-alt"><span>${icon('saat')}${ajSaatYaz(z)}</span><span>${icon('tekrar')}${AJ_TEKRAR[x.tekrar]} · tekrar eden</span></div></div></div>` : ajSatir(x, { gunGoster: false }))).join('')}</div>` : (secOd.length ? '' : `<div class="aj-bos" style="padding:22px"><span>Bu gün için ${odemeli ? 'ödeme ya da ' : ''}hatırlatma yok.</span></div>`)}
-    <p class="tiny" style="margin:8px 4px">${odemeli ? 'Yeşil tutarlar o gün gelecek tahsilatlar (çek / senet, platform ödemeleri, müşteri taksitleri), kırmızılar gidecek ödemeler (fabrika, gümrük, sabit giderler…). Ödemeyi kaydetmek için Ödemeler ekranını kullanın. ' : ''}Hatırlatmayı başka bir güne sürükleyerek tarihini değiştirebilirsiniz (saat aynı kalır). Silik görünenler tekrar eden hatırlatmaların sonraki tarihleri.</p>`;
+    ${secLs.length ? `<div class="aj-liste">${secLs.map(({ x, d: z, sanal }) => (sanal ? `<div class="aj-sat sanal" data-id="${x.id}"><span class="aj-cb-bos">${icon('tekrar')}</span><div class="aj-govde" data-ac><div class="aj-t">${esc(ajBaslikYaz(x))}</div><div class="aj-alt"><span>${icon('saat')}${ajSaatYaz(z)}</span><span>${icon('tekrar')}${AJ_TEKRAR[x.tekrar]} · tekrar eden</span></div></div></div>` : ajSatir(x, { gunGoster: false }))).join('')}</div>` : (secOd.length ? '' : `<div class="aj-bos" style="padding:22px"><span>Bu gün için ${odemeli ? 'çek ya da ' : ''}hatırlatma yok.</span></div>`)}
+    <p class="tiny" style="margin:8px 4px">${odemeli ? 'Yeşil tutarlar o gün vadesi gelen, tahsil edilecek çek / senetler. Tahsil kaydı ve diğer ödemeler için Ödemeler ekranını kullanın. ' : ''}Hatırlatmayı başka bir güne sürükleyerek tarihini değiştirebilirsiniz (saat aynı kalır). Silik görünenler tekrar eden hatırlatmaların sonraki tarihleri.</p>`;
 }
 
 // "Muhasebe notlari" gorunumu: cari / konu filtresi, carilere gore gruplu kartlar
@@ -8897,7 +8910,7 @@ async function viewAjanda(sorgu) {
       const ay = e.target.closest('[data-ay]'); if (ay) { const t = ui.ay ? new Date(ui.ay) : new Date(); t.setDate(1); if (+ay.dataset.ay) t.setMonth(t.getMonth() + +ay.dataset.ay); else { t.setTime(Date.now()); ui.secGun = null; } ui.ay = t.toISOString(); ajIcerikCiz(); return; }
       const ge = e.target.closest('[data-gune-ekle]'); if (ge) { const d = new Date(`${ge.dataset.guneEkle}T09:00:00`); ajDuzenle(null, { onay: { hatirlat: d.toISOString() } }); return; }
       const my = e.target.closest('[data-myeni]'); if (my) { const cid = +my.dataset.myeni || ui.mcari || null; ajDuzenle(null, { onay: { cari_id: cid, etiketler: ui.mkonu && ui.mkonu !== 'Carisiz' ? [ui.mkonu] : ['Muhasebe'] } }); return; }
-      const odg = e.target.closest('[data-odg]'); if (odg) { const k = odg.dataset.odg, a = ui.odGoster || []; ui.odGoster = a.includes(k) ? a.filter((z) => z !== k) : [...a, k]; yerelYaz('aj_od_goster', ui.odGoster.join(',') || '-'); ajIcerikCiz(); return; }
+      const odg = e.target.closest('[data-odg]'); if (odg) { const k = odg.dataset.odg, a = ui.odGoster || []; ui.odGoster = a.includes(k) ? a.filter((z) => z !== k) : [...a, k]; yerelYaz('aj_tk_goster', ui.odGoster.join(',') || '-'); ajIcerikCiz(); return; }
       const ods = e.target.closest('.aj-od-sat'); if (ods) { if (ods.dataset.odCari) go(`#/cari/${ods.dataset.odCari}`); else go('#/odemeler'); return; }
       const mk = e.target.closest('[data-mk]'); if (mk) { ui.mkonu = mk.dataset.mk; ajIcerikCiz(); return; }
       if (e.target.closest('[data-mcari-temizle]')) { ui.mcari = null; ajIcerikCiz(); return; }
@@ -8980,7 +8993,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.86';
+const APP_V = '2.87';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
