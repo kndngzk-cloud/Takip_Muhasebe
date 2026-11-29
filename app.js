@@ -755,6 +755,7 @@ async function viewHome() {
       <button class="q-green" data-fn="malAlisi">${icon('inbox')}Mal Alışı</button>
       <button class="q-orange" data-fn="tahsilat">${icon('cash')}Tahsilat</button>
       <button class="q-purple" data-nav="#/stok">${icon('box')}Stok Durumu</button>
+      <button class="q-teal" data-nav="#/ajanda">${icon('note')}Notlar</button>
     </div>
     <div class="section-title">Bekleyen siparişler</div>
     <div class="kpis kpis-2">
@@ -8783,7 +8784,7 @@ async function ajRozet(zorla) {
   try {
     if (AJ && (zorla || $('#aj-icerik'))) ajRozetN = AJ.filter(AJ_GORUNUM.bugun.f).length;
     else if (Date.now() - ajRozetZ > 60000) { ajRozetZ = Date.now(); const s = new Date(); s.setHours(23, 59, 59, 999); ajRozetN = (await api.get('ajanda', `select=id&tamam=is.false&arsiv=is.false&silindi=is.null&hatirlat=lte.${s.toISOString()}&limit=500`)).length; }
-    $$('a[href="#/ajanda"]').forEach((a) => { let r = a.querySelector('.aj-rozet'); if (!ajRozetN) return r?.remove(); if (!r) { r = document.createElement('span'); r.className = 'aj-rozet'; a.appendChild(r); } r.textContent = ajRozetN; });
+    $$('a[href="#/ajanda"], .quick [data-nav="#/ajanda"]').forEach((a) => { let r = a.querySelector('.aj-rozet'); if (!ajRozetN) return r?.remove(); if (!r) { r = document.createElement('span'); r.className = 'aj-rozet'; a.appendChild(r); } r.textContent = ajRozetN; });
   } catch { /* rozet onemsiz */ }
 }
 // Ana sayfa: bugunku / geciken hatirlatmalar
@@ -8807,7 +8808,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.81';
+const APP_V = '2.82';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

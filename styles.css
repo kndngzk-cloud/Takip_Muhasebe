@@ -889,3 +889,8 @@ ul.aj-cl > li[data-ok="0"] + li[data-ok="1"]::after { content: ''; position: abs
 .aj-seg-t { margin-left: 5px; }
 .aj-tb[hidden] { display: none !important; }
 @media (max-width: 899px) { .aj-kalt2 { flex-wrap: nowrap; gap: 2px; padding-left: 4px; padding-right: 4px; } .aj-kara { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .aj-kara::-webkit-scrollbar { display: none; } .aj-kara .icon-btn { padding: 6px; flex: none; } .aj-kkapat { padding: 0 8px; flex: none; } }
+/* ana sayfa: Notlar hizli dugmesi */
+.q-teal { background: #0d9488; }
+.quick button.q-teal { grid-column: 1 / -1; }
+@media (min-width: 700px) { .quick:has(.q-teal) { grid-template-columns: repeat(5, minmax(0, 1fr)); } .quick button.q-teal { grid-column: auto; } }
+.quick button .aj-rozet { margin-left: auto; background: rgba(255,255,255,.95); color: #0d9488; }
