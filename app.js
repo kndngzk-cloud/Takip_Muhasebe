@@ -5719,6 +5719,8 @@ async function viewOdemeTakvimi() {
   };
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
   bindKasa($('#view'), kasa);
+  if (!ui.odenen) gnTakvimCiz(acik, kasaTop);
+  $('#gn-gor')?.addEventListener('click', (e) => { const b = e.target.closest('[data-gng]'); if (!b) return; yerelYaz('od_gn_gor', b.dataset.gng); $$('#gn-gor .chip').forEach((c) => c.classList.toggle('on', c === b)); $('#gn-takvim').hidden = b.dataset.gng !== 'takvim'; $('#gn-liste').hidden = b.dataset.gng !== 'liste'; });
   $$('#gn-tab tr[data-gd]').forEach((tr) => tr.onclick = () => {
     const d = tr.dataset.gd; const el = $(`#lst .section-title[data-sd="${d}"]`) || (d === today() ? $('#lst .section-title') : null);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -6848,9 +6850,51 @@ function gunlukNakit(items, kasaTop) {
       <div class="kpi ${ilkEksi ? 'orange' : 'green'}"><div class="l">${ilkEksi ? 'İlk eksiye düşüş' : 'Eksiye düşüş'}</div><div class="v num">${ilkEksi ? fmtD(ilkEksi.d) : 'Yok'}</div><div class="s">${ilkEksi ? fmtTL(ilkEksi.v) : 'tüm dönem artıda'}</div></div>
       <div class="kpi purple" id="gn-ds" style="cursor:pointer" title="Nasıl hesaplandı?"><div class="l">Dönem sonu ›</div><div class="v num">${fmtTL(bak)}</div><div class="s">${fmtD(gunler[gunler.length - 1])} · nasıl hesaplandı?</div></div>
     </div>
-    <div class="table-wrap" style="max-height:520px;overflow:auto"><table class="tbl stack" id="gn-tab"><thead><tr><th>Tarih</th><th class="r">Girecek (kasa + çek + platform + taksit)</th><th class="r">Çıkacak (ödemeler)</th><th class="r">Kalan bakiye</th></tr></thead>
+    <div class="chips" id="gn-gor" style="margin-bottom:8px">${[['takvim', 'Takvim'], ['liste', 'Liste']].map(([k, t]) => `<button class="chip ${gnGorunum() === k ? 'on' : ''}" data-gng="${k}">${t}</button>`).join('')}</div>
+    <div id="gn-takvim" ${gnGorunum() === 'takvim' ? '' : 'hidden'}></div>
+    <div class="table-wrap" id="gn-liste" style="max-height:520px;overflow:auto" ${gnGorunum() === 'liste' ? '' : 'hidden'}><table class="tbl stack" id="gn-tab"><thead><tr><th>Tarih</th><th class="r">Girecek (kasa + çek + platform + taksit)</th><th class="r">Çıkacak (ödemeler)</th><th class="r">Kalan bakiye</th></tr></thead>
       <tbody><tr><td class="w"><b>Başlangıç</b> <span class="tiny">kasadaki para</span></td><td class="r zero" data-l="Kasa">${fmtTL(kasaTop)}</td><td class="r" data-l="">–</td><td class="r" data-l="Kalan"><b>${fmtTL(kasaTop)}</b></td></tr>${satir}</tbody></table></div>
-    <p class="tiny" style="margin:6px 2px">Satıra dokununca o günün kalemleri aşağıda gösterilir. Döviz kalemler yaklaşık kurla. Vadesi geçmiş kalemler bugüne sayılır.</p></div>`;
+    <p class="tiny" style="margin:6px 2px">Güne / satıra dokununca o günün kalemleri aşağıda gösterilir. Döviz kalemler yaklaşık kurla. Vadesi geçmiş kalemler bugüne sayılır.</p></div>`;
+}
+// Gunluk nakit: takvim gorunumu (her gun: girecek, cikacak, gun sonu kalan bakiye)
+const gnGorunum = () => (yerelAl('od_gn_gor', 'takvim') === 'liste' ? 'liste' : 'takvim');
+function gnTakvimCiz(items, kasaTop) {
+  const el = $('#gn-takvim'); if (!el) return;
+  const bugun = today(), B = {};
+  items.forEach((p) => { if (!p.vade) return; const d = p.vade < bugun ? bugun : p.vade; const o = B[d] ||= { g: 0, c: 0, n: 0, gec: false }; o.n++; if (p.vade < bugun) o.gec = true; if (p.yon === 'Tahsilat') o.g += tlTahmin(p); else o.c += tlTahmin(p); });
+  const gunler = Object.keys(B).sort();
+  const ui = state.ui.odeme ||= {}; let ay = ui.gnAy || bugun.slice(0, 7);
+  const [y, m] = ay.split('-').map(Number), ilk = new Date(y, m - 1, 1), bas = new Date(ilk); bas.setDate(1 - ((ilk.getDay() + 6) % 7));
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // gun sonu bakiye: kasa + o gune kadarki tum girecek - cikacaklar (bugunden itibaren)
+  let bak = kasaTop, gi = 0; const bakiye = {};
+  const kisa = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${(a / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} mn` : a >= 1e3 ? `${(a / 1e3).toLocaleString('tr-TR', { maximumFractionDigits: a >= 1e5 ? 0 : 1 })} bin` : a.toLocaleString('tr-TR', { maximumFractionDigits: 0 }); };
+  const hucre = [];
+  let ayGel = 0, ayGit = 0;
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(bas); d.setDate(bas.getDate() + i); const k = iso(d);
+    while (gi < gunler.length && gunler[gi] <= k) { const o = B[gunler[gi]]; bak += o.g - o.c; gi++; }
+    if (k >= bugun) bakiye[k] = bak;
+    const o = B[k], diger = d.getMonth() !== m - 1;
+    if (o && !diger) { ayGel += o.g; ayGit += o.c; }
+    hucre.push(`<div class="gn-g ${diger ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k < bugun ? 'gecmis' : ''} ${o ? 'var' : ''}" ${o ? `data-gd="${k}"` : ''}>
+      <div class="gn-no">${d.getDate()}</div>
+      ${o?.g ? `<div class="gn-t gel" title="Girecek ${fmtTL(o.g)}">+${kisa(o.g)}</div>` : ''}${o?.c ? `<div class="gn-t git" title="Çıkacak ${fmtTL(o.c)}">−${kisa(o.c)}</div>` : ''}
+      ${k >= bugun && (o || d.getDay() === 0 || k === bugun) ? `<div class="gn-k ${bak < -0.005 ? 'eksi' : ''}" title="Gün sonu kalan ${fmtTL(bak)}">${bak < -0.005 ? '−' : ''}${kisa(bak)}</div>` : ''}
+      ${o?.gec ? '<div class="gn-gec" title="Vadesi geçmiş kalemler dahil">!</div>' : ''}</div>`);
+  }
+  const ayAd = `${AY_AD[m - 1]} ${y}`;
+  const ayBas = gunler.length ? gunler[0].slice(0, 7) : bugun.slice(0, 7), aySon = gunler.length ? gunler[gunler.length - 1].slice(0, 7) : bugun.slice(0, 7);
+  el.innerHTML = `<div class="gn-ust"><b>${ayAd}</b><span class="tiny"><span style="color:var(--green)">+${fmtTL(ayGel)}</span> · <span style="color:var(--orange)">−${fmtTL(ayGit)}</span></span>
+      <div class="aj-seg sm" style="margin-left:auto"><button data-gna="-1" ${ay <= bugun.slice(0, 7) ? 'disabled' : ''} title="Önceki ay">${icon('back')}</button><button data-gna="0">Bugün</button><button data-gna="1" ${ay >= aySon ? 'disabled' : ''} title="Sonraki ay" style="transform:scaleX(-1)">${icon('back')}</button></div></div>
+    <div class="gn-takvim"><div class="gn-bas">${['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((g) => `<div>${g}</div>`).join('')}</div><div class="gn-grid">${hucre.join('')}</div></div>
+    <div class="gn-lej tiny"><span><i class="gel"></i>girecek</span><span><i class="git"></i>çıkacak</span><span><i class="kal"></i>gün sonu kalan bakiye (kasa dahil)</span>${ayBas < bugun.slice(0, 7) ? '' : ''}</div>`;
+  el.onclick = (e) => {
+    const a = e.target.closest('[data-gna]'); if (a) { const v = +a.dataset.gna; if (!v) ui.gnAy = bugun.slice(0, 7); else { const t = new Date(y, m - 1 + v, 1); ui.gnAy = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; } gnTakvimCiz(items, kasaTop); return; }
+    const g = e.target.closest('[data-gd]'); if (!g) return;
+    const d = g.dataset.gd; const hedef = $(`#lst .section-title[data-sd="${d}"]`) || (d === bugun ? $('#lst .section-title') : null);
+    if (hedef) hedef.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -8936,7 +8980,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.85';
+const APP_V = '2.86';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
