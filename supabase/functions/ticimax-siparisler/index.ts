@@ -186,7 +186,8 @@ Deno.serve(async (req) => {
       if (!Object.keys(a).length) continue;
       try {
         const gunSay = typeof body.gun === "number" ? body.gun : 3;
-        const hamListe = await PLATFORM[e.platform]({ ...a, __bas: baslangic }, gunSay, typeof body.bitis_gun === "number" ? body.bitis_gun : 0);
+        // gecmis: sadece kuru (aktarimsiz) cekimde baslangic oncesi siparisler de istenir (raporlama icin; Eski olarak kaydedilir)
+        const hamListe = await PLATFORM[e.platform]({ ...a, __bas: kuru && body.gecmis === true ? "" : baslangic }, gunSay, typeof body.bitis_gun === "number" ? body.bitis_gun : 0);
         let yeni = 0, aktarilan = 0, baglanan = 0, guncellenen = 0, eslesmedi = 0; const hatalar: string[] = [];
         // odemesi alinmamis siparisler programa alinmaz; daha once kaydedilmis ama aktarilmamis olanlar listeden kaldirilir
         const odemesiz = hamListe.filter((s) => s.odemesiz).map((s) => `"${s.siparis_no.replace(/"/g, "")}"`);
