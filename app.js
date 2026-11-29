@@ -740,9 +740,9 @@ async function viewHome() {
     api.get('v_siparisler', `select=*&durum=${eq('Beklemede')}&order=tarih.asc,fis_no.asc&limit=300`),
     cache.urunler(true),
     api.get('v_cariler', 'select=*&bakiye=gt.0.005&aktif=is.true&order=bakiye.desc&limit=10'),
-    api.get('v_odeme_takvimi', `select=*&odendi=is.false&vade=lte.${addDays(today(), 14)}&order=vade.asc&limit=40`).catch(() => []),
+    [], // yaklasan odemeler / tahsilatlar ana sayfadan kaldirildi (Odemeler ekraninda)
     api.get('v_cin_siparisler', `select=*&durum=not.in.(${encodeURIComponent('"Teslim Alındı","İptal"')})&order=tahmini_varis.asc.nullslast&limit=30`).catch(() => []),
-    api.get('v_nakit_girisleri', `select=*&durum=eq.Bekliyor&vade=lte.${addDays(today(), 14)}&order=vade.asc&limit=40`).catch(() => []),
+    [],
     api.get('v_platform_siparisler', `select=*&or=(durum.in.(${encodeURIComponent('Bekliyor,Onay bekliyor,Eşleşmedi,Hata')}),iade_durum.eq.${encodeURIComponent('Talep bekliyor')},and(iade_durum.eq.${encodeURIComponent('İade talebi')},iade_teslim.is.null),and(hata.not.is.null,iade_islendi.is.true,iade_durum.eq.${encodeURIComponent('Kabul edildi')}))&order=tarih.asc&limit=30`).catch(() => [])
   ]);
   const eksi = urun.filter((u) => u.aktif && u.stok_takibi !== false && (num(u.sevk_sonrasi_stok) < 0 || num(u.real_stok) < 0));
@@ -783,8 +783,6 @@ async function viewHome() {
     <div class="list">${yl.slice(0, 50).map((s) => siparisRow(s, true)).join('')}</div>` : ''}`; })()}
     <div class="section-title">En çok alacaklı olduğumuz cariler <a href="#" id="tum-alacak">Tümü</a></div>
     <div class="list">${alacak10.length ? alacak10.map(cariRow).join('') : '<div class="empty">Açık alacak yok</div>'}</div>
-    <div class="section-title">Yaklaşan ödemeler ve tahsilatlar (14 gün) <a href="#/odemeler">Ödemeler</a></div>
-    <div class="list" id="h-plan">${plan14.length || nakit14.length ? [...plan14, ...nakit14.map(nakitKalem)].sort((x, y) => String(x.vade).localeCompare(String(y.vade))).map((p) => (p._n ? nakitRow(p) : planRow(p, { baslik: true }))).join('') : '<div class="empty">Önümüzdeki 14 günde ödeme / tahsilat yok</div>'}</div>
     <div class="section-title">Yoldaki ithalat siparişleri <a href="#/cin">Tümü</a></div>
     <div class="list">${cinAktif.length ? cinAktif.map(cinRow).join('') : '<div class="empty">Aktif ithalat siparişi yok</div>'}</div>`;
   // bayi portalindan gelen ve onay bekleyen siparisler
@@ -795,8 +793,6 @@ async function viewHome() {
   bindRows();
   $$('[data-kay]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); const h = $('#' + a.dataset.kay); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); else toast('Bekleyen sipariş yok', 'ok'); }));
   $('#h-pl') && $$('[data-pl]', $('#h-pl')).forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('a')) return; plDetay(plSon.find((x) => x.id === +el.dataset.pl)); }));
-  bindPlanRows($('#h-plan'), plan14, null);
-  bindNakitRows($('#h-plan'), nakit14);
   $$('[data-sipf]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); (state.ui.sip ||= { durum: 'Tümü', tip: 'Tümü', q: '' }).durum = a.dataset.sipf; go('#/siparisler'); }));
   $('#yenile')?.addEventListener('click', (e) => yenile(e.currentTarget));
   $('#tum-alacak').onclick = (e) => { e.preventDefault(); state.ui.cari = { f: 'Bakiyesi olan', q: '', sirala: 'bakiye' }; go('#/cariler'); };
@@ -9002,7 +8998,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.88';
+const APP_V = '2.89';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
