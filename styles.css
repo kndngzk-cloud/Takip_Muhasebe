@@ -811,3 +811,15 @@ html.koyu .aj-cz { background: #0b1020; }
   .aj-ek.resim, .aj-ek.yuk { width: 84px; height: 84px; }
   .aj-tb { top: -12px; }
 }
+/* ajanda: duzenleyicide katlanir ayarlar, yan menu ayirici */
+.aj-ayr { border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; margin-top: 2px; }
+.aj-ayr > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 11px 0; cursor: pointer; font-weight: 650; font-size: 14px; color: var(--text-2); }
+.aj-ayr > summary::-webkit-details-marker { display: none; }
+.aj-ayr > summary::after { content: '▾'; margin-left: 6px; color: var(--text-3); transition: transform .15s; }
+.aj-ayr[open] > summary::after { transform: rotate(180deg); }
+.aj-ayr > summary svg { width: 16px; height: 16px; flex: none; }
+.aj-ayr-oz { margin-left: auto; font-weight: 500; font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.aj-ayr[open] { padding-bottom: 12px; }
+.aj-yayr { height: 1px; background: var(--line); margin: 8px 6px; }
+@media (max-width: 899px) { .aj-yayr { width: 1px; height: auto; margin: 4px 2px; flex: none; } }
+.aj-rt { min-height: 180px; }

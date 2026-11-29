@@ -8130,15 +8130,15 @@ const ajGec = (x) => x.hatirlat && !x.tamam && new Date(x.hatirlat) < new Date()
 const ajBaslikYaz = (x) => (x.baslik || '').trim() || (x.icerik || '').trim().split('\n')[0].slice(0, 120) || (x.liste?.[0]?.m || '') || 'Başlıksız not';
 const ajListeSay = (x) => { const l = Array.isArray(x.liste) ? x.liste : []; return l.length ? [l.filter((i) => i.ok).length, l.length] : null; };
 const AJ_GORUNUM = {
-  bugun: { t: 'Bugün', i: 'sun', f: (x) => ajAktif(x) && !x.tamam && x.hatirlat && new Date(x.hatirlat) <= new Date(new Date().setHours(23, 59, 59, 999)), satir: true },
-  planli: { t: 'Planlı', i: 'cal', f: (x) => ajAktif(x) && !x.tamam && !!x.hatirlat, satir: true },
-  takvim: { t: 'Takvim', i: 'takvim', f: (x) => ajAktif(x) && !x.tamam && !!x.hatirlat, takvim: true },
-  notlar: { t: 'Tüm notlar', i: 'note', f: (x) => ajAktif(x) && !x.tamam },
-  sabit: { t: 'Sabitlenenler', i: 'pin', f: (x) => ajAktif(x) && !x.tamam && x.sabit },
-  oncelikli: { t: 'Önemli', i: 'alert', f: (x) => ajAktif(x) && !x.tamam && x.oncelik === 3, satir: true },
-  tamam: { t: 'Tamamlananlar', i: 'check', f: (x) => !x.silindi && x.tamam, satir: true },
-  arsiv: { t: 'Arşiv', i: 'archive', f: (x) => !x.silindi && x.arsiv },
-  cop: { t: 'Çöp kutusu', i: 'trash', f: (x) => !!x.silindi }
+  notlar: { t: 'Tüm notlar', i: 'note', f: (x) => ajAktif(x) && !x.tamam, grup: 'Notlar' },
+  sabit: { t: 'Sabitlenenler', i: 'pin', f: (x) => ajAktif(x) && !x.tamam && x.sabit, grup: 'Notlar' },
+  bugun: { t: 'Bugün', i: 'sun', f: (x) => ajAktif(x) && !x.tamam && x.hatirlat && new Date(x.hatirlat) <= new Date(new Date().setHours(23, 59, 59, 999)), satir: true, grup: 'Hatırlatmalar' },
+  planli: { t: 'Planlı', i: 'cal', f: (x) => ajAktif(x) && !x.tamam && !!x.hatirlat, satir: true, grup: 'Hatırlatmalar' },
+  takvim: { t: 'Takvim', i: 'takvim', f: (x) => ajAktif(x) && !x.tamam && !!x.hatirlat, takvim: true, grup: 'Hatırlatmalar' },
+  oncelikli: { t: 'Önemli', i: 'alert', f: (x) => ajAktif(x) && !x.tamam && x.oncelik === 3, satir: true, grup: 'Hatırlatmalar' },
+  tamam: { t: 'Tamamlananlar', i: 'check', f: (x) => !x.silindi && x.tamam, satir: true, grup: 'Hatırlatmalar' },
+  arsiv: { t: 'Arşiv', i: 'archive', f: (x) => !x.silindi && x.arsiv, grup: '' },
+  cop: { t: 'Çöp kutusu', i: 'trash', f: (x) => !!x.silindi, grup: '' }
 };
 
 let AJ = null; // kullanicinin tum ajanda kayitlari (bu oturumda)
@@ -8281,6 +8281,8 @@ async function ajDuzenle(x, { onay = null, odak = null } = {}) {
       <div class="aj-ekler" id="ae-ekler"></div>
       <input type="file" id="ae-file" multiple hidden>
     </div>
+    <details class="aj-ayr" id="ae-ayr" ${d.hatirlat || +d.oncelik || d.etiketler.length || d.cari_id || odak === 'tarih' ? 'open' : ''}>
+    <summary>${icon('bell')}<span>Hatırlatma, öncelik, renk, etiket, cari</span><span class="aj-ayr-oz">${[d.hatirlat ? `⏰ ${ajZaman(d.hatirlat)}` : '', +d.oncelik ? AJ_ONCELIK[d.oncelik][1] : '', ...d.etiketler.map((e) => `#${esc(e)}`), cariAd ? esc(cariAd) : ''].filter(Boolean).join(' · ') || 'yok · düz not'}</span></summary>
     <div class="aj-ed-grid">
       <div class="aj-ed-kutu">
         <div class="aj-ed-et">${icon('bell')}Hatırlatma</div>
@@ -8306,6 +8308,7 @@ async function ajDuzenle(x, { onay = null, odak = null } = {}) {
       </div>
     </div>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="ae-sabit" ${d.sabit ? 'checked' : ''}> <span>En üste sabitle</span></label>
+    </details>
     ${!yeni ? `<p class="tiny" style="margin:8px 0 0">Oluşturma ${new Date(x.olusturma).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })} · son düzenleme ${new Date(x.guncelleme).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}${x.tamam ? ' · <b>tamamlandı</b>' : ''}</p>` : ''}
     <p class="tiny" style="margin:6px 0 0">Kısayollar: ⌘/Ctrl + B kalın, I italik, U altı çizili, Enter kaydet (⌘/Ctrl ile). Fotoğrafı yapıştırabilir ya da sürükleyip bırakabilirsiniz.</p>`,
     foot: `${!yeni ? `<button class="btn red" id="ae-sil">${icon('trash')}Sil</button>` : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ae-ok">Kaydet</button>`,
@@ -8332,7 +8335,7 @@ async function ajDuzenle(x, { onay = null, odak = null } = {}) {
         else document.execCommand(c);
         kutuDuzelt(); tbDurum();
       };
-      const tbDurum = () => { ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'].forEach((c) => { const b = $m(`#ae-tb [data-c="${c}"]`); try { b?.classList.toggle('on', document.queryCommandState(c) && !(c === 'insertUnorderedList' && blok()?.closest('ul.aj-cl')) && !(c === 'strikeThrough' && blok()?.closest('ul.aj-cl > li[data-ok="1"]') && !blok()?.closest('s,strike'))); } catch { /* */ } }); $m('#ae-tb [data-c="kutu"]').classList.toggle('on', !!blok()?.closest('ul.aj-cl')); const h = blok()?.closest('h2,h3'); $m('#ae-tb [data-c="h2"]').classList.toggle('on', h?.tagName === 'H2'); $m('#ae-tb [data-c="h3"]').classList.toggle('on', h?.tagName === 'H3'); };
+      const tbDurum = () => { if (!blok()) { $$('#ae-tb button.on', m.el).forEach((x2) => x2.classList.remove('on')); return; } ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'].forEach((c) => { const b = $m(`#ae-tb [data-c="${c}"]`); try { b?.classList.toggle('on', document.queryCommandState(c) && !(c === 'insertUnorderedList' && blok()?.closest('ul.aj-cl')) && !(c === 'strikeThrough' && blok()?.closest('ul.aj-cl > li[data-ok="1"]') && !blok()?.closest('s,strike'))); } catch { /* */ } }); $m('#ae-tb [data-c="kutu"]').classList.toggle('on', !!blok()?.closest('ul.aj-cl')); const h = blok()?.closest('h2,h3'); $m('#ae-tb [data-c="h2"]').classList.toggle('on', h?.tagName === 'H2'); $m('#ae-tb [data-c="h3"]').classList.toggle('on', h?.tagName === 'H3'); };
       $m('#ae-tb').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // secim kaybolmasin
       $m('#ae-tb').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) komut(b.dataset.c).catch(fail); });
       document.addEventListener('selectionchange', tbDurum); const sdTemizle = () => document.removeEventListener('selectionchange', tbDurum); temizlik.push(sdTemizle);
@@ -8462,7 +8465,7 @@ function ajSatir(x, { gunGoster = true } = {}) {
   ].filter(Boolean).join('');
   const ic = (x.baslik && x.icerik) ? x.icerik.trim().split('\n')[0].slice(0, 160) : '';
   return `<div class="aj-sat ${x.tamam ? 'tamam' : ''} ${gec ? 'gec' : ''} aj-r-${x.renk || 'yok'}" data-id="${x.id}">
-    <button class="aj-cb aj-cbp${x.oncelik || 0}" data-tamam title="${x.tamam ? 'Geri al' : 'Tamamla'}">${icon('check')}</button>
+    ${x.hatirlat || x.tamam ? `<button class="aj-cb aj-cbp${x.oncelik || 0}" data-tamam title="${x.tamam ? 'Geri al' : 'Tamamla'}">${icon('check')}</button>` : `<span class="aj-cb-bos" title="Not">${icon('note')}</span>`}
     <div class="aj-govde" data-ac><div class="aj-t">${x.sabit ? `<span class="aj-pin">${icon('pin')}</span>` : ''}${x.oncelik === 3 ? '<span class="aj-p3">!</span> ' : ''}${esc(ajBaslikYaz(x))}</div>
       ${ic ? `<div class="aj-ic1">${esc(ic)}</div>` : ''}${alt ? `<div class="aj-alt">${alt}</div>` : ''}</div>
     <div class="aj-eyl">${x.hatirlat && !x.tamam && !x.silindi ? `<button class="icon-btn" data-ertele title="Ertele">${icon('saat')}</button>` : ''}<button class="icon-btn" data-diger title="Diğer">${icon('more')}</button></div>
@@ -8551,7 +8554,8 @@ function ajIcerikCiz() {
   const say = Object.fromEntries(Object.entries(AJ_GORUNUM).map(([k, g]) => [k, tum.filter(g.f).length]));
   const gecSay = tum.filter((x) => ajAktif(x) && ajGec(x)).length;
   const etler = {}; tum.filter((x) => !x.silindi).forEach((x) => (x.etiketler || []).forEach((e) => { etler[e] = (etler[e] || 0) + 1; }));
-  $('#aj-yan').innerHTML = `${Object.entries(AJ_GORUNUM).map(([k, g]) => `<button class="aj-yl ${ui.g === k && !ui.et ? 'on' : ''}" data-g="${k}">${icon(g.i)}<span>${g.t}</span>${say[k] && !g.takvim ? `<b class="${k === 'bugun' && gecSay ? 'kirmizi' : ''}">${say[k]}</b>` : ''}</button>`).join('')}
+  let sonGrup = null; const grupBas = (g) => { if (g.grup === sonGrup) return ''; sonGrup = g.grup; return g.grup ? `<div class="aj-yb">${g.grup}</div>` : '<div class="aj-yayr"></div>'; };
+  $('#aj-yan').innerHTML = `${Object.entries(AJ_GORUNUM).map(([k, g]) => `${grupBas(g)}<button class="aj-yl ${ui.g === k && !ui.et ? 'on' : ''}" data-g="${k}">${icon(g.i)}<span>${g.t}</span>${say[k] && !g.takvim ? `<b class="${k === 'bugun' && gecSay ? 'kirmizi' : ''}">${say[k]}</b>` : ''}</button>`).join('')}
     ${Object.keys(etler).length ? `<div class="aj-yb">Etiketler</div>${Object.keys(etler).sort((a, b) => a.localeCompare(b, 'tr')).map((e) => `<button class="aj-yl ${ui.et === e ? 'on' : ''}" data-et="${esc(e)}">${icon('tag')}<span>${esc(e)}</span><b>${etler[e]}</b></button>`).join('')}` : ''}`;
   if (!q && !ui.et && AJ_GORUNUM[ui.g]?.takvim) { $('#aj-icerik').innerHTML = ajTakvimHtml(ui); ajRozet(); return; }
   // liste
@@ -8592,18 +8596,17 @@ function ajIcerikCiz() {
 }
 
 async function viewAjanda(sorgu) {
-  const ui = state.ui.ajanda ||= { g: 'bugun', ara: '', et: null, duzen: 'kart' };
+  const ui = state.ui.ajanda ||= { g: AJ_GORUNUM[yerelAl('aj_gorunum', '')] ? yerelAl('aj_gorunum', '') : 'notlar', ara: '', et: null, duzen: 'kart' };
   topbar('Notlar & Hatırlatmalar', { back: !wideScr() });
   try { await Promise.all([ajYukle(true), cache.cariler().catch(() => [])]); }
   catch (e) { if (/ajanda|42P01|does not exist|schema cache/i.test(e.message || '')) { $('#view').innerHTML = '<div class="card empty">Notlar & Hatırlatmalar için veritabanı kurulumu henüz yapılmadı (ajanda.sql). Kurulum yapılınca bu sayfa açılır.</div>'; return; } throw e; }
-  if (!AJ.some((x) => AJ_GORUNUM.bugun.f(x)) && ui.g === 'bugun' && !ui._secildi) ui.g = AJ.some((x) => AJ_GORUNUM.planli.f(x)) ? 'planli' : 'notlar';
   $('#view').innerHTML = `
     <div class="aj">
       <aside class="aj-yan" id="aj-yan"></aside>
       <section class="aj-ana">
         <div class="aj-hizli">
-          <div class="aj-hizli-kutu">${icon('plus')}<input id="aj-yeni" placeholder="Not ya da hatırlatma ekle… örn: yarın 10:00 Ahmet Bey’i ara #arama !yüksek" autocomplete="off" enterkeyhint="done">
-            <button class="icon-btn" id="aj-mic" title="Sesle yaz">${icon('mic')}</button><button class="btn primary sm" id="aj-ekle">Ekle</button><button class="icon-btn" id="aj-detay" title="Ayrıntılı ekle">${icon('edit')}</button></div>
+          <div class="aj-hizli-kutu">${icon('plus')}<input id="aj-yeni" placeholder="Hızlı not yazın… tarih / saat yazarsanız hatırlatma olur (örn: yarın 10:00 Ahmet Bey’i ara)" autocomplete="off" enterkeyhint="done">
+            <button class="icon-btn" id="aj-mic" title="Sesle yaz">${icon('mic')}</button><button class="btn primary sm" id="aj-ekle">Ekle</button><button class="btn sm" id="aj-detay" title="Başlıklı, biçimli not; fotoğraf, çizim, onay kutuları">${icon('note')}Yeni not</button></div>
           <div class="aj-onizle" id="aj-onizle"></div>
         </div>
         <div class="aj-ara">${icon('search')}<input id="aj-ara" type="search" placeholder="Notlarda ara" value="${esc(ui.ara)}"></div>
@@ -8631,10 +8634,9 @@ async function viewAjanda(sorgu) {
     const v = inp.value.trim(); if (!v) return inp.focus();
     const r = ajCoz(v);
     const row = { baslik: r.baslik || v, hatirlat: r.hatirlat ? r.hatirlat.toISOString() : null, tekrar: r.hatirlat ? r.tekrar : null, etiketler: [...new Set([...r.etiketler, ...(ui.et ? [ui.et] : [])])], oncelik: r.oncelik || (ui.g === 'oncelikli' ? 3 : 0), sabit: ui.g === 'sabit' };
-    if (!row.hatirlat && ui.g === 'bugun' && !ui.et) { const d = new Date(); d.setHours(Math.min(d.getHours() + 1, 23), 0, 0, 0); if (d <= new Date()) d.setMinutes(59); row.hatirlat = d.toISOString(); }
     await ajEkle(row);
     inp.value = ''; onizle();
-    toast(row.hatirlat ? `Hatırlatma: ${ajZaman(row.hatirlat)}` : 'Not eklendi', 'ok');
+    toast(row.hatirlat ? `Hatırlatma kuruldu: ${ajZaman(row.hatirlat)}` : AJ_GORUNUM[ui.g]?.grup === 'Hatırlatmalar' ? 'Not eklendi (tarih yazılmadığı için hatırlatma değil; “Tüm notlar”da)' : 'Not eklendi', 'ok');
     ajIcerikCiz(); inp.focus();
   }).catch(fail);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); hizliEkle(); } });
@@ -8643,7 +8645,7 @@ async function viewAjanda(sorgu) {
   // arama
   $('#aj-ara').addEventListener('input', (e) => { ui.ara = e.target.value; ajIcerikCiz(); });
   // yan menu
-  $('#aj-yan').addEventListener('click', (e) => { const b = e.target.closest('[data-g],[data-et]'); if (!b) return; if (b.dataset.g) { ui.g = b.dataset.g; ui.et = null; ui._secildi = true; } else ui.et = b.dataset.et; ui.ara = ''; $('#aj-ara').value = ''; ajIcerikCiz(); if (!wideScr()) $('#aj-icerik').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('#aj-yan').addEventListener('click', (e) => { const b = e.target.closest('[data-g],[data-et]'); if (!b) return; if (b.dataset.g) { ui.g = b.dataset.g; ui.et = null; try { localStorage.setItem('aj_gorunum', ui.g); } catch { /* */ } } else ui.et = b.dataset.et; ui.ara = ''; $('#aj-ara').value = ''; ajIcerikCiz(); if (!wideScr()) $('#aj-icerik').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   // icerik olaylari
   $('#aj-icerik').addEventListener('click', async (e) => {
     try {
@@ -8728,7 +8730,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.79';
+const APP_V = '2.80';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
