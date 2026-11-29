@@ -5710,11 +5710,17 @@ async function viewOdemeTakvimi() {
     bindPlanRows(el, f.filter((p) => !p._n), null);
     bindNakitRows(el, f.filter((p) => p._n));
     $('#gn-tsiz', el)?.addEventListener('click', () => { ui.gnSec = 'tarihsiz'; $$('.gn-g.sec').forEach((x) => x.classList.remove('sec')); gunGoster('tarihsiz', true); });
-    if (kaydir) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (kaydir) requestAnimationFrame(() => {
+      const r = el.getBoundingClientRect(), ust = ($('#topbar')?.offsetHeight || 56) + 8, alt = innerHeight - (wideScr() ? 12 : 76);
+      if (r.top >= ust && r.bottom <= alt) return; // zaten gorunuyor
+      const fark = r.height <= alt - ust ? r.bottom - alt : r.top - ust; // kisa liste: alt kenari ekrana sigdir; uzun liste: basi ustte
+      window.scrollBy({ top: fark, behavior: 'smooth' });
+    });
   };
   const draw = () => {
     const q = norm(ui.q);
-    if (!ui.odenen && !q && $('#gn-gun')) { $('#lst').innerHTML = '<div class="tiny" style="margin:0 4px 10px">Takvimden bir güne dokunun ya da yukarıdan arayın; arama tüm açık kalemlerde yapılır.</div>'; gunGoster(); return; }
+    if (!ui.odenen && !q && $('#gn-gun')) { $('#lst').innerHTML = ''; $('#gn-gun').hidden = false; gunGoster(); return; }
+    if ($('#gn-gun')) $('#gn-gun').hidden = !!q; // aramada: arama sonuclari gosterilir, gun listesi gizlenir
     const f = data.filter(FILT[ui.f]).filter((p) => !q || norm([p.aciklama, p.kategori, p.cari_unvan, p.fabrika_ad, p.kesideci, p.kaynak, p.belge_no, p.cin_no ? `${cinNo(p.cin_no, p.cin_kod)} CN-${p.cin_no}` : '', p.fis_no].filter(Boolean).join(' ')).includes(q));
     if (!f.length) { $('#lst').innerHTML = '<div class="list"><div class="empty">Kayıt yok</div></div>'; return; }
     const tarihler = [...new Set(f.filter((p) => p.vade && p.vade >= bugun).map((p) => p.vade))].sort();
@@ -5735,6 +5741,9 @@ async function viewOdemeTakvimi() {
   };
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
   bindKasa($('#view'), kasa);
+  // takvim varken: arama, filtreler ve sonuclar takvimin altina (secili gun listesinin ustune) tasinir; filtreler o listeyi suzer
+  const gnGun = $('#gn-gun');
+  if (gnGun && !ui.odenen) { const kap = document.createElement('div'); kap.id = 'gn-filtre'; gnGun.before(kap); kap.append($('#view > .toolbar'), $('#c1'), $('#lst')); }
   if (!ui.odenen) gnTakvimCiz(acik, kasaTop, gunGoster);
   $('#gn-gor')?.addEventListener('click', (e) => { const b = e.target.closest('[data-gng]'); if (!b) return; yerelYaz('od_gn_gor', b.dataset.gng); $$('#gn-gor .chip').forEach((c) => c.classList.toggle('on', c === b)); $('#gn-takvim').hidden = b.dataset.gng !== 'takvim'; $('#gn-liste').hidden = b.dataset.gng !== 'liste'; });
   $$('#gn-tab tr[data-gd]').forEach((tr) => tr.onclick = () => { ui.gnSec = tr.dataset.gd; gunGoster(ui.gnSec, true); gnTakvimCiz(acik, kasaTop, gunGoster); });
@@ -8993,7 +9002,7 @@ async function ajandaAnaSayfa() {
   } catch { /* tablo yoksa sessiz gec */ }
 }
 
-const APP_V = '2.87';
+const APP_V = '2.88';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');

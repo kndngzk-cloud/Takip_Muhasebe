@@ -975,3 +975,14 @@ ul.aj-cl > li[data-ok="0"] + li[data-ok="1"]::after { content: ''; position: abs
 .aj-ay-sec button:disabled { opacity: .35; cursor: default; }
 .gn-g[data-gd] { cursor: pointer; }
 .gn-g.sec { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* acilir menudeki renk secici: genel menu dugmesi stili renk dairelerini ezmesin */
+.aj-menu .aj-renkler { display: grid; grid-template-columns: repeat(5, 32px); gap: 8px; padding: 4px; }
+.aj-menu button.aj-renk { width: 32px; height: 32px; padding: 0; flex: none; display: block; border-radius: 50%; background: var(--aj-bg, var(--surface)); border: 2px solid var(--aj-c, var(--line)); cursor: pointer; transition: transform .1s; }
+.aj-menu button.aj-renk:hover { background: var(--aj-bg, var(--surface)); transform: scale(1.12); }
+.aj-menu button.aj-renk.aj-r-yok { background: var(--surface) linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); border-color: var(--text-3); }
+.aj-menu button.aj-renk.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.aj-renk:not(.aj-r-yok) { border-color: var(--aj-c, var(--line)); }
+/* odemeler: secili gun listesi ve filtreler takvimin altinda */
+#gn-gun, #gn-filtre { scroll-margin-top: 70px; }
+#gn-filtre { margin-top: 12px; }
+#gn-filtre .toolbar { margin-bottom: 8px; }
