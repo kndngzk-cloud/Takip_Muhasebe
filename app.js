@@ -6628,7 +6628,7 @@ const kasaTL = (k) => num(k.tutar) * (k.para_birimi === 'TRY' ? 1 : num(k.kur) |
 function kasaKart(kasa) {
   const top = kasa.reduce((a, k) => a + kasaTL(k), 0);
   const pbTop = {}; kasa.forEach((k) => { pbTop[k.para_birimi] = (pbTop[k.para_birimi] || 0) + num(k.tutar); });
-  return `<div class="card"><h2 style="display:flex;justify-content:space-between;align-items:center">Kasa / eldeki para <a href="#" id="ks-add" style="text-transform:none;letter-spacing:0;font-size:14px">+ Ekle</a></h2>
+  return `<div class="card"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px">Kasa / eldeki para <span style="display:flex;gap:14px;text-transform:none;letter-spacing:0;font-size:14px">${kasa.length > 1 ? `<a href="#" id="ks-aktar" title="Hesaplar arası para aktar">⇄ Aktar</a>` : ''}<a href="#" id="ks-add">+ Ekle</a></span></h2>
     ${kasa.length ? `<div class="list" style="box-shadow:none;border:1px solid var(--line);margin:0 0 10px">${kasa.map((k) => `<div class="row" data-kid="${k.id}">
       <div class="main-col"><div class="t">${esc(k.ad)}</div><div class="st">${k.aciklama ? `<span>${esc(k.aciklama)}</span>` : ''}<span class="tiny">güncelleme ${fmtD(String(k.guncelleme).slice(0, 10))}</span></div></div>
       <div class="end"><div class="amt">${fmtPB(k.tutar, k.para_birimi)}</div>${k.para_birimi !== 'TRY' ? `<div class="tiny">≈ ${fmtTL(kasaTL(k))}${k.kur ? ` · kur ${fmtN(k.kur)}` : ''}</div>` : ''}</div></div>`).join('')}</div>
@@ -6637,7 +6637,61 @@ function kasaKart(kasa) {
 }
 function bindKasa(root, kasa) {
   $('#ks-add', root)?.addEventListener('click', (e) => { e.preventDefault(); kasaForm(null); });
+  $('#ks-aktar', root)?.addEventListener('click', (e) => { e.preventDefault(); kasaAktar(kasa); });
   $$('[data-kid]', root).forEach((el) => el.onclick = () => kasaForm(kasa.find((k) => k.id === +el.dataset.kid)));
+}
+// Hesaplar arasi para aktarimi: gonderen hesaptan cikar, alan hesaba ekler (iki kasa hareketi, tek islem)
+function kasaAktar(kasa, kaynakId) {
+  const opt = (sec) => kasa.map((k) => `<option value="${k.id}" ${k.id === sec ? 'selected' : ''}>${esc(k.ad)} · ${fmtPB(k.tutar, k.para_birimi)}</option>`).join('');
+  const k0 = kaynakId || kasa[0]?.id, h0 = kasa.find((k) => k.id !== k0)?.id;
+  modal({
+    title: 'Hesaplar arası para aktar',
+    body: `<div class="grid2"><div class="field"><label>Gönderen hesap</label><select class="input" id="ta-k">${opt(k0)}</select></div>
+        <div class="field"><label>Alan hesap</label><select class="input" id="ta-h">${opt(h0)}</select></div></div>
+      <div class="grid2"><div class="field"><label>Tutar (<span id="ta-kpb"></span>)</label><input class="input" id="ta-t" inputmode="decimal" placeholder="0,00"></div>
+        <div class="field"><label>Tarih</label><input class="input" type="date" id="ta-d" value="${today()}"></div></div>
+      <div id="ta-dvz" hidden><div class="grid2"><div class="field"><label>Kur</label><input class="input" id="ta-kur" inputmode="decimal"></div>
+        <div class="field"><label>Alan hesaba geçecek (<span id="ta-hpb"></span>)</label><input class="input" id="ta-ht" inputmode="decimal"></div></div>
+        <p class="tiny" style="margin-top:-6px">Para birimleri farklı: kuru yazınca karşılığı hesaplanır, bankanın geçtiği tutarı doğrudan da yazabilirsiniz.</p></div>
+      <div class="field"><label>Açıklama (isteğe bağlı)</label><input class="input" id="ta-a" placeholder="Örn. nakit bankaya yatırıldı, döviz bozduruldu"></div>
+      <div id="ta-oz" class="card" style="background:var(--surface-2);box-shadow:none;margin:0"></div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ta-ok">Aktar</button>',
+    onMount: (m) => {
+      const $m = (q) => $(q, m.el), kb = () => kasa.find((k) => k.id === +$m('#ta-k').value), hb = () => kasa.find((k) => k.id === +$m('#ta-h').value);
+      let htElle = false;
+      const kurVar = (a, b) => { const tl = (pb) => (pb === 'TRY' ? 1 : guncelKur(pb) || 0); const x = tl(a), y = tl(b); return x && y ? x / y : 0; };
+      const guncelle = (kurDegisti) => {
+        const k = kb(), h = hb(), dvz = k.para_birimi !== h.para_birimi;
+        $m('#ta-kpb').textContent = PB[k.para_birimi]; $m('#ta-hpb').textContent = PB[h.para_birimi]; $m('#ta-dvz').hidden = !dvz;
+        const t = parseNum($m('#ta-t').value) || 0;
+        if (dvz) {
+          if (!$m('#ta-kur').value || kurDegisti === 'pb') { const r = kurVar(k.para_birimi, h.para_birimi); $m('#ta-kur').value = r ? fmtN(r >= 1 ? r : 1 / r) : ''; $m('#ta-kur').dataset.ters = r && r < 1 ? '1' : ''; }
+          const kr = parseNum($m('#ta-kur').value) || 0, ters = $m('#ta-kur').dataset.ters === '1';
+          if (!htElle && kr) $m('#ta-ht').value = t ? fmtN(Math.round((ters ? t / kr : t * kr) * 100) / 100) : '';
+        }
+        const ht = dvz ? parseNum($m('#ta-ht').value) || 0 : t;
+        $m('#ta-oz').innerHTML = k.id === h.id ? '<span style="color:var(--red)">Gönderen ve alan hesap aynı olamaz.</span>'
+          : `<div class="totals"><div class="tr"><span>${esc(k.ad)}</span><span>${fmtPB(k.tutar, k.para_birimi)} → <b>${fmtPB(num(k.tutar) - t, k.para_birimi)}</b></span></div>
+             <div class="tr"><span>${esc(h.ad)}</span><span>${fmtPB(h.tutar, h.para_birimi)} → <b>${fmtPB(num(h.tutar) + ht, h.para_birimi)}</b></span></div></div>
+             ${t > num(k.tutar) + 0.005 ? '<div class="tiny" style="color:var(--orange);margin-top:6px">Gönderen hesapta bu kadar para görünmüyor; aktarım yine yapılabilir, bakiye eksiye düşer.</div>' : ''}`;
+      };
+      $m('#ta-k').onchange = () => { htElle = false; if ($m('#ta-k').value === $m('#ta-h').value) { const d = kasa.find((k) => k.id !== +$m('#ta-k').value); if (d) $m('#ta-h').value = d.id; } guncelle('pb'); };
+      $m('#ta-h').onchange = () => { htElle = false; guncelle('pb'); };
+      $m('#ta-t').oninput = () => guncelle();
+      $m('#ta-kur').oninput = () => { htElle = false; guncelle(); };
+      $m('#ta-ht').oninput = () => { htElle = true; guncelle(); };
+      guncelle('pb'); setTimeout(() => $m('#ta-t').focus(), 50);
+      $m('#ta-ok').onclick = (e) => busy(e.currentTarget, async () => {
+        const k = kb(), h = hb(), t = parseNum($m('#ta-t').value);
+        if (k.id === h.id) throw new Error('Gönderen ve alan hesap aynı olamaz');
+        if (!(t > 0)) throw new Error('Aktarılacak tutarı girin');
+        const ht = k.para_birimi === h.para_birimi ? null : parseNum($m('#ta-ht').value);
+        if (ht !== null && !(ht > 0)) throw new Error('Alan hesaba geçecek tutarı girin');
+        await api.rpc('kasa_transfer', { p_kaynak: k.id, p_hedef: h.id, p_tutar: t, p_hedef_tutar: ht, p_tarih: $m('#ta-d').value || today(), p_aciklama: $m('#ta-a').value.trim() || null });
+        m.close(); toast(`${fmtPB(t, k.para_birimi)} aktarıldı: ${k.ad} → ${h.ad}`, 'ok'); render();
+      }).catch(fail);
+    }
+  });
 }
 function kasaForm(k) {
   modal({
@@ -6649,9 +6703,10 @@ function kasaForm(k) {
       <div class="field"><label>Açıklama</label><input class="input" id="ks-ac" value="${esc(k?.aciklama || '')}" placeholder="Örn. dükkandaki kasa, ofis kasası, nereden geldiği"></div>
       ${k ? `<p class="tiny" style="margin-top:-6px">Ödeme, tahsilat ve çek tahsilinde bu kasa seçilirse tutar kendiliğinden değişir. Buradan elle değiştirmek sayım düzeltmesi gibidir.</p>
         <div class="section-title" style="margin:10px 0 6px">Son hareketler</div><div id="ks-har"><div class="tiny">Yükleniyor…</div></div>` : ''}`,
-    foot: `${k && isAdmin() ? `<button class="btn red" id="ks-del">${icon('trash')}</button>` : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ks-ok">Kaydet</button>`,
+    foot: `${k && isAdmin() ? `<button class="btn red" id="ks-del">${icon('trash')}</button>` : ''}${k ? '<button class="btn" id="ks-tr">⇄ Aktar</button>' : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ks-ok">Kaydet</button>`,
     onMount: (m) => {
       const dv = bindDoviz(m.el, 'ks-dv', () => { $('#ks-pbs', m.el).textContent = PB[dv.get().pb]; });
+      $('#ks-tr', m.el)?.addEventListener('click', async () => { const tum = await api.get('kasa', 'select=*&order=sira.asc,id.asc').catch(() => []); if (tum.length < 2) return toast('Aktarım için en az iki hesap olmalı', 'err'); m.close(); kasaAktar(tum, k.id); });
       if (k) api.get('kasa_hareketleri', `select=*&kasa_id=eq.${k.id}&order=tarih.desc,id.desc&limit=30`).then(async (hs) => {
         // her hareketin kaynagi: cari hareket, odeme plani ya da cek
         const ids = hs.map((h) => h.id).join(','); const kay = {};
@@ -6666,7 +6721,12 @@ function kasaForm(k) {
           ng.forEach((n) => { kay[n.kasa_hareket_id] ||= n.cari_id ? { h: `#/cari/${n.cari_id}`, t: `${n.tur} · ${n.cari_unvan || n.kesideci || ''}` } : { h: '#/odemeler', t: `${n.tur} · ${n.kesideci || n.belge_no || ''}` }; });
         }
         if (!$('#ks-har', m.el)) return;
-        $('#ks-har', m.el).innerHTML = hs.length ? `<div class="list" style="box-shadow:none;border:1px solid var(--line);margin:0">${hs.map((h) => `<div class="row" ${kay[h.id] ? `data-kh="${kay[h.id].h}"` : 'style="cursor:default"'}><div class="main-col"><div class="t" style="font-size:14px">${esc(h.aciklama || h.kaynak || '')}</div><div class="st">${fmtD(h.tarih)}${kay[h.id] ? `<span style="color:var(--accent)">${esc(kay[h.id].t)} ›</span>` : ''}</div><div>${notIk('kasa_hareketleri', h.id)}</div></div><div class="end"><div class="amt" style="color:${num(h.tutar) < 0 ? 'var(--red)' : 'var(--green)'}">${num(h.tutar) > 0 ? '+' : ''}${fmtPB(h.tutar, k.para_birimi)}</div></div></div>`).join('')}</div>` : '<div class="tiny">Henüz otomatik hareket yok.</div>';
+        $('#ks-har', m.el).innerHTML = hs.length ? `<div class="list" style="box-shadow:none;border:1px solid var(--line);margin:0">${hs.map((h) => `<div class="row" ${kay[h.id] ? `data-kh="${kay[h.id].h}"` : 'style="cursor:default"'}><div class="main-col"><div class="t" style="font-size:14px">${esc(h.aciklama || h.kaynak || '')}</div><div class="st">${fmtD(h.tarih)}${kay[h.id] ? `<span style="color:var(--accent)">${esc(kay[h.id].t)} ›</span>` : ''}</div><div>${notIk('kasa_hareketleri', h.id)}</div></div><div class="end"><div class="amt" style="color:${num(h.tutar) < 0 ? 'var(--red)' : 'var(--green)'}">${num(h.tutar) > 0 ? '+' : ''}${fmtPB(h.tutar, k.para_birimi)}</div>${h.kaynak === 'transfer' && h.transfer_grup ? `<button class="btn sm" data-tgeri="${h.transfer_grup}" style="margin-top:4px">Geri al</button>` : ''}</div></div>`).join('')}</div>` : '<div class="tiny">Henüz otomatik hareket yok.</div>';
+        $$('[data-tgeri]', $('#ks-har', m.el)).forEach((b) => { b.onclick = async (ev) => {
+          ev.stopPropagation();
+          if (!await confirmBox('Aktarım geri alınsın mı?', 'İki hesaptaki hareket birlikte silinir, bakiyeler eski haline döner.', 'Geri al', true)) return;
+          try { await api.rpc('kasa_transfer_geri_al', { p_grup: b.dataset.tgeri }); m.close(); toast('Aktarım geri alındı', 'ok'); render(); } catch (err) { fail(err); }
+        }; });
         $$('[data-kh]', $('#ks-har', m.el)).forEach((el) => { el.onclick = () => { m.close(); go(el.dataset.kh); }; });
       }).catch(() => { $('#ks-har', m.el).innerHTML = ''; });
       $('#ks-ok', m.el).onclick = async (e) => {
@@ -9293,7 +9353,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.90';
+const APP_V = '2.91';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
