@@ -3,6 +3,7 @@
 create table if not exists public.gtip_kayitlari (
   id bigint generated always as identity primary key,
   urun_adi text not null,
+  grup text,             -- urun grubu (stok urunlerindeki kategori gibi)
   gtip text,
   gv numeric, igv numeric, kdv numeric, otv numeric,
   gozetim boolean not null default false,
