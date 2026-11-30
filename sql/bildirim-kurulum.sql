@@ -94,13 +94,14 @@ declare v_unvan text := (select unvan from public.cariler where id = new.cari_id
 begin
   if tg_op = 'INSERT' then
     if auth.uid() is not null then
-      perform private.bildir('siparis', '🧾 Yeni sipariş ' || coalesce(new.fis_no, ''), coalesce(v_unvan, '') || ' · ' || private.tl(new.genel_toplam, coalesce(new.para_birimi, 'TRY')), '#/siparis/' || new.id, 'sp-' || new.id);
+      perform private.bildir('siparis', '🧾 Yeni sipariş ' || coalesce(new.fis_no::text, ''), coalesce(v_unvan, '') || ' · ' || private.tl(new.genel_toplam, coalesce(new.para_birimi, 'TRY')), '#/siparis/' || new.id, 'sp-' || new.id);
     end if;
   elsif new.durum is distinct from old.durum then
-    perform private.bildir('siparis_durum', case new.durum when 'Sevk Edildi' then '🚚 Sipariş sevk edildi ' when 'İptal' then '✖ Sipariş iptal edildi ' else 'Sipariş: ' || new.durum || ' ' end || coalesce(new.fis_no, ''),
+    perform private.bildir('siparis_durum', case new.durum when 'Sevk Edildi' then '🚚 Sipariş sevk edildi ' when 'İptal' then '✖ Sipariş iptal edildi ' else 'Sipariş: ' || new.durum || ' ' end || coalesce(new.fis_no::text, ''),
       coalesce(v_unvan, '') || ' · ' || private.tl(new.genel_toplam, coalesce(new.para_birimi, 'TRY')), '#/siparis/' || new.id, 'spd-' || new.id);
   end if;
   return null;
+exception when others then return null; -- bildirim hatasi siparis islemini asla bozmasin
 end $$;
 create or replace trigger bld_siparis after insert or update of durum on public.siparisler for each row execute function private.tg_bld_siparis();
 
