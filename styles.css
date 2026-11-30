@@ -1040,3 +1040,8 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 .gt-grup[open] > summary .gt-ok { transform: rotate(90deg); }
 .gt-grup[open] { padding-bottom: 12px; }
 .gt-grup .list { box-shadow: none; border: 1px solid var(--line); }
+
+/* Not kartlari: soldan saga grid (masonry), sag taraf bos kalmaz. Yukseklik payi app.js ajMasonry'de. */
+.aj-kartlar.mas { --aj-g: 12px; columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-auto-rows: 2px; grid-auto-flow: row dense; column-gap: var(--aj-g); align-items: start; }
+.aj-kartlar.mas > .aj-kart { display: block; margin: 0; }
+@media (max-width: 899px) { .aj-kartlar.mas { --aj-g: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -8163,7 +8163,29 @@ async function ajDosyaSil(yollar) { if (yollar?.length) await ajDepo('DELETE', '
 const ajResimMi = (e) => /^image\//.test(e.tur || '') || e.cizim;
 const ajBoyut = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 // sayfadaki <img data-ek="yol"> gorsellerini imzali adresle doldur
+// Not kartlari: Keep gibi tasarim. CSS sutunlari (columns) az kartta sagi bos birakiyordu; kartlar soldan saga
+// grid'e dizilir, her kartin yuksekligi kadar satir kaplamasi ResizeObserver ile ayarlanir (resim / duzenleme sonrasi da).
+const ajMasRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => es.forEach((e) => ajMasSpan(e.target))) : null;
+function ajMasSpan(k) {
+  const c = k.parentElement; if (!c || !c.classList.contains('mas')) return;
+  const g = parseFloat(getComputedStyle(c).getPropertyValue('--aj-g')) || 12;
+  k.style.gridRowEnd = `span ${Math.max(1, Math.ceil((k.offsetHeight + g) / 2))}`;
+}
+function ajMasEkle(k) { if (k.nodeType === 1 && k.classList.contains('aj-kart')) { ajMasRO.observe(k); ajMasSpan(k); } }
+function ajMasonry(kok) {
+  if (!ajMasRO || !kok) return;
+  const ls = kok.classList?.contains('aj-kartlar') ? [kok] : [...kok.querySelectorAll('.aj-kartlar')];
+  const ust = kok.closest?.('.aj-kartlar'); if (ust) ls.push(ust);
+  ls.forEach((c) => {
+    if (!c.classList.contains('mas')) {
+      c.classList.add('mas');
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(ajMasEkle))).observe(c, { childList: true });
+    }
+    [...c.children].forEach(ajMasEkle);
+  });
+}
 async function ajResimDoldur(kok) {
+  ajMasonry(kok);
   const ls = [...(kok || document).querySelectorAll('img[data-ek]:not([src])')]; if (!ls.length) return;
   try { const u = await ajImzala(ls.map((i) => i.dataset.ek)); ls.forEach((i) => { if (u[i.dataset.ek]) i.src = u[i.dataset.ek]; }); } catch { /* sessiz */ }
 }
@@ -9459,7 +9481,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.95';
+const APP_V = '2.96';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
