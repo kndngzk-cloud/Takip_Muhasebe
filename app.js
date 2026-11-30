@@ -5771,17 +5771,21 @@ async function viewOdemeTakvimi() {
 const gtipYaz = (g) => String(g || '').replace(/\s+/g, '');
 async function viewGtip() {
   const ui = state.ui.gtip ||= { q: '', f: 'Tümü' };
-  topbar('GTİP / vergi oranları', { back: !wideScr(), actions: `<button class="tb-btn" id="gt-yeni">${icon('plus')}Yeni kayıt</button>` });
-  const [elle, urun] = await Promise.all([api.get('gtip_kayitlari', 'select=*&order=urun_adi.asc'), api.get('urunler', 'select=id,kod,ad,kategori,gumruk,aktif&gumruk=not.is.null&order=ad.asc&limit=5000')]);
+  topbar('GTİP / vergi oranları', { back: !wideScr(), actions: `<button class="tb-btn" id="gt-yeni">${icon('plus')}Yeni ürün</button>` });
+  // sadece ithalat siparislerinde gecen stok urunleri + bilgi amacli elle eklenenler
+  const [elle, ithal] = await Promise.all([api.get('gtip_kayitlari', 'select=*&order=urun_adi.asc'), api.get('cin_kalemler', 'select=urun_id,cin_siparisler!inner(durum)&urun_id=not.is.null&cin_siparisler.durum=neq.%C4%B0ptal&limit=10000').catch(() => api.get('cin_kalemler', 'select=urun_id&urun_id=not.is.null&limit=10000'))]);
+  const ids = [...new Set(ithal.map((k) => k.urun_id))];
+  const urun = ids.length ? await api.get('urunler', `select=id,kod,ad,kategori,gumruk,aktif&id=in.(${ids.join(',')})&order=ad.asc`) : [];
+  const sipSay = {}; ithal.forEach((k) => { sipSay[k.urun_id] = (sipSay[k.urun_id] || 0) + 1; });
   const R0 = state.ayarlar?.ithalat || {};
   const satir = [
     ...elle.map((x) => ({ tip: 'elle', id: x.id, ad: x.urun_adi, kod: '', ...x })),
-    ...urun.filter((u) => u.gumruk && Object.values(u.gumruk).some((v) => v !== null && v !== '' && v !== false)).map((u) => ({ tip: 'stok', id: u.id, ad: u.ad, kod: u.kod, kategori: u.kategori, aktif: u.aktif, ...u.gumruk }))
+    ...urun.map((u) => ({ tip: 'stok', id: u.id, ad: u.ad, kod: u.kod, kategori: u.kategori, aktif: u.aktif, ...(u.gumruk || {}) }))
   ];
   const yuzde = (v) => (v !== null && v !== undefined && v !== '' ? `%${fmtN(v)}` : '–');
-  const FILT = { 'Tümü': () => true, 'Gözetimli': (x) => !!x.gozetim, 'Anti-damping': (x) => !!x.antidamping, 'Elle girilen': (x) => x.tip === 'elle', 'Stok ürünleri': (x) => x.tip === 'stok', 'GTİP eksik': (x) => !x.gtip };
+  const FILT = { 'Tümü': () => true, 'İthal ettiklerim': (x) => x.tip === 'stok', 'Bilgi amaçlı': (x) => x.tip === 'elle', 'Gözetimli': (x) => !!x.gozetim, 'Anti-damping': (x) => !!x.antidamping, 'GTİP eksik': (x) => !x.gtip };
   $('#view').innerHTML = `${cinTabs('gtip')}
-    <p class="tiny" style="margin:0 4px 10px">Ürünlerin GTİP (HS) kodu, vergi oranları ve gözetim bilgisi. Stokta kaydı olmayan ürünleri <b>Yeni kayıt</b> ile adını elle yazarak ekleyin; stoğa bağlamanız gerekmez. Stok ürünlerinin bilgileri ürün kartından gelir, burada düzenleyince ürün kartına da yazılır ve ithalat vergi hesabında kullanılır.</p>
+    <p class="tiny" style="margin:0 4px 10px">Listede sadece <b>ithalat siparişlerinizde geçen ürünler</b> ve bilgi amaçlı eklediğiniz ürünler var. Henüz ithal etmediğiniz bir ürünü <b>Yeni ürün</b> ile adını elle yazarak ekleyin; stoğa bağlamanız gerekmez. İthal ettiğiniz ürünlerde yaptığınız değişiklik ürün kartına da yazılır ve ithalat vergi hesabında kullanılır.</p>
     <div class="toolbar"><div class="search">${icon('search')}<input id="gt-q" placeholder="Ürün adı, GTİP, not ara" value="${esc(ui.q)}"></div></div>
     <div class="chips" id="gt-f">${Object.keys(FILT).map((k) => `<button class="chip ${ui.f === k ? 'on' : ''}" data-f="${k}">${k} · ${satir.filter(FILT[k]).length}</button>`).join('')}</div>
     <div class="list" id="gt-l"></div>`;
@@ -5790,11 +5794,11 @@ async function viewGtip() {
     const ls = satir.filter(FILT[ui.f]).filter((x) => !q || norm([x.ad, x.kod, x.gtip, x.notlar, x.belgeler, x.antidamping, x.mense].filter(Boolean).join(' ')).includes(q) || (qg && gtipYaz(x.gtip).includes(qg)))
       .sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
     $('#gt-l').innerHTML = ls.length ? ls.map((x) => `<div class="row" data-gt="${x.tip}:${x.id}">
-      <div class="main-col"><div class="t">${esc(x.ad)} ${x.tip === 'stok' ? `<span class="badge b-blue">stok${x.kod ? ` · ${esc(x.kod)}` : ''}</span>` : '<span class="badge">elle</span>'}${x.gozetim ? ' <span class="badge b-orange">gözetim</span>' : ''}${x.antidamping ? ' <span class="badge b-red">anti-damping</span>' : ''}</div>
+      <div class="main-col"><div class="t">${esc(x.ad)} ${x.tip === 'stok' ? `<span class="badge b-blue">ithal edildi${x.kod ? ` · ${esc(x.kod)}` : ''}${sipSay[x.id] > 1 ? ` · ${sipSay[x.id]} kalem` : ''}</span>` : '<span class="badge">bilgi amaçlı</span>'}${x.gozetim ? ' <span class="badge b-orange">gözetim</span>' : ''}${x.antidamping ? ' <span class="badge b-red">anti-damping</span>' : ''}</div>
         <div class="st"><span><b>GTİP</b> ${x.gtip ? esc(x.gtip) : '<span class="pos">yok</span>'}</span><span>GV ${yuzde(x.gv)}</span><span>İGV ${yuzde(x.igv)}</span><span>KDV ${yuzde(x.kdv ?? (x.tip === 'stok' ? R0.kdv ?? 20 : null))}</span>${x.otv ? `<span>ÖTV ${yuzde(x.otv)}</span>` : ''}
           ${x.gozetim ? `<span>gözetim ${x.gozetim_usd_kg ? `${fmtN(x.gozetim_usd_kg)} $/${esc(x.gozetim_birim || 'kg')}` : '(tutar yok)'}</span>` : ''}${x.antidamping ? `<span>ADV ${esc(x.antidamping)}</span>` : ''}${x.mense && x.mense !== 'Çin' ? `<span>menşe ${esc(x.mense)}</span>` : ''}</div>
         ${x.belgeler || x.notlar ? `<div class="tiny" style="margin-top:3px">${[x.belgeler && `Belge: ${esc(x.belgeler)}`, x.notlar && esc(x.notlar)].filter(Boolean).join(' · ')}</div>` : ''}</div></div>`).join('')
-      : `<div class="empty">${satir.length ? 'Aramaya uyan kayıt yok.' : 'Henüz kayıt yok. “Yeni kayıt” ile ürün adını, GTİP kodunu ve vergi oranlarını girin.'}</div>`;
+      : `<div class="empty">${satir.length ? 'Aramaya uyan kayıt yok.' : 'Henüz ithalat siparişinde geçen ürün ya da bilgi amaçlı kayıt yok. “Yeni ürün” ile ürün adını, GTİP kodunu ve vergi oranlarını girin.'}</div>`;
     $$('#gt-l [data-gt]').forEach((r) => (r.onclick = () => { const [t, id] = r.dataset.gt.split(':'); gtipForm(satir.find((x) => x.tip === t && x.id === +id)); }));
   };
   $('#gt-q').oninput = (e) => { ui.q = e.target.value; ciz(); };
@@ -5806,8 +5810,8 @@ function gtipForm(x) {
   const stok = x?.tip === 'stok', R0 = state.ayarlar?.ithalat || {};
   const v = (k) => (x && x[k] !== null && x[k] !== undefined && x[k] !== '' ? fmtN(x[k]) : '');
   modal({
-    title: x ? (stok ? `${x.ad} · gümrük bilgileri` : 'GTİP kaydını düzenle') : 'Yeni GTİP / vergi kaydı',
-    body: `${stok ? `<p class="tiny" style="margin-top:0">Bu stok ürünü; değişiklikler ürün kartına yazılır ve ithalat siparişlerindeki vergi hesabında kullanılır. <a href="#/urun/${x.id}">Ürün kartını aç</a></p>` : ''}
+    title: x ? (stok ? `${x.ad} · gümrük bilgileri` : 'GTİP kaydını düzenle') : 'Yeni ürün (bilgi amaçlı)',
+    body: `${!x ? '<p class="tiny" style="margin-top:0">Henüz ithal etmediğiniz bir ürünü bilgi amaçlı ekleyin; stoğa bağlanmaz.</p>' : ''}${stok ? `<p class="tiny" style="margin-top:0">İthal ettiğiniz bir stok ürünü; değişiklikler ürün kartına yazılır ve ithalat siparişlerindeki vergi hesabında kullanılır. <a href="#/urun/${x.id}">Ürün kartını aç</a></p>` : ''}
       <div class="field"><label>Ürün adı</label><input class="input" id="gf-ad" value="${esc(x?.ad || '')}" ${stok ? 'disabled' : ''} placeholder="Örn. Granit eviye 2 gözlü, elmas segment 40 mm"></div>
       <div class="grid2"><div class="field"><label>GTİP / HS kodu</label><input class="input" id="gf-gtip" value="${esc(x?.gtip || '')}" placeholder="Örn. 7324.10.00.00.00"></div>
         <div class="field"><label>Menşe ülke</label><input class="input" id="gf-mense" value="${esc(x?.mense ?? 'Çin')}"></div></div>
@@ -9444,7 +9448,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.92';
+const APP_V = '2.93';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
