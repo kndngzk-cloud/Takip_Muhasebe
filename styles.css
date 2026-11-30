@@ -1030,3 +1030,13 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 .rg-secls .check span { flex: 1; min-width: 0; } .rg-secls .check small { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rg-alt .seg button { flex: none; white-space: nowrap; padding: 7px 11px; }
 @media (max-width: 640px) { .rg-lejant button { font-size: 12px; padding: 3px 9px 3px 7px; } .rg-lejant button small { display: none; } .rg-lejant button span { max-width: 140px; } }
+/* GTIP: katlanir urun gruplari */
+.gt-grup { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; padding: 0 12px; box-shadow: var(--shadow); }
+.gt-grup > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 13px 2px; cursor: pointer; }
+.gt-grup > summary::-webkit-details-marker { display: none; }
+.gt-grup > summary b { font-size: 15px; flex: none; }
+.gt-grup > summary .tiny { margin-left: auto; text-align: right; }
+.gt-ok { display: inline-block; width: 16px; color: var(--text-3); font-weight: 800; font-size: 18px; transition: transform .15s; }
+.gt-grup[open] > summary .gt-ok { transform: rotate(90deg); }
+.gt-grup[open] { padding-bottom: 12px; }
+.gt-grup .list { box-shadow: none; border: 1px solid var(--line); }

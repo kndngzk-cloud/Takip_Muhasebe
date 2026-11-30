@@ -5802,9 +5802,12 @@ async function viewGtip() {
         <div class="st"><span><b>GTİP</b> ${x.gtip ? esc(x.gtip) : '<span class="pos">yok</span>'}</span><span>GV ${yuzde(x.gv)}</span><span>İGV ${yuzde(x.igv)}</span><span>KDV ${yuzde(x.kdv ?? (x.tip === 'stok' ? R0.kdv ?? 20 : null))}</span>${x.otv ? `<span>ÖTV ${yuzde(x.otv)}</span>` : ''}
           ${x.gozetim ? `<span>gözetim ${x.gozetim_usd_kg ? `${fmtN(x.gozetim_usd_kg)} $/${esc(x.gozetim_birim || 'kg')}` : '(tutar yok)'}</span>` : ''}${x.antidamping ? `<span>ADV ${esc(x.antidamping)}</span>` : ''}${x.mense && x.mense !== 'Çin' ? `<span>menşe ${esc(x.mense)}</span>` : ''}</div>
         ${x.belgeler || x.notlar ? `<div class="tiny" style="margin-top:3px">${[x.belgeler && `Belge: ${esc(x.belgeler)}`, x.notlar && esc(x.notlar)].filter(Boolean).join(' · ')}</div>` : ''}</div></div>`;
-    $('#gt-l').innerHTML = ls.length ? sirali.map(([g, a]) => `<div class="section-title" style="margin:14px 4px 6px">${esc(g)} <span class="tiny" style="text-transform:none;letter-spacing:0">${a.length} ürün${a.some((x) => !x.gtip) ? ` · ${a.filter((x) => !x.gtip).length} GTİP eksik` : ''}</span></div>
-        <div class="list">${a.map(satirHtml).join('')}</div>`).join('')
+    // gruplar kapali gelir; dokununca acilir (acik olanlar hatirlanir). Arama yazilinca hepsi acik.
+    const acik = ui.acik ||= {};
+    $('#gt-l').innerHTML = ls.length ? sirali.map(([g, a]) => `<details class="gt-grup" data-g="${esc(g)}" ${q || acik[g] ? 'open' : ''}><summary><span class="gt-ok">›</span><b>${esc(g)}</b><span class="tiny">${a.length} ürün${a.some((x) => !x.gtip) ? ` · <span class="pos">${a.filter((x) => !x.gtip).length} GTİP eksik</span>` : ''}${a.some((x) => x.gozetim) ? ` · ${a.filter((x) => x.gozetim).length} gözetimli` : ''}</span></summary>
+        <div class="list" style="margin:6px 0 0">${a.map(satirHtml).join('')}</div></details>`).join('')
       : `<div class="list"><div class="empty">${satir.length ? 'Aramaya uyan kayıt yok.' : 'Henüz ithalat siparişinde geçen ürün ya da bilgi amaçlı kayıt yok. “Yeni ürün” ile ürün adını, GTİP kodunu ve vergi oranlarını girin.'}</div></div>`;
+    $$('#gt-l details.gt-grup').forEach((d) => d.addEventListener('toggle', () => { if (!q) acik[d.dataset.g] = d.open; }));
     $$('#gt-l [data-gt]').forEach((r) => (r.onclick = () => { const [t, id] = r.dataset.gt.split(':'); gtipForm(satir.find((x) => x.tip === t && x.id === +id)); }));
   };
   $('#gt-q').oninput = (e) => { ui.q = e.target.value; ciz(); };
@@ -9456,7 +9459,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.94';
+const APP_V = '2.95';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
