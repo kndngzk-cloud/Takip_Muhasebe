@@ -3134,12 +3134,48 @@ async function raporKar(el, ui) {
           <tbody>${Object.values(byU).sort((a, b) => b.satis - a.satis).map((o) => `<tr><td class="w"><a href="#/urun/${o.id}"><b>${esc(o.ad)}</b></a>${o.eksik ? ` <span class="tiny" style="color:var(--orange)">· ${fmtN(o.eksik)} birim maliyetsiz</span>` : ''}</td><td class="r" data-l="Miktar">${fmtN(o.miktar)}</td><td class="r" data-l="Satış">${fmtTL(o.satis)}</td><td class="r" data-l="Maliyet">${fmtTL(o.maliyet)}</td><td class="r" data-l="Kâr"><b>${fmtTL(o.kar)}</b></td><td class="r" data-l="Marj">${o.satis ? fmtN(Math.round((o.kar / o.satis) * 1000) / 10) + '%' : '–'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Bu aralıkta sevk edilmiş satış yok</td></tr>'}</tbody>
           ${rows.length ? `<tfoot><tr><td class="w">Toplam</td><td></td><td class="r" data-l="Satış">${fmtTL(satis)}</td><td class="r" data-l="Maliyet">${fmtTL(mal)}</td><td class="r" data-l="Kâr">${fmtTL(kar)}</td><td class="r">${satis ? fmtN(Math.round((kar / satis) * 1000) / 10) + '%' : ''}</td></tr></tfoot>` : ''}
         </table></div></div>
-        <p class="tiny" style="margin:0 4px 10px">Kâr, sevk tarihine göre ve sevk edilmiş satışlar üzerinden hesaplanır. Satış tutarları KDV hariçtir. “Siparişe göre”: her satış kendi siparişinde seçilen FIFO/LIFO ile hesaplanır; FIFO veya LIFO seçerseniz tüm satışlar o yöntemle yeniden hesaplanır (karşılaştırma için).</p>`;
+        <p class="tiny" style="margin:0 4px 10px">Kâr, sevk tarihine göre ve sevk edilmiş satışlar üzerinden hesaplanır. Satış tutarları KDV hariçtir. “Siparişe göre”: her satış kendi siparişinde seçilen FIFO/LIFO ile hesaplanır; FIFO veya LIFO seçerseniz tüm satışlar o yöntemle yeniden hesaplanır (karşılaştırma için).</p>
+        <div id="r-bek"></div>`;
+      karBekleyen($('#r-bek'));
     } catch (e) { $('#r-out').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   };
   tarihAraligiBagla(ui, run);
   $('#r-y').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.yontem = b.dataset.v; segY(); run(); };
   run();
+}
+
+/* Kar raporu eki: henuz sevk edilmemis siparislerin TAHMINI kari (siparis_maliyet: ithalata bagliysa ithalat maliyeti,
+   degilse depodaki partiler / son alis maliyeti). Kar raporu sadece sevk edilenleri sayar; bunlar sevk edilince oraya girer.
+   Tarih araligindan bagimsiz: su an bekleyen tum siparisler. Ithalati bekleyenler (mal yolda) ayri gosterilir. */
+async function karBekleyen(el) {
+  if (!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Sevk bekleyen siparişler hesaplanıyor…</div>';
+  try {
+    const sip = await api.get('v_siparisler', `select=id,fis_no,tarih,durum,fatura_tipi,cari_unvan,cin_siparis_id,cin_no,cin_kod,cin_durum,genel_toplam&durum=eq.Beklemede&order=tarih.asc,id.asc&limit=500`);
+    const mal = await Promise.all(sip.map((s) => api.rpc('siparis_maliyet', { p_siparis_id: s.id }).catch(() => null)));
+    if (!el.isConnected) return;
+    const L = sip.map((s, i) => { const o = maliyetOzet(mal[i] || []); return { ...s, ...o, hata: !mal[i], yolda: yoldaMi(s) }; });
+    const top = (a) => ({ n: a.length, sat: a.reduce((t, x) => t + x.sat, 0), mal: a.reduce((t, x) => t + x.mal, 0), kar: a.reduce((t, x) => t + x.kar, 0), eks: a.reduce((t, x) => t + x.eks, 0), brut: a.reduce((t, x) => t + num(x.genel_toplam), 0) });
+    const I = L.filter((x) => x.yolda), D = L.filter((x) => !x.yolda), T = top(L), TI = top(I), TD = top(D);
+    const marj = (k, s) => (s ? fmtN(Math.round((k / s) * 1000) / 10) + '%' : '–');
+    const kr = (v) => `<b style="color:${v < 0 ? 'var(--red)' : 'var(--green)'}">${fmtTL(v)}</b>`;
+    const tablo = (baslik, a, t, aciklama) => !a.length ? '' : rTablo(baslik, ['Sipariş', 'Satış (KDV hariç)', 'Tahmini maliyet', 'Tahmini kâr', 'Marj'],
+      a.map((x) => [`<a href="#/siparis/${x.id}"><b>${esc(x.cari_unvan || '')}</b></a> <span class="tiny num">Fiş ${x.fis_no} · ${fmtD(x.tarih)}</span> ${tipBadge(x.fatura_tipi)}${x.cin_no ? ` <span class="badge b-blue">${cinNo(x.cin_no, x.cin_kod)}${x.yolda ? ' · yolda' : ''}</span>` : ''}${x.hata ? ' <span class="tiny" style="color:var(--orange)">· maliyet hesaplanamadı</span>' : x.eks > 0 ? ` <span class="tiny" style="color:var(--orange)">· ${fmtN(x.eks)} birim maliyetsiz</span>` : ''}`,
+        fmtTL(x.sat), fmtTL(x.mal), kr(x.kar), marj(x.kar, x.sat)]),
+      ['Toplam', fmtTL(t.sat), fmtTL(t.mal), kr(t.kar), marj(t.kar, t.sat)], aciklama);
+    el.innerHTML = !L.length ? '<div class="card tiny">Sevk bekleyen sipariş yok.</div>' : `
+      <div class="card" style="border-left:4px solid var(--orange);margin-top:6px"><h2 style="margin-bottom:4px">Sevk bekleyen siparişler · tahmini kâr</h2>
+        <p class="tiny" style="margin:0">Yukarıdaki kâr raporuna henüz girmeyen, şu an bekleyen <b>${T.n}</b> sipariş (tarih aralığından bağımsız). Toplam <b>${fmtTL(T.brut)}</b> KDV dahil; ana sayfadaki “Bu ay satış” bunların bu ay girilenlerini de içerir. Sevk edilince kâr raporuna sevk tarihiyle gerçek maliyetten girer.</p></div>
+      <div class="kpis">
+        ${kpi('Bekleyen satış (KDV hariç)', fmtTL(T.sat), `${T.n} sipariş · KDV dahil ${fmtTL(T.brut)}`, '')}
+        ${kpi('Tahmini kâr (tümü)', fmtTL(T.kar), `marj ${marj(T.kar, T.sat)}`, 'green')}
+        ${kpi('İthalatı bekleyen · tahmini kâr', fmtTL(TI.kar), `${TI.n} sipariş · satış ${fmtTL(TI.sat)} · marj ${marj(TI.kar, TI.sat)}`, 'purple')}
+        ${kpi('Depodan sevk bekleyen · tahmini kâr', fmtTL(TD.kar), `${TD.n} sipariş · satış ${fmtTL(TD.sat)} · marj ${marj(TD.kar, TD.sat)}`, 'orange')}
+      </div>
+      ${tablo('İthalatı bekleyen siparişler (mal yolda)', I, TI, 'Maliyet: bağlı ithalat siparişinin ürün başı maliyeti (fabrika + masraf payı). İthalat maliyeti henüz girilmemiş ürünlerde depodaki partiler ya da son alış maliyeti kullanılır.')}
+      ${tablo('Depodan sevk bekleyen siparişler', D, TD, 'Maliyet: depodaki kalan partiler (siparişin FIFO/LIFO yöntemiyle), stok yetmezse son alış maliyeti.')}
+      ${T.eks > 0 ? `<p class="tiny" style="margin:0 4px 10px;color:var(--orange)">${fmtN(T.eks)} birimin alış maliyeti bilinmediği için 0 sayıldı; tahmini kâr olduğundan yüksek görünür.</p>` : ''}`;
+  } catch (e) { if (el.isConnected) el.innerHTML = `<div class="card empty">Sevk bekleyen siparişler alınamadı: ${esc(e.message)}</div>`; }
 }
 
 /* ---- ortak tablo ---- */
@@ -9481,7 +9517,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.96';
+const APP_V = '2.97';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
