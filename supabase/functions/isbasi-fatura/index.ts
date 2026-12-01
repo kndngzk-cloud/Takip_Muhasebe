@@ -81,6 +81,8 @@ function ilceBul(adres: string, sehir: string) {
 const posta = (adres: string, il: number) => /\b(\d{5})\b/.exec(adres)?.[1] || (il >= 0 ? String((il + 1) * 1000).padStart(5, "0") : "00000");
 const bolAd = (ad: string) => { const p = ad.trim().split(/\s+/); return p.length > 1 ? { firstName: p.slice(0, -1).join(" "), lastName: p[p.length - 1] } : { firstName: ad.trim(), lastName: "." }; };
 const tarihSaat = (d: Date) => new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 19).replace("T", " "); // Istanbul saati
+// Logo ornegi: gonderim ve e-Arsiv odeme tarihi "yyyy-MM-ddT00:00:00" biciminde olmali (bosluklu bicim bos sayiliyor)
+const gunT = (d: Date) => `${tarihSaat(d).slice(0, 10)}T00:00:00`;
 
 async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null) {
   const ortam = String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli";
@@ -148,15 +150,17 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
     const odm = ((p.ham as any)?.odemeler || [])[0] || {};
     const kargoVkn = String(a.kargo_vkn || "").replace(/\D/g, "");
     if (kargoVkn.length !== 10) throw new Error("İnternet satışı faturası için kargo firmasının VKN'si gerekli: Ayarlar → İşbaşı → Kargo firması VKN");
-    body.sendingDate = tarihSaat(p.sevk_tarihi ? new Date(p.sevk_tarihi) : simdi);
+    body.sendingDate = gunT(p.sevk_tarihi ? new Date(p.sevk_tarihi) : simdi);
     // odeme tarihi: Isbasi bazi surumlerde fatura kokunde (paymentDate), bazilarinda eGovernmentInvoice icinde arar; ikisine de yazilir
-    const odemeT = tarihSaat(new Date(odm.tarih ? `${odm.tarih}+03:00` : p.tarih || simdi));
+    const odemeT = gunT(new Date(odm.tarih ? `${odm.tarih}+03:00` : p.tarih || simdi));
     body.paymentDate = odemeT;
     body.eArchivePaymentDate = odemeT;
+    const odTip = ODEME[String((p.ham as any)?.odeme_tipi ?? odm.tip ?? "0")] ?? 4;
     body.eGovernmentInvoice = {
       invoiceTypeForEinvoice: 3,
-      eArchivePaymentType: ODEME[String((p.ham as any)?.odeme_tipi ?? odm.tip ?? "0")] ?? 4,
+      eArchivePaymentType: odTip,
       eArchivePaymentDate: odemeT,
+      ...(odTip === 0 ? { eArchivePaymentAgent: String(a.odeme_araci || "PayTR") } : {}),
       website: String(a.site || `www.${p.platform}`)
     };
     body.shipmentAgentItem = { firmType: 1, identifier: kargoVkn, title: String(a.kargo_ad || (/aras/i.test(p.kargo_firma || "") ? "ARAS KARGO YURT İÇİ YURT DIŞI TAŞIMACILIK A.Ş." : p.kargo_firma) || "Kargo").trim() };
@@ -206,6 +210,15 @@ Deno.serve(async (req) => {
         headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email } });
       await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
       return json({ ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) });
+    }
+    // teshis: Isbasi API'sine Logo orneklerindeki basliklarla istek (yalniz yonetici / token)
+    if (body.eylem === "istek") {
+      const yol = String(body.yol || ""); if (!/^\/api\/v1\.0\/[\w\-/?=&.]+$/.test(yol)) return json({ hata: "Geçersiz yol" }, 400);
+      const metod = ["GET", "POST", "PUT"].includes(String(body.metod)) ? String(body.metod) : "GET";
+      const o = await giris(a);
+      const r = await isbasi(o, yol, { method: metod, ...(metod === "GET" ? {} : { body: JSON.stringify(body.govde ?? {}) }), headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email, DeviceType: "WEB" } });
+      await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: Number(body.siparis_id) || null, ortam: String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli", durum: "Teshis", hata: `${metod} ${yol}`.slice(0, 200), istek: body.govde ?? null, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 3000) } }) }).catch(() => {});
+      return json({ ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 3000) });
     }
     if (body.eylem === "kes") {
       const id = Number(body.siparis_id); if (!id) return json({ hata: "siparis_id gerekli" }, 400);
