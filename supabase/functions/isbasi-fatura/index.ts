@@ -2,6 +2,8 @@
 // Uygulamadan (yonetici) cagrilir. Eylemler:
 //   { eylem: "test" }                     -> Isbasi'na giris yapmayi dener
 //   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar
+//   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
+//        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)
 // Ayarlar entegrasyonlar.platform='İşbaşı' satirinda: api_key, kullanici, sifre, sunucu, kargo_vkn, site
 // Isbasi musterinin TCKN/VKN'sine bakip mukellefse e-Fatura, degilse e-Arsiv keser (API kagit faturaya izin vermez).
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -41,7 +43,7 @@ function ara(o: unknown, adlar: string[], derin = 0): string | null {
   return null;
 }
 
-type Oturum = { base: string; token: string; tenant: string; apiKey: string; ham: Record<string, unknown> };
+type Oturum = { base: string; token: string; tenant: string; apiKey: string; userId: string; email: string; ham: Record<string, unknown> };
 async function giris(a: Record<string, string>): Promise<Oturum> {
   for (const k of ["api_key", "kullanici", "sifre"]) if (!a[k]) throw new Error(`İşbaşı ${({ api_key: "API anahtarı", kullanici: "kullanıcı (e-posta)", sifre: "şifre" } as Record<string, string>)[k]} girilmemiş`);
   const sunucu = String(a.sunucu || TEST_SUNUCU).trim().replace(/\/+$/, "").replace(/\/api\/.*$/, "");
@@ -55,7 +57,7 @@ async function giris(a: Record<string, string>): Promise<Oturum> {
   base = base.replace(/\/+$/, "").replace(/\/api\/.*$/, ""); if (!/^https?:\/\//.test(base)) base = `https://${base}`;
   // yanittan gizli olmayan alan adlarini teshis icin sakla
   const ham = Object.fromEntries(Object.entries((j.data as Record<string, unknown>) || {}).map(([k, v]) => [k, /token|key|pass|sifre/i.test(k) ? "***" : typeof v === "object" ? "{…}" : v]));
-  return { base, token, tenant: tenant || "", apiKey: a.api_key.trim(), ham };
+  return { base, token, tenant: tenant || "", apiKey: a.api_key.trim(), userId: ara(j, ["userId", "user_id"]) || "", email: a.kullanici.trim(), ham };
 }
 async function isbasi(o: Oturum, yol: string, init: RequestInit = {}) {
   const r = await fetch(`${o.base}${yol}`, { signal: AbortSignal.timeout(SURE), ...init, headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, "Content-Type": "application/json; charset=utf-8", lang: "tr-TR", ...(init.headers || {}) } });
@@ -193,6 +195,17 @@ Deno.serve(async (req) => {
         await durumYaz("Tamam · giriş başarılı", { giris: { zaman: new Date().toISOString(), base: o.base, tenant: !!o.tenant, alanlar: o.ham } });
         return json({ ok: true, mesaj: `İşbaşı girişi başarılı${String(a.sunucu || TEST_SUNUCU).includes("-test.") ? " (test ortamı)" : ""}` });
       } catch (err) { const m = err instanceof Error ? err.message : String(err); await durumYaz(`Hata: ${m}`); return json({ ok: false, hata: m }); }
+    }
+    if (body.eylem === "gib_gonder") {
+      const [f] = await rest(`isbasi_faturalar?select=id,siparis_id,isbasi_id,ortam,istek&id=eq.${Number(body.fatura_id) || 0}`);
+      if (!f?.isbasi_id) return json({ ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" });
+      const o = await giris(a);
+      const govde = body.govde && typeof body.govde === "object" ? body.govde : (f.istek || {});
+      const r = await isbasi(o, `/api/v1.0/einvoices/eInvoiceWithJson?invoiceId=${encodeURIComponent(f.isbasi_id)}`, {
+        method: "POST", body: JSON.stringify(govde),
+        headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email } });
+      await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
+      return json({ ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) });
     }
     if (body.eylem === "kes") {
       const id = Number(body.siparis_id); if (!id) return json({ hata: "siparis_id gerekli" }, 400);
