@@ -81,8 +81,10 @@ function ilceBul(adres: string, sehir: string) {
 const posta = (adres: string, il: number) => /\b(\d{5})\b/.exec(adres)?.[1] || (il >= 0 ? String((il + 1) * 1000).padStart(5, "0") : "00000");
 const bolAd = (ad: string) => { const p = ad.trim().split(/\s+/); return p.length > 1 ? { firstName: p.slice(0, -1).join(" "), lastName: p[p.length - 1] } : { firstName: ad.trim(), lastName: "." }; };
 const tarihSaat = (d: Date) => new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 19).replace("T", " "); // Istanbul saati
-// Logo ornegi: gonderim ve e-Arsiv odeme tarihi "yyyy-MM-ddT00:00:00" biciminde olmali (bosluklu bicim bos sayiliyor)
+// Logo ornegi: gonderim tarihi "yyyy-MM-ddT00:00:00" biciminde (bosluklu bicim bos sayiliyor)
 const gunT = (d: Date) => `${tarihSaat(d).slice(0, 10)}T00:00:00`;
+// Logo destek (02.12.2026): e-Arsiv odeme tarihi sadece gun olarak gonderilmeli: "eArchivePaymentDate": "2024-12-26"
+const gun = (d: Date) => tarihSaat(d).slice(0, 10);
 
 async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null) {
   const ortam = String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli";
@@ -152,7 +154,7 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
     if (kargoVkn.length !== 10) throw new Error("İnternet satışı faturası için kargo firmasının VKN'si gerekli: Ayarlar → İşbaşı → Kargo firması VKN");
     body.sendingDate = gunT(p.sevk_tarihi ? new Date(p.sevk_tarihi) : simdi);
     // odeme tarihi: Isbasi bazi surumlerde fatura kokunde (paymentDate), bazilarinda eGovernmentInvoice icinde arar; ikisine de yazilir
-    const odemeT = gunT(new Date(odm.tarih ? `${odm.tarih}+03:00` : p.tarih || simdi));
+    const odemeT = gun(new Date(odm.tarih ? `${odm.tarih}+03:00` : p.tarih || simdi));
     body.paymentDate = odemeT;
     body.eArchivePaymentDate = odemeT;
     const odTip = ODEME[String((p.ham as any)?.odeme_tipi ?? odm.tip ?? "0")] ?? 4;
