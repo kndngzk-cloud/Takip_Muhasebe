@@ -601,6 +601,7 @@ const ROUTES = [
   [/^#\/siparis\/(\d+)\/duzenle$/, 'siparis', viewSiparisDuzenle],
   [/^#\/siparis\/(\d+)$/, 'siparis', viewSiparisDetay],
   [/^#\/platform-siparisler$/, 'siparis', viewPlatformSiparisler],
+  [/^#\/faturalar$/, 'siparis', viewFaturalar],
   [/^#\/sorular$/, 'soru', viewSorular],
   [/^#\/stok$/, 'stok', viewStok],
   [/^#\/stok\/hareketler$/, 'stok', viewStokHareketleri],
@@ -3642,6 +3643,7 @@ async function viewDaha() {
       <div class="row" data-go="#/gtip"><div class="main-col"><div class="t">GTİP / vergi oranları</div><div class="st">Ürünlerin HS kodu, GV / İGV / KDV / ÖTV, gözetim, anti-damping ve gerekli belgeler (stokta olmayan ürünler de)</div></div></div>
       <div class="row" data-go="#/odemeler"><div class="main-col"><div class="t">Ödemeler</div><div class="st">Yapılacak ödemeler, çekler, platform ödemeleri, müşteri taksitleri, aylık nakit akışı</div></div></div>
       <div class="row" data-go="#/giderler"><div class="main-col"><div class="t">Gelir / Gider</div><div class="st">Gider defteri, gelirler, sabit gelir ve giderler (kira, maaş, fatura), aylık özet, Gizem Ev Planlama</div></div></div>
+      <div class="row" data-go="#/faturalar"><div class="main-col"><div class="t">Faturalar</div><div class="st">Logo İşbaşı'nda kesilen faturalar, faturası kesilmemiş siparişler</div></div></div>
       <div class="row" data-go="#/paytr"><div class="main-col"><div class="t">PayTR tahsilatları</div><div class="st">Kart ödemelerini cariye tahsilat olarak işle, makbuz al</div></div></div>
       <div class="row" data-go="#/fabrikalar"><div class="main-col"><div class="t">Fabrikalar</div><div class="st">Tedarikçi fabrikalar ve bakiyeleri</div></div></div>
       <div class="row" data-go="#/raporlar"><div class="main-col"><div class="t">Raporlar</div><div class="st">Kâr, platform kârlılığı, satış analizi, alacak yaşlandırma, stok ve sipariş önerisi, tahsilatlar</div></div></div>
@@ -4137,7 +4139,61 @@ function platformKartBagla(root, yenile) {
   }));
 }
 
-const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ['#/sorular', 'soru', 'Müşteri soruları']].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
+const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ['#/sorular', 'soru', 'Müşteri soruları'], ...(isAdmin() ? [['#/faturalar', 'fat', 'Faturalar']] : [])].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
+
+/* Kesilen faturalar (Logo Isbasi) ve faturasi kesilmemis R siparisler */
+async function viewFaturalar() {
+  topbar('Faturalar', { back: !wideScr() });
+  if (!isAdmin()) { $('#view').innerHTML = '<div class="card empty">Bu sayfayı sadece yönetici görür.</div>'; return; }
+  const ui = state.ui.fat ||= { f: 'Kesilen', ortam: 'canli', q: '', bas: '2026-12-01' };
+  const [fat, sip] = await Promise.all([
+    api.get('isbasi_faturalar', 'select=id,siparis_id,ortam,durum,isbasi_id,fatura_no,ettn,tur,tutar,hata,olusturma&durum=in.(Kesildi,Hata)&order=id.desc&limit=3000'),
+    api.get('v_siparisler', `select=id,fis_no,tarih,durum,fatura_tipi,cari_unvan,platform,genel_toplam&fatura_tipi=eq.R&durum=neq.${encodeURIComponent('İptal')}&order=tarih.desc,id.desc&limit=5000`)
+  ]);
+  const S = Object.fromEntries(sip.map((x) => [x.id, x]));
+  const ortamAd = { canli: 'Canlı', test: 'Test' };
+  const draw = () => {
+    const q = norm(ui.q);
+    const F = fat.filter((f) => f.ortam === ui.ortam);
+    const kesildi = new Set(F.filter((f) => f.durum === 'Kesildi').map((f) => f.siparis_id));
+    const sonHata = {}; F.forEach((f) => { if (f.durum === 'Hata' && !kesildi.has(f.siparis_id) && !sonHata[f.siparis_id]) sonHata[f.siparis_id] = f; });
+    const bekleyen = sip.filter((x) => !kesildi.has(x.id) && !FATURA_HARIC.includes(x.platform) && (!ui.bas || x.tarih >= ui.bas));
+    const say = { Kesilen: F.filter((f) => f.durum === 'Kesildi').length, 'Kesilmeyen': bekleyen.length, 'Hatalı': Object.keys(sonHata).length };
+    $('#ft-c').innerHTML = `${Object.keys(say).map((k) => `<button class="chip ${ui.f === k ? 'on' : ''}" data-f="${k}">${k} <span class="tiny" style="margin-left:4px">${say[k]}</span></button>`).join('')}
+      <span style="width:8px"></span>${Object.entries(ortamAd).map(([k, t]) => `<button class="chip ${ui.ortam === k ? 'on' : ''}" data-o="${k}">${t}</button>`).join('')}`;
+    $('#ft-bas').style.display = ui.f === 'Kesilmeyen' ? '' : 'none';
+    let satir = [], top = 0;
+    if (ui.f === 'Kesilen') {
+      const L = F.filter((f) => f.durum === 'Kesildi').filter((f) => { const x = S[f.siparis_id] || {}; return !q || norm(`${f.fatura_no || ''} ${f.ettn || ''} ${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q); });
+      top = L.reduce((a, f) => a + num(f.tutar), 0);
+      satir = L.map((f) => { const x = S[f.siparis_id] || {}; return `<div class="row" data-go="#/siparis/${f.siparis_id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
+        <div class="st"><b class="num">${esc(f.fatura_no || 'numara bekleniyor')}</b> · ${fmtD(String(f.olusturma).slice(0, 10))} ${String(new Date(f.olusturma).toTimeString()).slice(0, 5)} · ${esc(f.tur || '')} · <span class="num">Fiş ${x.fis_no ?? '?'}</span></div>
+        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div></div></div>`; });
+    } else {
+      const L = (ui.f === 'Hatalı' ? Object.values(sonHata).map((f) => ({ ...(S[f.siparis_id] || { id: f.siparis_id }), _h: f })) : bekleyen.map((x) => ({ ...x, _h: sonHata[x.id] })))
+        .filter((x) => x.fis_no !== undefined || x._h).filter((x) => !q || norm(`${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q));
+      top = L.reduce((a, x) => a + num(x.genel_toplam ?? x._h?.tutar), 0);
+      satir = L.map((x) => `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
+        <div class="st"><span class="num">Fiş ${x.fis_no ?? '?'}</span> · ${x.tarih ? fmtD(x.tarih) : ''} ${x.durum ? durumBadge(x.durum) : ''}</div>
+        ${x._h ? `<div class="tiny" style="color:var(--red)">Kesilemedi (${fmtD(String(x._h.olusturma).slice(0, 10))}): ${esc(String(x._h.hata || '').slice(0, 160))}</div>` : ''}</div>
+        <div class="end"><div class="amt">${fmtTL(x.genel_toplam ?? x._h?.tutar)}</div><div class="tiny">aç ve kes ›</div></div></div>`);
+    }
+    $('#ft-sum').innerHTML = `${satir.length} kayıt · toplam <b>${fmtTL(top)}</b> (KDV dahil)${ui.f === 'Kesilmeyen' ? ' · R (faturalı), iptal edilmemiş; pazaryeri siparişleri (Hepsiburada, Trendyol, Koçtaş, N11) hariç' : ''}`;
+    $('#ft-l').innerHTML = satir.length ? satir.join('') : `<div class="empty">${ui.f === 'Kesilen' ? `${ortamAd[ui.ortam]} ortamında kesilmiş fatura yok` : 'Kayıt yok'}</div>`;
+    bindRows($('#ft-l'));
+  };
+  $('#view').innerHTML = `${siparisTabs('fat')}
+    <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Müşteri, fatura no, fiş no ara…" value="${esc(ui.q)}"></div></div>
+    <div class="chips" id="ft-c"></div>
+    <div class="field" id="ft-bas" style="max-width:260px;margin:0 4px 8px"><label>Bu tarihten itibaren</label><input class="input" type="date" id="ft-bt" value="${esc(ui.bas)}"></div>
+    <div id="ft-sum" class="tiny" style="margin:0 4px 8px"></div>
+    <div class="list" id="ft-l"></div>
+    <p class="tiny" style="margin:10px 4px">Fatura, siparişin sayfasındaki “Fatura (Logo İşbaşı)” kartından kesilir. Kesilmeyenler listesi, programdan fatura kesilmeye başlanan tarihten itibaren gösterilir; tarihi değiştirebilirsiniz.</p>`;
+  $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
+  $('#ft-bt').onchange = (e) => { ui.bas = e.target.value; draw(); };
+  $('#ft-c').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; if (b.dataset.f) ui.f = b.dataset.f; if (b.dataset.o) ui.ortam = b.dataset.o; draw(); };
+  draw();
+}
 
 const plRow = (p) => `<div class="row" data-pl="${p.id}">
         <div class="main-col"><div class="t">${esc(p.musteri || '–')}</div>
@@ -9581,7 +9637,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.03';
+const APP_V = '3.04';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
