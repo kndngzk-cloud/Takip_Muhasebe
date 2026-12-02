@@ -5510,7 +5510,7 @@ async function viewCinDetay(id) {
         ${c.aciklama ? `<span class="k">Açıklama</span><span>${esc(c.aciklama)}</span>` : ''}
       </div>
     </div>
-    <div class="card"><h2>Aşamalar <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ileri bir aşamaya dokunarak doğrudan oraya geçebilir, geçmiş aşamanın tarihini düzeltebilirsiniz</span></h2>
+    <div class="card"><h2>Aşamalar <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ileri bir aşamaya dokunarak oraya geçebilirsiniz; geçmiş bir aşamaya dokunup tarihini düzeltebilir ya da yanlış işaretlediyseniz siparişi o aşamaya geri döndürebilirsiniz</span></h2>
       <div class="steps" id="steps">${CIN_ASAMA.map((a, i) => {
         const dt = c[ASAMA_TARIH[a]], th = ASAMA_TAHMIN[a] ? c[ASAMA_TAHMIN[a]] : null;
         const done = !iptal && i <= idx;
@@ -5682,7 +5682,7 @@ function asamaTarihleri(c, a) {
     title: ASAMA_KISA[a],
     body: `${i <= cur ? `<div class="field"><label>Gerçekleşen tarih</label><input class="input" type="date" id="at-g" value="${c[gk] || ''}"></div>` : '<p class="small muted" style="margin-top:0">Bu aşamaya henüz gelinmedi.</p>'}
       ${tk ? `<div class="field"><label>Tahmini tarih</label><input class="input" type="date" id="at-t" value="${c[tk] || ''}"><div class="hint">Ödeme vadeleri, aşama gerçekleşene kadar bu tarihe göre hesaplanır.</div></div>` : ''}
-      ${i < cur && a !== 'Sipariş Verildi' && c.durum !== 'Teslim Alındı' ? `<button class="btn sm" id="at-don" style="margin-top:4px">Siparişi bu aşamaya geri döndür</button>` : ''}`,
+      ${i < cur && a !== 'Sipariş Verildi' && c.durum !== 'Teslim Alındı' ? `<button class="btn sm" id="at-don" style="margin-top:4px">↩ Siparişi bu aşamaya geri döndür</button><div class="hint">Sonraki aşamaların işaretleri ve tarihleri silinir.</div>` : ''}`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="at-ok">Kaydet</button>`,
     onMount: (m) => {
       $('#at-ok', m.el).onclick = async (e) => {
@@ -9517,7 +9517,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.97';
+const APP_V = '2.98';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
