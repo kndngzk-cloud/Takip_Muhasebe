@@ -4339,15 +4339,35 @@ function soruEkler(ekler) {
 async function soruEkAl(qid, ek) {
   const r = await api.raw('functions/v1/musteri-sorulari', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mod: 'ek', id: qid, ...ek }) });
   if (!r.ok) { let h = ''; try { h = (await r.json()).hata; } catch { /* */ } throw new Error(h || `Ek açılamadı (${r.status})`); }
-  return r.blob();
+  const b = await r.blob();
+  // platform turu bos / octet-stream gonderirse uzantidan gorsel turu verilir (Safari aksi hâlde gostermez)
+  const uz = (/\.(jpe?g|png|gif|webp|heic|bmp)$/i.exec(String(ek.ad || ek.url || '').split('?')[0]) || [])[1];
+  return !/^image\//.test(b.type) && uz ? new Blob([b], { type: `image/${uz.toLowerCase().replace('jpg', 'jpeg')}` }) : b;
+}
+// gorseli uygulama icinde buyuk acar (yeni sekme / blob baglantisi ana ekran uygulamasinda acilmiyordu)
+function gorselGoster(src, ad = 'gorsel') {
+  const ov = document.createElement('div');
+  ov.className = 'lightbox';
+  ov.innerHTML = `<img src="${esc(src)}" alt=""><div class="lb-bar"><a class="btn sm" href="${esc(src)}" download="${esc(ad)}">${icon('download')}İndir</a><button class="btn sm" type="button" data-lb-kapat>${icon('x')}Kapat</button></div>`;
+  const kapat = () => { ov.remove(); document.removeEventListener('keydown', tus, true); };
+  const tus = (e) => { if (e.key === 'Escape') { e.stopPropagation(); kapat(); } };
+  ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-lb-kapat]')) kapat(); });
+  document.addEventListener('keydown', tus, true);
+  document.body.appendChild(ov);
 }
 function soruEkBagla(q, root) {
   // Koctas ekleri anahtarsiz acilmaz: gorseller otomatik yuklenir, dosyalar tiklaninca indirilir
   $$('[data-ekid]', root).forEach(async (a) => {
-    const ac = async () => { const b = await soruEkAl(q.id, { ek_id: a.dataset.ekid }); return URL.createObjectURL(b); };
+    const ac = async () => { const b = await soruEkAl(q.id, { ek_id: a.dataset.ekid, ad: a.textContent.trim() }); return URL.createObjectURL(b); };
     if (a.dataset.resim === '1') {
-      try { const u = await ac(); a.outerHTML = `<a href="${u}" target="_blank" class="sa-ek"><img src="${u}" alt=""></a>`; } catch { /* dosya olarak kalir */ }
+      try { const u = await ac(); a.outerHTML = `<a href="${u}" target="_blank" class="sa-ek" data-ad="${esc(a.textContent.trim())}"><img src="${u}" alt=""></a>`; } catch { /* dosya olarak kalir */ }
     } else a.addEventListener('click', async (e) => { e.preventDefault(); try { const u = await ac(); const x = document.createElement('a'); x.href = u; x.download = a.textContent.trim() || 'ek'; document.body.appendChild(x); x.click(); x.remove(); } catch (err) { fail(err); } });
+  });
+  // gorsele dokununca uygulama icinde buyuk acilir
+  root.addEventListener('click', (e) => {
+    const a = e.target.closest('a.sa-ek'); const img = a?.querySelector('img');
+    if (!img || !img.src || !img.complete || !img.naturalWidth) return;
+    e.preventDefault(); gorselGoster(img.src, a.dataset.ad || img.alt || 'gorsel');
   });
   // Hepsiburada gorseli dogrudan acilmazsa sunucu uzerinden dene
   $$('img[data-ekurl]', root).forEach((img) => img.addEventListener('error', async () => {
@@ -9517,7 +9537,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '2.98';
+const APP_V = '2.99';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
