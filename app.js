@@ -6970,7 +6970,8 @@ function nakitDokum(items, kasa) {
               <div class="main-col"><div class="t" style="font-size:15px">${fmtD(r.vade)}${r.gec ? ' <span class="badge b-red">gecikmiş · bugüne sayıldı</span>' : ''}</div>
                 <div class="st">${[r.kim, r.belge, r.aciklama].filter(Boolean).map(esc).join(' · ') || '–'}</div>
                 ${r.pb !== 'TRY' ? `<div class="tiny">${fmtPB(r.tutar, r.pb)} × ${fmtN(r.kur)}</div>` : ''}</div>
-              <div class="end"><div class="amt ${gir ? 'zero' : 'pos'}">${gir ? '+' : '−'}${fmtTL(gir ? r.gir : r.cik)}</div><div class="tiny">sonra ${fmtTL(r.kalan)}</div></div></div>`).join('')}</div>
+              <div class="end"><div class="amt ${gir ? 'zero' : 'pos'}">${gir ? '+' : '−'}${fmtTL(gir ? r.gir : r.cik)}</div><div class="tiny">sonra kasada ${fmtTL(r.kalan)}</div></div></div>`).join('')}</div>
+            <p class="tiny" style="margin:8px 4px 0">“Sonra kasada”: bu kalemden sonra kasada kalacak tahmini para. Bu listede görünmeyen diğer tahsilat ve ödemeler de (aynı tarihe kadar olanlar) hesaba katılır; bu yüzden iki satır arasındaki fark sadece bu kalem kadar olmayabilir.</p>
             <div class="totals" style="margin-top:10px"><div class="tr big"><span>Toplam</span><span>${gir ? '+' : '−'}${fmtTL(top)}</span></div></div>`,
         });
       }));
