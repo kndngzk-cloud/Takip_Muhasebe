@@ -1,4 +1,4 @@
--- (TASLAK, 02.12.2026: henuz Supabase'e uygulanmadi, kullanici onayi bekleniyor) Ithalat maliyetinde kur kurali:
+-- (02.12.2026, Supabase SQL Editor'den uygulandi) Ithalat maliyetinde kur kurali:
 --  * Teslim alinana kadar dovizli tutarlar (fabrika fiyati, navlun, sigorta vb. dovizli masraflar) GUNCEL TCMB kuruyla
 --    (ayarlar.doviz_kur, gunde iki kez guncellenir) TL'ye cevrilir. TL girilen masraflar (gumruk vergisi, ic nakliye...) TL kalir.
 --  * Teslim alininca o gunun kuru cin_siparisler.kur'a yazilir ve TL maliyet sabitlenir; stoga dolar maliyeti
