@@ -9581,7 +9581,16 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.02';
+const APP_V = '3.03';
+/* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
+   tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
+const otoDoldurmaKapat = (el) => {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.hasAttribute('autocomplete')) return;
+  if (['password', 'email', 'hidden', 'checkbox', 'radio', 'file'].includes(el.type) || el.closest('form[data-oto]')) return;
+  el.setAttribute('autocomplete', 'off'); el.setAttribute('autocorrect', 'off');
+};
+['pointerdown', 'focusin'].forEach((ev) => document.addEventListener(ev, (e) => otoDoldurmaKapat(e.target), true));
+new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType !== 1) return; otoDoldurmaKapat(n); n.querySelectorAll?.('input,textarea').forEach(otoDoldurmaKapat); }))).observe(document.documentElement, { childList: true, subtree: true });
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
