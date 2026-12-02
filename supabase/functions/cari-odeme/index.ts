@@ -109,7 +109,18 @@ Deno.serve(async (req) => {
     if (body.islem === "bilgi") {
       const bakiye = l.bakiye_goster ? Number(l.fatura_tipi === "GR" ? c?.bakiye_gr : c?.bakiye_r) || 0 : null;
       const odenen = await rest(`odeme_link_odemeleri?select=${ODEME_SEC}&link_id=eq.${l.id}&durum=eq.${encodeURIComponent("Ödendi")}&order=odeme_zamani.desc&limit=20`).catch(() => []);
-      return json({ firma, unvan: c?.unvan || "", bakiye, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : "Firma", secenek,
+      // sevk bekleyen siparisler: henuz bakiyeye girmedi; musteri on odeme yapabilsin diye tutari gosterilir (bakiye gosteriliyorsa)
+      let bekleyen: { toplam: number; siparisler: { fis: number | null; tarih: string; tutar: number }[] } | null = null;
+      if (l.bakiye_goster) {
+        const h = await rest(`v_cari_ekstre?select=siparis_id,borc,alacak&cari_id=eq.${l.cari_id}&fatura_tipi=eq.${l.fatura_tipi === "GR" ? "GR" : "R"}&sevk_bekliyor=is.true&siparis_id=not.is.null&limit=2000`).catch(() => []);
+        const net = new Map<number, number>();
+        for (const x of h as Record<string, any>[]) net.set(x.siparis_id, (net.get(x.siparis_id) || 0) + (Number(x.borc) || 0) - (Number(x.alacak) || 0));
+        const ids = [...net.entries()].filter(([, v]) => v > 0.005).map(([k]) => k);
+        const sip = ids.length ? await rest(`siparisler?select=id,fis_no,tarih&id=in.(${ids.join(",")})&order=tarih.asc`).catch(() => []) : [];
+        const liste = (sip as Record<string, any>[]).map((x) => ({ fis: x.fis_no ?? null, tarih: x.tarih, tutar: Math.round((net.get(x.id) || 0) * 100) / 100 }));
+        bekleyen = { toplam: Math.round(liste.reduce((t, x) => t + x.tutar, 0) * 100) / 100, siparisler: liste };
+      }
+      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : "Firma", secenek,
         iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" } });
     }
 

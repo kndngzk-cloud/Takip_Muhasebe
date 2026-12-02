@@ -7,6 +7,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nf = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tl = (n) => `${nf.format(n)} TL`;
+  const tarihYaz = (t) => { const [y, m, d] = String(t).slice(0, 10).split('-'); return d ? `${d}.${m}.${y}` : String(t); };
   const sayi = (s) => {
     s = String(s || '').replace(/[^\d.,]/g, '');
     if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
@@ -135,6 +136,7 @@
     }
     altBilgi(b.firma, b.iletisim);
     const borc = b.bakiye !== null && b.bakiye !== undefined ? Number(b.bakiye) : null;
+    const bek = Number(b.bekleyen?.toplam) || 0;
     const musteri = b.komisyon === 'Müşteri' && b.secenek?.length;
     $('#icerik').innerHTML = `
       <div id="sonuc"></div>
@@ -142,12 +144,15 @@
         <div class="etiket">Ödeme yapan cari hesap</div>
         <div class="unvan">${esc(b.unvan)}</div>
         ${borc !== null ? `<div class="bakiye"><span>${borc > 0.005 ? 'Güncel borç bakiyeniz' : borc < -0.005 ? 'Alacak bakiyeniz' : 'Güncel bakiyeniz'}</span><b>${tl(Math.abs(borc))}</b></div>` : ''}
+        ${bek > 0.005 ? `<div class="bakiye bekleyen"><span>Sevk bekleyen sipariş tutarı</span><b>${tl(bek)}</b></div>
+          <div class="bek-liste">${b.bekleyen.siparisler.map((x) => `<div><span>${x.fis ? `Sipariş no ${esc(x.fis)}` : 'Sipariş'}${x.tarih ? ` · ${esc(tarihYaz(x.tarih))}` : ''}</span><span>${tl(x.tutar)}</span></div>`).join('')}</div>
+          <div class="not" style="margin-top:8px">Bu siparişler henüz sevk edilmediği için bakiyenize eklenmedi. Ön ödeme yapabilirsiniz; ödemeniz cari hesabınıza işlenir.</div>` : ''}
         ${b.aciklama ? `<div class="not">${esc(b.aciklama)}</div>` : ''}
       </div>
       <div class="bolum">
         <label class="b" for="tutar">Ödemek istediğiniz tutar</label>
         <div class="tutar"><input id="tutar" inputmode="decimal" autocomplete="off" placeholder="0,00"><span>TL</span></div>
-        ${borc !== null && borc > 0.005 ? `<div class="hizli"><button type="button" id="tamami">Bakiyenin tamamı · ${tl(borc)}</button></div>` : ''}
+        ${(borc !== null && borc > 0.005) || bek > 0.005 ? `<div class="hizli">${borc !== null && borc > 0.005 ? `<button type="button" data-hz="${borc}">Bakiyenin tamamı · ${tl(borc)}</button>` : ''}${bek > 0.005 ? `<button type="button" data-hz="${bek}">Sevk bekleyen · ${tl(bek)}</button>` : ''}${bek > 0.005 && borc > 0.005 ? `<button type="button" data-hz="${Math.round((borc + bek) * 100) / 100}">Bakiye + sevk bekleyen · ${tl(borc + bek)}</button>` : ''}</div>` : ''}
       </div>
       ${musteri ? `<div class="bolum"><label class="b">Ödeme seçeneği</label><div class="secenekler" id="sec"></div>
         <div class="bilgi" style="margin-top:10px">${tik}<span>Seçtiğiniz seçeneğin hizmet bedeli tutara eklenir; cari hesabınıza yazdığınız tutar işlenir.${b.secenek.length > 1 ? ' Ödeme sayfasında da aynı taksit sayısını seçin.' : ''}</span></div></div>`
@@ -161,7 +166,7 @@
       ${b.odemeler?.length ? `<div class="bolum"><div class="etiket" style="margin-bottom:8px">Bu linkle yaptığınız ödemeler</div><div class="gecmis">
         ${b.odemeler.map((m, i) => `<div class="gs"><div><b>${tl(m.tutar)}</b><small>${esc(zamanYaz(m.zaman))} · Makbuz No ${esc(m.no ?? '')}</small></div><button class="mk-btn kucuk" data-mk="${i}">${indirIkon}Makbuz</button></div>`).join('')}</div></div>` : ''}`;
     $$('.gecmis [data-mk]').forEach((x) => (x.onclick = (e) => makbuzIndir(b.odemeler[+x.dataset.mk], b.firma, b.unvan, e.currentTarget)));
-    const bek = bekOku(); if (bek) durumIzle(bek, b.firma, b.unvan, $('#sonuc'));
+    const bekOd = bekOku(); if (bekOd) durumIzle(bekOd, b.firma, b.unvan, $('#sonuc'));
     const inp = $('#tutar'), btn = $('#ode'), hata = $('#hata');
     let secili = musteri ? b.secenek[0].taksit : null;
     const hesap = () => {
@@ -189,7 +194,7 @@
     };
     $('#sec')?.addEventListener('change', (e) => { if (e.target.name === 'sec') { secili = +e.target.value; ciz(); } });
     inp.addEventListener('input', ciz);
-    $('#tamami')?.addEventListener('click', () => { inp.value = nf.format(borc); ciz(); inp.focus(); });
+    $$('[data-hz]').forEach((x) => x.addEventListener('click', () => { inp.value = nf.format(Number(x.dataset.hz)); ciz(); inp.focus(); }));
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
     ciz();
     btn.addEventListener('click', async () => {
