@@ -1,4 +1,4 @@
--- (TASLAK 02.12.2026: Supabase SQL Editor'den calistirilacak) Urune elle girilen birim maliyet (urunler.elle_maliyet, TL, KDV haric).
+-- (02.12.2026, Supabase SQL Editor'den uygulandi) Urune elle girilen birim maliyet (urunler.elle_maliyet, TL, KDV haric).
 -- SADECE maliyeti bilinmeyen yerlerde kullanilir; FIFO / ithalat maliyeti varsa o gecerli:
 --   * kar raporu: maliyeti bos partiden ya da stoktan fazla satilan (sonradan alisla eslesmeyen) birimler
 --   * sermaye (stok degeri): maliyeti bos partiler (once son alis fiyati, o da yoksa elle maliyet)
