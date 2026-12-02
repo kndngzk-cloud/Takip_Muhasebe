@@ -1930,14 +1930,28 @@ async function viewStok() {
   draw();
 }
 
+/* urun maliyeti: elle girilen (varsa) + otomatik (stoktaki siradaki parti / son ithalat / son alis) */
+function maliyetOto(mo) {
+  if (!mo) return null;
+  if (mo.parti != null && num(mo.stok) > 0) return { v: num(mo.parti), ne: `${mo.yontem || 'FIFO'} · stoktaki sıradaki parti` };
+  if (mo.ithalat != null) return { v: num(mo.ithalat), ne: `ithalattan · ${mo.ithalat_kod || ''}${mo.ithalat_durum && mo.ithalat_durum !== 'Teslim Alındı' ? ' (tahmini)' : ''}` };
+  if (mo.son_alis != null) return { v: num(mo.son_alis), ne: 'son alış' };
+  return null;
+}
+function maliyetOzetHtml(mo) {
+  const o = maliyetOto(mo), ith = mo.ithalat != null && !(o && o.ne.startsWith('ithalattan')) ? ` · ithalat ${esc(mo.ithalat_kod || '')}: ${fmtTL(mo.ithalat)}` : '';
+  if (mo.elle != null) return `<b>${fmtTL(mo.elle)}</b> <span class="tiny">elle girildi${o ? ` · otomatik ${fmtTL(o.v)} (${esc(o.ne)})` : ''}</span>`;
+  return o ? `<b>${fmtTL(o.v)}</b> <span class="tiny">${esc(o.ne)}${ith}</span>` : '<span class="tiny">bilinmiyor</span>';
+}
 const islemBadge = (h) => `<span class="badge ${h.tur === 'Giriş' ? 'b-green' : 'b-red'}">${esc(h.islem)}</span>`;
 async function viewUrunDetay(id) {
   topbar('Ürün', { back: true });
-  const [[u], har, bekK, yolK] = await Promise.all([
+  const [[u], har, bekK, yolK, mo] = await Promise.all([
     api.get('v_stok', `select=*&id=eq.${id}`),
     api.get('stok_hareketleri', `select=*,siparisler(fis_no,cari_id,cariler(unvan)),cin_kalemler(cin_siparis_id,cin_siparisler(no,kod))&urun_id=eq.${id}&order=tarih.desc,id.desc&limit=1000`),
     api.get('siparis_kalemleri', `select=miktar,siparis_id,siparisler!inner(id,fis_no,tarih,durum,cari_id,cariler(unvan))&urun_id=eq.${id}&siparisler.durum=eq.Beklemede`).catch(() => []),
-    api.get('cin_kalemler', `select=miktar,devreden,dahil_urun_ids,cin_siparis_id,cin_siparisler!inner(id,no,kod,durum,tahmini_varis,fabrikalar(ad))&urun_id=eq.${id}&cin_siparisler.durum=not.in.(${encodeURIComponent('"Teslim Alındı","İptal"')})`).catch(() => [])
+    api.get('cin_kalemler', `select=miktar,devreden,dahil_urun_ids,cin_siparis_id,cin_siparisler!inner(id,no,kod,durum,tahmini_varis,fabrikalar(ad))&urun_id=eq.${id}&cin_siparisler.durum=not.in.(${encodeURIComponent('"Teslim Alındı","İptal"')})`).catch(() => []),
+    isAdmin() ? api.rpc('urun_maliyet_oto', { p_urun_id: +id }).catch(() => null) : null
   ]);
   const bekSip = Object.values(bekK.reduce((m, k) => { const x = (m[k.siparis_id] ||= { ...k.siparisler, adet: 0 }); x.adet += num(k.miktar); return m; }, {})).sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)));
   const yolC = Object.values(yolK.filter((k) => !(k.dahil_urun_ids || []).length && num(k.miktar) - num(k.devreden) > 0)
@@ -1957,6 +1971,7 @@ async function viewUrunDetay(id) {
       <div class="kv" style="margin-top:12px">
         <span class="k">Liste satış fiyatı</span><span>${fmtTL(u.satis_fiyati)}</span>
         <span class="k">Son alış fiyatı</span><span>${u.son_alis_fiyati !== null ? fmtTL(u.son_alis_fiyati) : '–'}</span>
+        ${mo ? `<span class="k">Birim maliyet</span><span>${maliyetOzetHtml(mo)}</span>` : ''}
         <span class="k">Minimum stok</span><span>${fmtN(u.min_stok)}</span>
         ${num(u.yolda) ? `<span class="k">Yolda (ithalat)</span><span>${yolC.length ? `<a href="#" data-kay="u-yol"><b>${fmtN(u.yolda)}</b> ›</a>` : `<b>${fmtN(u.yolda)}</b>`} · geldikten sonra ${fmtN(u.yolda_dahil_stok)}</span>` : ''}
       </div>
@@ -2262,6 +2277,7 @@ function urunForm(u = null, preset = null, onSaved = null) {
         <div class="field"><label>Birim</label><input class="input" id="u-bir" value="${esc(d.birim)}" list="birimler"><datalist id="birimler"><option>Adet</option><option>Kg</option><option>Mt</option><option>Koli</option><option>Paket</option><option>Takım</option></datalist></div></div>
       <div class="grid2"><div class="field"><label>Liste satış fiyatı (₺)</label><input class="input" id="u-fy" inputmode="decimal" value="${fmtN(d.satis_fiyati)}"><div class="hint">Müşteri fiyatı yoksa bu kullanılır</div></div>
         <div class="field"><label>Minimum stok</label><input class="input" id="u-min" inputmode="decimal" value="${fmtN(d.min_stok)}"><div class="hint">Altına düşünce KRİTİK görünür</div></div></div>
+      ${isAdmin() ? `<div class="field"><label>Birim maliyet (₺, KDV hariç · elle)</label><input class="input" id="u-mal" inputmode="decimal" placeholder="boş = otomatik" ${u ? 'disabled' : ''}><div class="hint" id="u-mal-h">Boş bırakırsanız otomatik maliyet geçerli (stoktaki FIFO partisi ya da ithalat maliyeti). Elle maliyet sadece maliyeti bilinmeyen yerlerde kullanılır: sayım girişleri, fiyatsız alışlar, stoktan fazla satışlar.</div></div>` : ''}
       ${notAlan('u-not', 'urunler', u?.id)}
       <label class="check"><input type="checkbox" id="u-stk" ${(u ? u.stok_takibi !== false : preset?.stok_takibi !== false) ? 'checked' : ''}> Stok takibi yap <span class="tiny">(yedek parça gibi stoku tutulmayan ürünlerde kaldırın; satış eksi stok uyarısı vermez)</span></label>
       ${u ? `<label class="check"><input type="checkbox" id="u-akt" ${d.aktif ? 'checked' : ''}> Aktif (pasif ürünler listelerde görünmez)</label>` : ''}
@@ -2269,6 +2285,15 @@ function urunForm(u = null, preset = null, onSaved = null) {
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="u-ok">Kaydet</button>`,
     onMount: (m) => {
       gumrukBind(m.el);
+      // elle maliyet: mevcut deger ve otomatik maliyet sunucudan gelir; gelmeden kaydedilirse alana dokunulmaz
+      let malHazir = !u, malDegisti = false;
+      const mi = $('#u-mal', m.el);
+      if (mi) mi.oninput = () => { malDegisti = true; };
+      if (mi && u) api.rpc('urun_maliyet_oto', { p_urun_id: u.id }).then((mo) => {
+        const o = maliyetOto(mo); mi.disabled = false; malHazir = true;
+        if (mo?.elle != null && !malDegisti) mi.value = fmtN(mo.elle);
+        if (o) { mi.placeholder = `otomatik ${fmtN(Math.round(o.v * 100) / 100)}`; $('#u-mal-h', m.el).innerHTML = `Boş bırakırsanız otomatik: <b>${fmtTL(o.v)}</b> (${esc(o.ne)}). Elle maliyet sadece maliyeti bilinmeyen yerlerde kullanılır: sayım girişleri, fiyatsız alışlar, stoktan fazla satışlar.`; }
+      }).catch(() => { mi.disabled = false; malHazir = true; });
       $('#u-ok', m.el).onclick = async (e) => {
         const row = { ad: $('#u-ad', m.el).value.trim(), kategori: $('#u-kat', m.el).value.trim() || null, birim: $('#u-bir', m.el).value.trim() || 'Adet',
           satis_fiyati: parseNum($('#u-fy', m.el).value) || 0, min_stok: parseNum($('#u-min', m.el).value) || 0 };
@@ -2279,6 +2304,7 @@ function urunForm(u = null, preset = null, onSaved = null) {
         if (!row.kod) return toast('Stok kodu girin', 'err');
         if ((state.urunler || []).some((x) => x.kod === row.kod && x.id !== u?.id)) return toast(`${row.kod} kodu başka bir üründe kullanılıyor`, 'err');
         row.gumruk = gumrukOku(m.el);
+        if (mi && malHazir && (malDegisti || !u)) { const t = mi.value.trim(); const v = parseNum(t); if (t && !(v >= 0)) return toast('Birim maliyeti kontrol edin', 'err'); row.elle_maliyet = t ? v : null; }
         try {
           const [saved] = await busy(e.currentTarget, async () => { const r = await (u ? api.update('urunler', `id=eq.${u.id}`, row) : api.insert('urunler', [row])); await notKaydet('urunler', r[0]?.id, $('#u-not', m.el).value).catch(() => toast('Not kaydedilemedi', 'err')); return r; });
           m.close(); cache.dirty('urunler'); toast(u ? 'Ürün güncellendi' : `Ürün eklendi: ${saved.kod}`, 'ok');
@@ -9555,7 +9581,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.01';
+const APP_V = '3.02';
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
