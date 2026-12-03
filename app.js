@@ -7906,7 +7906,7 @@ const bayiUrl = () => {
 const B2B_VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: false, ekstre_gr: true, kart_odeme: false, odeme_tipi: 'GR', max_taksit: 1, fatura: 'GR' };
 const B2B_YETKI = [
   ['Sipariş', [['siparis', 'Sipariş verebilsin', 'Sadece size özel fiyatı tanımlı ürünleri görür; fiyatları değiştiremez'], ['tum_urunler', 'Özel fiyatı olmayan ürünleri de liste fiyatıyla görsün', ''], ['stok', 'Stok durumunu görsün', 'Stokta / az stok / yok / yolda (adet gösterilmez)'], ['oto_onay', 'Siparişleri onay beklemeden işlensin', 'Risk limiti aşılırsa yine onayınıza düşer']]],
-  ['Görüntüleme', [['siparislerim', 'Sipariş geçmişini görsün', 'Siparişleri, durumu (hazırlanıyor / sevk edildi), kalemleri'], ['ekstre_gr', 'Cari hareketlerini ve bakiyesini görsün', 'GR hesabı gösterilir; müşteri R/GR ayrımını görmez']]],
+  ['Görüntüleme', [['siparislerim', 'Sipariş geçmişini görsün', 'Siparişleri, durumu (hazırlanıyor / sevk edildi), kalemleri'], ['ekstre_gr', 'Cari hareketlerini ve bakiyesini görsün', 'R ve GR hareketleri tek cari hesap olarak birlikte görünür (bakiye = R + GR); R/GR harfleri gösterilmez']]],
   ['Ödeme', [['kart_odeme', 'Kredi kartıyla ödeme yapabilsin', 'PayTR ile; ödeme otomatik cariye tahsilat olarak düşer']]]
 ];
 const b2bYetkiOzet = (y) => {
@@ -7918,7 +7918,7 @@ function b2bYetkiFormu(y) {
   y.ekstre_gr = !!(y.ekstre_r || y.ekstre_gr); // eski kayitlar: R ya da GR ekstresi aciksa tek "ekstre" yetkisi
   return `${B2B_YETKI.map(([g, l]) => `<div class="section-title" style="margin-top:10px">${g}</div><div class="card" style="margin:0 0 6px;padding:6px 12px">${l.map(([k, t, a]) => `<label class="check" style="display:flex;gap:10px;align-items:flex-start;padding:7px 0"><input type="checkbox" data-y="${k}" ${y[k] ? 'checked' : ''} style="margin-top:3px"><span><b style="font-weight:600">${t}</b>${a ? `<div class="tiny">${a}</div>` : ''}</span></label>`).join('')}
       ${g === 'Ödeme' ? `<div class="grid2" style="margin:6px 0"><div class="field"><label>En fazla taksit</label><select class="input" data-yv="max_taksit">${[1, 2, 3].map((n) => `<option value="${n}" ${+y.max_taksit === n ? 'selected' : ''}>${n === 1 ? 'Tek çekim' : `${n} taksit`}</option>`).join('')}</select></div></div>` : ''}</div>`).join('')}
-    <p class="tiny" style="margin:8px 2px 0">Portaldan gelen siparişler <b>GR</b> sipariş olarak açılır, kartla ödemeler <b>GR</b> hesabına düşer. Müşteri portalda R/GR ile ilgili hiçbir şey görmez.</p>`;
+    <p class="tiny" style="margin:8px 2px 0">Portaldan gelen siparişler <b>GR</b> sipariş olarak açılır, kartla ödemeler <b>GR</b> hesabına düşer. Müşteri cari hesabını, siparişlerini ve bakiyesini R ve GR birlikte tek hesap olarak görür; R/GR ile ilgili hiçbir şey görmez.</p>`;
 }
 const b2bYetkiOku = (el) => {
   const y = { ...B2B_VARS };
@@ -9638,7 +9638,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.05';
+const APP_V = '3.06';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

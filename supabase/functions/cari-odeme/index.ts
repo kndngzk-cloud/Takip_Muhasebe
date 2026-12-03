@@ -107,12 +107,14 @@ Deno.serve(async (req) => {
     const secenek = musteri ? Array.from({ length: l.max_taksit }, (_, i) => i + 1).filter((k) => oran(k) !== null).map((k) => ({ taksit: k, oran: oran(k) })) : [];
 
     if (body.islem === "bilgi") {
-      const bakiye = l.bakiye_goster ? Number(l.fatura_tipi === "GR" ? c?.bakiye_gr : c?.bakiye_r) || 0 : null;
+      // bayi portali linki: musteri tek cari gorur, bakiye ve bekleyen siparisler R + GR birlesik (odeme yine linkin hesabina, GR'ye duser)
+      const birlesik = String(l.ad || "").startsWith("Bayi portalı #");
+      const bakiye = l.bakiye_goster ? (birlesik ? Math.round(((Number(c?.bakiye_r) || 0) + (Number(c?.bakiye_gr) || 0)) * 100) / 100 : Number(l.fatura_tipi === "GR" ? c?.bakiye_gr : c?.bakiye_r) || 0) : null;
       const odenen = await rest(`odeme_link_odemeleri?select=${ODEME_SEC}&link_id=eq.${l.id}&durum=eq.${encodeURIComponent("Ödendi")}&order=odeme_zamani.desc&limit=20`).catch(() => []);
       // sevk bekleyen siparisler: henuz bakiyeye girmedi; musteri on odeme yapabilsin diye tutari gosterilir (bakiye gosteriliyorsa)
       let bekleyen: { toplam: number; siparisler: { fis: number | null; tarih: string; tutar: number }[] } | null = null;
       if (l.bakiye_goster) {
-        const h = await rest(`v_cari_ekstre?select=siparis_id,borc,alacak&cari_id=eq.${l.cari_id}&fatura_tipi=eq.${l.fatura_tipi === "GR" ? "GR" : "R"}&sevk_bekliyor=is.true&siparis_id=not.is.null&limit=2000`).catch(() => []);
+        const h = await rest(`v_cari_ekstre?select=siparis_id,borc,alacak&cari_id=eq.${l.cari_id}${birlesik ? "" : `&fatura_tipi=eq.${l.fatura_tipi === "GR" ? "GR" : "R"}`}&sevk_bekliyor=is.true&siparis_id=not.is.null&limit=2000`).catch(() => []);
         const net = new Map<number, number>();
         for (const x of h as Record<string, any>[]) net.set(x.siparis_id, (net.get(x.siparis_id) || 0) + (Number(x.borc) || 0) - (Number(x.alacak) || 0));
         const ids = [...net.entries()].filter(([, v]) => v > 0.005).map(([k]) => k);

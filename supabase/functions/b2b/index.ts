@@ -1,7 +1,8 @@
 // B2B BAYİ PORTALI (bayi.html) — herkese acik, kullanici adi + sifre ile girilen oturum anahtariyla (t) dogrular.
 // Musteri sadece kendi carisinin verisini gorur; ne yapabilecegini yonetici b2b_kullanicilari.yetkiler ile secer.
 // R/GR: portal musteriye hicbir yerde R/GR ayrimi gostermez. Portaldan verilen siparisler GR (faturasiz, KDV'siz) acilir,
-// kartla odemeler GR hesabina duser; ekstre, bakiye ve siparis gecmisi GR hesabindan gelir. Cevaplarda fatura_tipi alani yoktur.
+// kartla odemeler GR hesabina duser. Ekstre, bakiye ve siparis gecmisi R ve GR BIRLESIK tek cari olarak gelir
+// (bakiye = R + GR); cevaplarda fatura_tipi alani yoktur.
 //  POST {islem:"giris", kullanici, sifre}            -> { t }
 //  POST {islem:"bilgi", t}                           -> kullanici, cari, yetkiler, bakiye (yetkiye gore), gonderim secenekleri
 //  POST {islem:"urunler", t}                         -> musteriye ozel fiyatli urunler (yetki varsa liste fiyatli diger urunler), stok durumu
@@ -12,7 +13,7 @@
 //  POST {islem:"siparislerim", t}                    -> talepler + siparisler (durum, sevk tarihi, gonderim)
 //  POST {islem:"siparis_detay", t, id} | {islem:"talep_detay", t, id}
 //  POST {islem:"talep_iptal", t, id}                 -> onay bekleyen talebini iptal eder
-//  POST {islem:"ekstre", t}                         -> cari hareketleri (GR hesabi), yuruyen bakiye
+//  POST {islem:"ekstre", t}                         -> cari hareketleri (R + GR birlesik), birlesik yuruyen bakiye
 //  POST {islem:"odeme", t}                          -> kartla odeme sayfasi (odeme.html) anahtari (odeme GR hesabina duser)
 //  POST {islem:"sifre", t, eski, yeni}               -> { t } (yeni oturum anahtari)
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -45,7 +46,8 @@ const yetki = (y: Record<string, unknown>): Yetki => {
 };
 const faturalar = (y: Yetki) => (y.fatura === "ikisi" ? ["R", "GR"] : [y.fatura]);
 // musterinin gorebilecegi fatura tipleri (siparis gecmisi ve bakiye icin)
-const gorulen = (y: Yetki) => Array.from(new Set([...(y.ekstre_r ? ["R"] : []), ...(y.ekstre_gr ? ["GR"] : []), ...(y.siparis ? faturalar(y) : [])]));
+const gorulen = (_y: Yetki) => ["R", "GR"]; // siparis gecmisi: R ve GR birlikte (etiketsiz)
+const birlesikBakiye = (c: Record<string, any>) => r2(n(c.bakiye_r) + n(c.bakiye_gr));
 
 async function ayar() {
   const [a] = await rest("ayarlar?select=firma_adi,kdv_orani,gonderim_sekilleri,doviz_kur,odeme_link&id=eq.1").catch(() => [null]);
@@ -108,7 +110,7 @@ Deno.serve(async (req) => {
         ad: u.ad, kullanici: u.kullanici, firma: (a.firma_adi || "").trim(), cari: { kod: c.kod, unvan: c.unvan, sehir: c.sehir || "" },
         yetkiler: { siparis: y.siparis, tum_urunler: y.tum_urunler, stok: y.stok, siparislerim: y.siparislerim, ekstre: y.ekstre_gr, kart_odeme: y.kart_odeme, max_taksit: y.max_taksit },
         gonderimler: Array.isArray(a.gonderim_sekilleri) ? a.gonderim_sekilleri : [],
-        bakiye: y.ekstre_gr ? r2(n(c.bakiye_gr)) : null,
+        bakiye: y.ekstre_gr ? birlesikBakiye(c) : null,
         onay_bekleyen: bek.length, iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" },
       });
     }
@@ -206,13 +208,17 @@ Deno.serve(async (req) => {
     }
 
     if (b.islem === "ekstre") {
-      const tip = "GR";
       if (!y.ekstre_gr) return yok();
-      const h = await rest(`v_cari_ekstre?select=id,tarih,islem,belge_no,borc,alacak,odeme_sekli,aciklama,yuruyen_bakiye_tip,sevk_bekliyor,ithalat_bekliyor,para_birimi,kur,doviz_tutar,siparis_id&cari_id=eq.${c.id}&fatura_tipi=eq.${tip}&order=tarih.asc,id.asc&limit=5000`);
-      return json({ bakiye: r2(n(c.bakiye_gr)), hareketler: h.map((x: Record<string, any>) => ({
+      // R ve GR hareketleri tek listede; birlesik yuruyen bakiye = o ana kadarki R bakiyesi + GR bakiyesi
+      const h = await rest(`v_cari_ekstre?select=id,tarih,islem,belge_no,borc,alacak,odeme_sekli,aciklama,fatura_tipi,yuruyen_bakiye_tip,sevk_bekliyor,ithalat_bekliyor,para_birimi,kur,doviz_tutar,siparis_id&cari_id=eq.${c.id}&order=tarih.asc,id.asc&limit=10000`);
+      const son: Record<string, number> = { R: 0, GR: 0 };
+      return json({ bakiye: birlesikBakiye(c), hareketler: h.map((x: Record<string, any>) => {
+        son[x.fatura_tipi === "GR" ? "GR" : "R"] = n(x.yuruyen_bakiye_tip);
+        return {
         tarih: x.tarih, islem: x.islem, belge: x.belge_no || "", borc: n(x.borc), alacak: n(x.alacak), odeme_sekli: x.odeme_sekli || "", aciklama: x.aciklama || "",
-        bakiye: n(x.yuruyen_bakiye_tip), bekliyor: !!x.sevk_bekliyor, ithalat: !!x.ithalat_bekliyor,
-        doviz: x.para_birimi && x.para_birimi !== "TRY" && x.doviz_tutar !== null ? { pb: x.para_birimi, tutar: n(x.doviz_tutar), kur: n(x.kur) } : null, siparis_id: x.siparis_id })) });
+        bakiye: r2(son.R + son.GR), bekliyor: !!x.sevk_bekliyor, ithalat: !!x.ithalat_bekliyor,
+        doviz: x.para_birimi && x.para_birimi !== "TRY" && x.doviz_tutar !== null ? { pb: x.para_birimi, tutar: n(x.doviz_tutar), kur: n(x.kur) } : null, siparis_id: x.siparis_id };
+      }) });
     }
 
     if (b.islem === "odeme") {
