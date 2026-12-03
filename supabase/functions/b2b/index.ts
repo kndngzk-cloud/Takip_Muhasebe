@@ -1,17 +1,19 @@
 // B2B BAYİ PORTALI (bayi.html) — herkese acik, kullanici adi + sifre ile girilen oturum anahtariyla (t) dogrular.
 // Musteri sadece kendi carisinin verisini gorur; ne yapabilecegini yonetici b2b_kullanicilari.yetkiler ile secer.
+// R/GR: portal musteriye hicbir yerde R/GR ayrimi gostermez. Portaldan verilen siparisler GR (faturasiz, KDV'siz) acilir,
+// kartla odemeler GR hesabina duser; ekstre, bakiye ve siparis gecmisi GR hesabindan gelir. Cevaplarda fatura_tipi alani yoktur.
 //  POST {islem:"giris", kullanici, sifre}            -> { t }
 //  POST {islem:"bilgi", t}                           -> kullanici, cari, yetkiler, bakiye (yetkiye gore), gonderim secenekleri
 //  POST {islem:"urunler", t}                         -> musteriye ozel fiyatli urunler (yetki varsa liste fiyatli diger urunler), stok durumu
 //                                                       (urun secimi aciksa sadece secilenler; fiyati olmayan secili urun fiyat: null ile gelir)
-//  POST {islem:"siparis_ver", t, kalemler:[{urun_id, miktar}], fatura_tipi, gonderim_sekli, aciklama}
+//  POST {islem:"siparis_ver", t, kalemler:[{urun_id, miktar}], gonderim_sekli, aciklama}
 //       -> fiyatlar SUNUCUDA musteriye ozel fiyattan hesaplanir (istemciden gelen fiyat kullanilmaz). Talep "Onay bekliyor" olur;
 //          otomatik onay yetkisi varsa (ve risk limiti asilmiyorsa) hemen gercek siparis acilir.
 //  POST {islem:"siparislerim", t}                    -> talepler + siparisler (durum, sevk tarihi, gonderim)
 //  POST {islem:"siparis_detay", t, id} | {islem:"talep_detay", t, id}
 //  POST {islem:"talep_iptal", t, id}                 -> onay bekleyen talebini iptal eder
-//  POST {islem:"ekstre", t, tip:"R"|"GR"}            -> cari hareketleri, yuruyen bakiye
-//  POST {islem:"odeme", t, tip:"R"|"GR"}             -> kartla odeme sayfasi (odeme.html) anahtari (tip: odemenin dusecegi hesap)
+//  POST {islem:"ekstre", t}                         -> cari hareketleri (GR hesabi), yuruyen bakiye
+//  POST {islem:"odeme", t}                          -> kartla odeme sayfasi (odeme.html) anahtari (odeme GR hesabina duser)
 //  POST {islem:"sifre", t, eski, yeni}               -> { t } (yeni oturum anahtari)
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -35,8 +37,9 @@ const VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, s
 type Yetki = typeof VARS;
 const yetki = (y: Record<string, unknown>): Yetki => {
   const v = { ...VARS, ...(y || {}) } as Yetki;
-  if (!["R", "GR", "ikisi"].includes(v.fatura)) v.fatura = "R";
-  if (!["R", "GR", "ikisi"].includes(v.odeme_tipi)) v.odeme_tipi = "R";
+  // portal her zaman GR: eski kayitlardaki R / "ikisi" secimleri yok sayilir; ekstre yetkisi tek (R ya da GR isaretliyse acik)
+  v.fatura = "GR"; v.odeme_tipi = "GR";
+  v.ekstre_gr = !!(v.ekstre_r || v.ekstre_gr); v.ekstre_r = false;
   v.max_taksit = Math.min(3, Math.max(1, Math.round(n(v.max_taksit) || 1)));
   return v;
 };
@@ -103,9 +106,9 @@ Deno.serve(async (req) => {
       const ol = (a.odeme_link || {}) as Record<string, string>;
       return json({
         ad: u.ad, kullanici: u.kullanici, firma: (a.firma_adi || "").trim(), cari: { kod: c.kod, unvan: c.unvan, sehir: c.sehir || "" },
-        yetkiler: { ...y, oto_onay: undefined }, fatura_secenek: faturalar(y), kdv_orani: n(a.kdv_orani),
+        yetkiler: { siparis: y.siparis, tum_urunler: y.tum_urunler, stok: y.stok, siparislerim: y.siparislerim, ekstre: y.ekstre_gr, kart_odeme: y.kart_odeme, max_taksit: y.max_taksit },
         gonderimler: Array.isArray(a.gonderim_sekilleri) ? a.gonderim_sekilleri : [],
-        bakiye: { r: y.ekstre_r ? r2(n(c.bakiye_r)) : null, gr: y.ekstre_gr ? r2(n(c.bakiye_gr)) : null },
+        bakiye: y.ekstre_gr ? r2(n(c.bakiye_gr)) : null,
         onay_bekleyen: bek.length, iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" },
       });
     }
@@ -117,7 +120,7 @@ Deno.serve(async (req) => {
 
     if (b.islem === "siparis_ver") {
       if (!y.siparis) return yok();
-      const ft = faturalar(y).includes(b.fatura_tipi) ? b.fatura_tipi : faturalar(y)[0];
+      const ft = "GR"; // portal siparisleri her zaman GR
       const gel = Array.isArray(b.kalemler) ? b.kalemler : [];
       if (!gel.length) return json({ hata: "Siparişe en az bir ürün ekleyin." }, 400);
       if (gel.length > 200) return json({ hata: "Bir siparişte en fazla 200 kalem olabilir." }, 400);
@@ -169,10 +172,10 @@ Deno.serve(async (req) => {
         sip = await rest(`v_siparisler?select=id,fis_no,tarih,durum,fatura_tipi,genel_toplam,para_birimi,doviz_toplam,sevk_tarihi,gonderim_sekli,urun_ozet,kalem_sayisi&cari_id=eq.${c.id}&fatura_tipi=in.(${tipler.join(",")})&order=tarih.desc,id.desc&limit=200`);
       }
       return json({
-        talepler: talep.filter((x: Record<string, any>) => x.durum !== "Onaylandı" || !y.siparislerim).map((x: Record<string, any>) => ({ id: x.id, zaman: x.olusturma, durum: x.durum, fatura_tipi: x.fatura_tipi, genel_toplam: n(x.genel_toplam), kalem: x.kalemler?.length || 0,
+        talepler: talep.filter((x: Record<string, any>) => x.durum !== "Onaylandı" || !y.siparislerim).map((x: Record<string, any>) => ({ id: x.id, zaman: x.olusturma, durum: x.durum, genel_toplam: n(x.genel_toplam), kalem: x.kalemler?.length || 0,
           ozet: (x.kalemler || []).slice(0, 3).map((k: Record<string, any>) => `${k.ad} × ${k.miktar}`).join(", "), red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "", siparis_id: x.siparis_id,
           fiyatsiz: (x.kalemler || []).some((k: Record<string, any>) => k.birim_fiyat === null) })),
-        siparisler: sip.map((s) => ({ id: s.id, fis_no: s.fis_no, tarih: s.tarih, durum: s.durum, fatura_tipi: s.fatura_tipi, genel_toplam: n(s.genel_toplam), para_birimi: s.para_birimi, doviz_toplam: s.doviz_toplam,
+        siparisler: sip.map((s) => ({ id: s.id, fis_no: s.fis_no, tarih: s.tarih, durum: s.durum, genel_toplam: n(s.genel_toplam), para_birimi: s.para_birimi, doviz_toplam: s.doviz_toplam,
           sevk_tarihi: s.sevk_tarihi, gonderim: s.gonderim_sekli || "", ozet: s.urun_ozet || "", kalem: s.kalem_sayisi })),
       });
     }
@@ -180,7 +183,7 @@ Deno.serve(async (req) => {
     if (b.islem === "talep_detay") {
       const [x] = await rest(`b2b_talepler?select=*&id=eq.${Math.round(n(b.id))}&cari_id=eq.${c.id}`);
       if (!x) return json({ hata: "Sipariş bulunamadı." }, 404);
-      return json({ id: x.id, zaman: x.olusturma, durum: x.durum, fatura_tipi: x.fatura_tipi, gonderim: x.gonderim_sekli || "", aciklama: x.aciklama || "", red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "",
+      return json({ id: x.id, zaman: x.olusturma, durum: x.durum, gonderim: x.gonderim_sekli || "", aciklama: x.aciklama || "", red_nedeni: x.red_nedeni || "", kim: x.kullanici_ad || "",
         kalemler: (x.kalemler || []).map((k: Record<string, any>) => ({ urun_id: k.urun_id, kod: k.kod, ad: k.ad, birim: k.birim, miktar: n(k.miktar), birim_fiyat: k.birim_fiyat === null ? null : n(k.birim_fiyat), tutar: k.birim_fiyat === null ? null : r2(n(k.miktar) * n(k.birim_fiyat)), pb: k.pb, doviz_fiyat: k.doviz_fiyat })),
         ara_toplam: n(x.ara_toplam), kdv_tutari: n(x.kdv_tutari), genel_toplam: n(x.genel_toplam), siparis_id: x.siparis_id });
     }
@@ -191,7 +194,8 @@ Deno.serve(async (req) => {
       const [s] = await rest(`v_siparisler?select=id,fis_no,tarih,durum,fatura_tipi,genel_toplam,ara_toplam,kdv_tutari,kdv_orani,iskonto_tutar,nakliye_tutar,para_birimi,kur,doviz_toplam,sevk_tarihi,gonderim_sekli&id=eq.${Math.round(n(b.id))}&cari_id=eq.${c.id}`);
       if (!s || !tipler.includes(s.fatura_tipi)) return json({ hata: "Sipariş bulunamadı." }, 404);
       const kal = await rest(`siparis_kalemleri?select=urun_id,miktar,birim_fiyat,tutar,doviz_fiyat,urunler(kod,ad,birim)&siparis_id=eq.${s.id}&order=id.asc`);
-      return json({ ...s,
+      const { fatura_tipi: _ft, kdv_orani: _ko, ...sd } = s;
+      return json({ ...sd,
         kalemler: kal.map((k: Record<string, any>) => ({ urun_id: k.urun_id, kod: k.urunler?.kod || "", ad: k.urunler?.ad || "", birim: k.urunler?.birim || "", miktar: n(k.miktar), birim_fiyat: n(k.birim_fiyat), tutar: n(k.tutar), doviz_fiyat: k.doviz_fiyat })) });
     }
 
@@ -202,10 +206,10 @@ Deno.serve(async (req) => {
     }
 
     if (b.islem === "ekstre") {
-      const tip = b.tip === "GR" ? "GR" : "R";
-      if (!(tip === "R" ? y.ekstre_r : y.ekstre_gr)) return yok();
+      const tip = "GR";
+      if (!y.ekstre_gr) return yok();
       const h = await rest(`v_cari_ekstre?select=id,tarih,islem,belge_no,borc,alacak,odeme_sekli,aciklama,yuruyen_bakiye_tip,sevk_bekliyor,ithalat_bekliyor,para_birimi,kur,doviz_tutar,siparis_id&cari_id=eq.${c.id}&fatura_tipi=eq.${tip}&order=tarih.asc,id.asc&limit=5000`);
-      return json({ tip, bakiye: r2(n(tip === "R" ? c.bakiye_r : c.bakiye_gr)), hareketler: h.map((x: Record<string, any>) => ({
+      return json({ bakiye: r2(n(c.bakiye_gr)), hareketler: h.map((x: Record<string, any>) => ({
         tarih: x.tarih, islem: x.islem, belge: x.belge_no || "", borc: n(x.borc), alacak: n(x.alacak), odeme_sekli: x.odeme_sekli || "", aciklama: x.aciklama || "",
         bakiye: n(x.yuruyen_bakiye_tip), bekliyor: !!x.sevk_bekliyor, ithalat: !!x.ithalat_bekliyor,
         doviz: x.para_birimi && x.para_birimi !== "TRY" && x.doviz_tutar !== null ? { pb: x.para_birimi, tutar: n(x.doviz_tutar), kur: n(x.kur) } : null, siparis_id: x.siparis_id })) });
@@ -213,10 +217,9 @@ Deno.serve(async (req) => {
 
     if (b.islem === "odeme") {
       if (!y.kart_odeme) return yok();
-      // odeme_tipi "ikisi" ise musteri R ya da GR hesabina odemeyi secer; her hesap icin ayri odeme linki tutulur
-      const izinli = y.odeme_tipi === "ikisi" ? ["R", "GR"] : [y.odeme_tipi];
-      const tip = izinli.includes(b.tip) ? b.tip : izinli[0];
-      const ist = { cari_id: c.id, fatura_tipi: tip, max_taksit: y.max_taksit, bakiye_goster: tip === "R" ? y.ekstre_r : y.ekstre_gr, aktif: true };
+      // portal odemeleri her zaman GR hesabina duser (musteriye hesap secimi sorulmaz)
+      const tip = "GR";
+      const ist = { cari_id: c.id, fatura_tipi: tip, max_taksit: y.max_taksit, bakiye_goster: y.ekstre_gr, aktif: true };
       const isaret = `Bayi portalı #${u.id} · ${tip}`; // linkin adi (yonetici odeme linkleri listesinde gorur; musteriye gosterilmez)
       const SEC = "id,token,fatura_tipi,max_taksit,bakiye_goster,aktif,cari_id";
       let [l] = await rest(`odeme_linkleri?select=${SEC}&cari_id=eq.${c.id}&ad=eq.${encodeURIComponent(isaret)}&order=id.desc&limit=1`);
@@ -230,7 +233,7 @@ Deno.serve(async (req) => {
       } else if (l.max_taksit !== ist.max_taksit || l.bakiye_goster !== ist.bakiye_goster || !l.aktif) {
         await rest(`odeme_linkleri?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ max_taksit: ist.max_taksit, bakiye_goster: ist.bakiye_goster, aktif: true }) });
       }
-      return json({ token: l.token, tip });
+      return json({ token: l.token });
     }
 
     if (b.islem === "sifre") {
