@@ -5551,11 +5551,14 @@ async function viewCinDetay(id) {
   // ...ya da KDV matrahina giren liman / ardiye masraflari plana eklendi / degisti
   const vd0 = vk0 ? kal.find((k) => k.vergi_detay?.kur)?.vergi_detay : null;
   const kurFark = vk0 && vk0.tcmb > 0 && vk0.kayitli > 0 && Math.abs(vk0.kayitli - vk0.tcmb) > 0.00005;
+  // navlun / sigorta degistiyse CIF degisir: vergi (CIF esasli kalemler, indirilemeyen KDV) yeniden hesaplanmali
+  const nsT = (kat) => { const ps = plan.filter((p) => p.kategori === kat); if (!ps.length || !vk0?.kur) return null; return ps.reduce((a, p) => a + (p.para_birimi === c.para_birimi ? num(p.tutar_hesap) : p.para_birimi === 'TRY' ? num(p.tutar_hesap) / vk0.kur : num(p.tutar_hesap) * (num(p.kur) || guncelKur(p.para_birimi) || vk0.kur) / vk0.kur), 0); };
+  const navFark = vd0 && [['Navlun', 'navlun'], ['Sigorta', 'sigorta']].some(([kat, f]) => { const t = nsT(kat); return t !== null && Math.abs(t - num(vd0[f])) > 0.01; });
   const ekFark = vd0 && (vd0.kdv_ek_elle === null || vd0.kdv_ek_elle === undefined) && Math.abs(num(vd0.kdv_ek_tl) - kdvMatrahPlan(plan, vk0.kur)) > 0.5;
-  const oKey = vk0 ? `${id}:${vk0.tcmb}:${Math.round(kdvMatrahPlan(plan, vk0.kur))}` : '';
-  if (vk0 && !vk0.sabit && (kurFark || ekFark) && !state.ui.vergiKur?.[oKey]) {
+  const oKey = vk0 ? `${id}:${vk0.tcmb}:${Math.round(kdvMatrahPlan(plan, vk0.kur))}:${Math.round((nsT('Navlun') || 0) + (nsT('Sigorta') || 0))}` : '';
+  if (vk0 && !vk0.sabit && (kurFark || ekFark || navFark) && !state.ui.vergiKur?.[oKey]) {
     (state.ui.vergiKur ||= {})[oKey] = true;
-    try { if (await vergiOtomatik(+id)) { toast(kurFark ? `Gümrük vergisi güncel TCMB kuruyla (${fmtK(vk0.tcmb)}) yeniden hesaplandı` : 'İthalat KDV’si liman / ardiye masraflarıyla yeniden hesaplandı', 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi kur', e); }
+    try { if (await vergiOtomatik(+id)) { toast(kurFark ? `Gümrük vergisi güncel TCMB kuruyla (${fmtK(vk0.tcmb)}) yeniden hesaplandı` : navFark ? 'Navlun / sigorta değiştiği için gümrük vergisi yeniden hesaplandı' : 'İthalat KDV’si liman / ardiye masraflarıyla yeniden hesaplandı', 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi kur', e); }
   }
   const vergiEski = vergiEski0;
   // adet ozeti ve sifon (dahil) kontrolu
@@ -9702,7 +9705,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.10';
+const APP_V = '3.11';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
