@@ -4793,7 +4793,7 @@ function makbuzCanvas(p, opt = {}) {
     ['İade referansı', h.iade_referans || ''],
     ['PayTR hesabı', ptHesap(p.hesap)],
     ['Bağlı sipariş', p.fis_no ? `Fiş ${p.fis_no}${p.site_siparis_no ? ` · ${p.site} ${p.site_siparis_no}` : ''}` : ''],
-    ['Cari hesap', p.durum === 'Cari' ? `${p.fatura_tipi} hesabına ${iade ? 'borç' : 'alacak'} kaydedildi` : p.durum === 'Perakende' ? 'Perakende satış' : p.durum === 'Sipariş' ? 'Siparişe bağlı' : ''],
+    ['Cari hesap', p.durum === 'Cari' ? `Cari hesabınıza ${iade ? 'borç' : 'alacak'} kaydedildi` : p.durum === 'Perakende' ? 'Perakende satış' : p.durum === 'Sipariş' ? 'Siparişe bağlı' : ''],
   ];
   if (opt.kesinti) kv.push(
     ['PayTR kesinti oranı', p.kesinti_orani != null ? `%${fmtN(p.kesinti_orani)}` : ''],
@@ -9705,7 +9705,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.11';
+const APP_V = '3.12';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
