@@ -6450,9 +6450,9 @@ function beyanEkCif(kal, ctx) {
   return m;
 }
 
-/* KDV matrahina tescil oncesi masraflar da girer (KDVK md. 21/c: liman, ardiye, gumruk masrafi...). Musavirlik ve ic nakliye girmez.
+/* KDV matrahina tescil oncesi masraflar da girer (KDVK md. 21/c: liman, ardiye, gumruk masrafi, musavirlik). Ic nakliye (tescil sonrasi) girmez.
    Bu masraflarin KDV'si indirilebilir; maliyete eklenmez, sadece odenecek ithalat KDV'sini artirir. Kalemlere gumruk kiymeti oraninda dagitilir. */
-const KDV_MATRAH_KAT = ['Liman', 'Ardiye', 'Gümrük masrafı'];
+const KDV_MATRAH_KAT = ['Liman', 'Ardiye', 'Gümrük masrafı', 'Müşavirlik'];
 const kdvMatrahPlan = (plan, kur) => plan.filter((p) => KDV_MATRAH_KAT.includes(p.kategori) && p.kaynak !== 'vergi')
   .reduce((a, p) => a + (p.para_birimi === 'TRY' ? num(p.tutar_hesap) : num(p.tutar_hesap) * (num(p.kur) || guncelKur(p.para_birimi) || num(kur))), 0);
 function kdvEkDagit(rs, ekTL, kur) {
@@ -6503,7 +6503,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
         <div class="field" id="vh-df" style="display:none"><label>Tarih</label><input class="input" type="date" id="vh-d" value="${e0?.vade_tarihi || ''}"></div>
       </div>
       <div class="grid3">
-        <div class="field"><label>KDV matrahına eklenen masraflar (₺)</label><input class="input" id="vh-ke" inputmode="decimal" value="${ekV ? fmtN(Math.round(ekV * 100) / 100) : ''}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı. Planda: ${fmtTL(ekPlan)}${vd0?.kdv_ek_elle !== null && vd0?.kdv_ek_elle !== undefined ? ' · elle girildi' : ''}. Müşavirlik ve iç nakliye girmez. KDV’si indirilebilir, maliyete eklenmez.</div></div>
+        <div class="field"><label>KDV matrahına eklenen masraflar (₺)</label><input class="input" id="vh-ke" inputmode="decimal" value="${ekV ? fmtN(Math.round(ekV * 100) / 100) : ''}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik. Planda: ${fmtTL(ekPlan)}${vd0?.kdv_ek_elle !== null && vd0?.kdv_ek_elle !== undefined ? ' · elle girildi' : ''}. İç nakliye girmez. KDV’si indirilebilir, maliyete eklenmez.</div></div>
       </div>
       ${!plan.some((p) => ['Navlun', 'Sigorta'].includes(p.kategori)) ? `<label class="check" style="margin-top:-4px"><input type="checkbox" id="vh-nsk" checked> Navlun ve sigortayı bu siparişe masraf olarak da ekle (ürün maliyetine değere göre dağıtılır)</label>` : ''}
       <div class="section-title" style="margin:6px 0 8px">Ürünlerin gümrük bilgileri <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· oranlar ürün kartına, ağırlık bu siparişe kaydedilir</span></div>
@@ -9702,7 +9702,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.09';
+const APP_V = '3.10';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
