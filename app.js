@@ -6415,7 +6415,11 @@ const cinKat = (c) => (c && num(c.toplam_brut) > 0 && num(c.toplam) > 0 ? num(c.
 function vergiKalem(k, ctx) {
   const R0 = ctx.R, g = k.urunler?.gumruk || {};
   const P = num(k.birim_fiyat) * (k.kaynak_kalem_id ? 1 : (ctx.kat || 1)), Q = num(k.miktar) - num(k.devreden); // bu sevkiyatta gelen adet (fiyat siparis alti iskontolu)
-  const cif = ctx.fob > 0 ? P * (1 + (ctx.navlun + ctx.sigorta) / ctx.fob) : P;
+  const cif0 = ctx.fob > 0 ? P * (1 + (ctx.navlun + ctx.sigorta) / ctx.fob) : P;
+  const kdvO0 = (g.kdv !== null && g.kdv !== undefined ? num(g.kdv) : ctx.kdv) / 100;
+  // eviyeyle tek beyan edilen kalem (sifon): ayri vergilenmez; CIF'i eviyenin CIF'ine eklenir, agirligi eviyenin gozetim kg'ina girer
+  if (ctx.beyan?.[k.id] ?? k.vergi_detay?.beyan_dahil) return { cif: cif0, gozetim: 0, kiymet: 0, fark: 0, gv: 0, igv: 0, kdv: 0, indirilemez: 0, goz: false, Q, kdvO: kdvO0, kdvEk: 0, gozVar: false, kg: 0, eksik: '', beyanDahil: true, birimVergiTL: 0, vergiTL: 0 };
+  const cif = cif0 + num(ctx.ekCif?.[k.id]);
   const kg = num(ctx.kg?.[k.id] ?? k.gozetim_kg);
   const gozVar = g.gozetim === true || (g.gozetim === undefined && !!g.kg);
   const goz = gozVar && kg > 0;
@@ -6430,6 +6434,20 @@ function vergiKalem(k, ctx) {
   r.birimVergiTL = (gvT + igvT + ind) * ctx.kur;
   r.vergiTL = Math.round(r.birimVergiTL * Q * 100) / 100;
   return r;
+}
+
+/* tek beyan edilen (dahil) kalemlerin CIF'i, eklendigi urunlerin adet basi CIF'ine dagitilir */
+function beyanEkCif(kal, ctx) {
+  const m = {}, Qf = (k) => num(k.miktar) - num(k.devreden);
+  const cifOf = (k) => { const P = num(k.birim_fiyat) * (k.kaynak_kalem_id ? 1 : (ctx.kat || 1)); return ctx.fob > 0 ? P * (1 + (ctx.navlun + ctx.sigorta) / ctx.fob) : P; };
+  kal.forEach((d) => {
+    if (!(ctx.beyan?.[d.id] ?? d.vergi_detay?.beyan_dahil)) return;
+    const ids = (d.dahil_urun_ids || []).map(Number);
+    const hosts = kal.filter((h) => h !== d && ids.includes(h.urun_id) && !(h.dahil_urun_ids || []).length && !!h.kaynak_kalem_id === !!d.kaynak_kalem_id && Qf(h) > 0);
+    const hq = hosts.reduce((a, h) => a + Qf(h), 0); if (!hq) return;
+    hosts.forEach((h) => { m[h.id] = (m[h.id] || 0) + cifOf(d) * Qf(d) / hq; });
+  });
+  return m;
 }
 
 /* KDV matrahina tescil oncesi masraflar da girer (KDVK md. 21/c: liman, ardiye, gumruk masrafi...). Musavirlik ve ic nakliye girmez.
@@ -6492,7 +6510,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
       <div class="table-wrap"><table class="tbl stack vh-urun"><thead><tr><th>Ürün</th><th>Gözetim</th><th class="r">Gözetim kg / adet</th><th class="r">GV %</th><th class="r">İGV %</th></tr></thead><tbody>
       ${kal.map((k) => { const g = k.urunler?.gumruk || {}; const fv = (v) => (v !== null && v !== undefined && v !== '' ? fmtN(v) : ''); return `<tr data-k="${k.id}">
         <td class="w"><b>${esc(k.urunler?.ad)}</b></td>
-        <td data-l="Gözetim"><select class="input vh-goz" style="padding:6px 8px;font-size:14px"><option value="1" ${gozetimli(k.urunler) ? 'selected' : ''}>Var</option><option value="0" ${gozetimli(k.urunler) ? '' : 'selected'}>Yok</option></select></td>
+        <td data-l="Gözetim"><select class="input vh-goz" style="padding:6px 8px;font-size:14px"><option value="1" ${gozetimli(k.urunler) && !k.vergi_detay?.beyan_dahil ? 'selected' : ''}>Var</option><option value="0" ${gozetimli(k.urunler) && !k.vergi_detay?.beyan_dahil ? '' : !k.vergi_detay?.beyan_dahil ? 'selected' : ''}>Yok</option>${(k.dahil_urun_ids || []).length ? `<option value="d" ${k.vergi_detay?.beyan_dahil ? 'selected' : ''}>Eviyeyle tek beyan</option>` : ''}</select></td>
         <td class="r" data-l="kg / adet"><input class="input vh-kg" inputmode="decimal" style="width:90px;padding:6px 8px;text-align:right" value="${fv(k.gozetim_kg)}" placeholder="kg"></td>
         <td class="r" data-l="GV %"><input class="input vh-gv" inputmode="decimal" style="width:80px;padding:6px 8px;text-align:right" value="${fv(g.gv)}" placeholder="%"></td>
         <td class="r" data-l="İGV %"><input class="input vh-igv" inputmode="decimal" style="width:80px;padding:6px 8px;text-align:right" value="${fv(g.igv)}" placeholder="%"></td></tr>`; }).join('')}
@@ -6505,16 +6523,18 @@ async function vergiHesapla(c, kal, plan, kur0) {
       const hesap = () => {
         E('#vh-df').style.display = E('#vh-tk').value === 'Tarih' ? '' : 'none';
         E('#vh-gf').style.display = E('#vh-tk').value === 'Tarih' ? 'none' : '';
-        const kgMap = {}, gMap = {};
+        const kgMap = {}, gMap = {}, bMap = {};
         $$('.vh-urun tr[data-k]', m.el).forEach((tr) => {
           const n = (c) => { const v = parseNum($(c, tr).value); return isNaN(v) ? null : v; };
-          const goz = $('.vh-goz', tr).value === '1';
-          $('.vh-kg', tr).disabled = !goz;
+          const sv = $('.vh-goz', tr).value, goz = sv === '1', bd = sv === 'd';
+          $('.vh-kg', tr).disabled = !goz; $('.vh-gv', tr).disabled = bd; $('.vh-igv', tr).disabled = bd;
           kgMap[tr.dataset.k] = goz ? n('.vh-kg') : null;
-          gMap[tr.dataset.k] = { gozetim: goz, gv: n('.vh-gv'), igv: n('.vh-igv') };
+          bMap[tr.dataset.k] = bd;
+          gMap[tr.dataset.k] = bd ? {} : { gozetim: goz, gv: n('.vh-gv'), igv: n('.vh-igv') }; // tek beyanda urun kartindaki oranlar degismez
         });
-        const ctx = { R, kg: kgMap, fob, kat: iKat, navlun: parseNum(E('#vh-n').value) || 0, sigorta: parseNum(E('#vh-s').value) || 0, kdv: parseNum(E('#vh-kdv').value) || 0, kur: parseNum(E('#vh-k').value) };
+        const ctx = { R, kg: kgMap, beyan: bMap, fob, kat: iKat, navlun: parseNum(E('#vh-n').value) || 0, sigorta: parseNum(E('#vh-s').value) || 0, kdv: parseNum(E('#vh-kdv').value) || 0, kur: parseNum(E('#vh-k').value) };
         if (!(ctx.kur > 0)) { E('#vh-out').innerHTML = '<p class="small" style="color:var(--red)">Gümrük kurunu girin.</p>'; son = null; return; }
+        ctx.ekCif = beyanEkCif(kal, ctx);
         const rs = kal.map((k) => ({ k, r: vergiKalem({ ...k, urunler: { ...k.urunler, gumruk: { ...(k.urunler?.gumruk || {}), ...gMap[k.id] } } }, ctx) }));
         const ekTL = Math.max(0, parseNum(E('#vh-ke').value) || 0); kdvEkDagit(rs, ekTL, ctx.kur);
         const T = (f) => rs.reduce((a, { r }) => a + f(r) * r.Q, 0);
@@ -6524,7 +6544,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
         E('#vh-out').innerHTML = `
           ${eksik.length ? `<p class="small" style="color:var(--orange)">Eksik gümrük bilgisi: ${eksik.map(esc).join(', ')}. Vergi eksik çıkar; ürün kartındaki “İthalat / gümrük bilgileri”nden girin.</p>` : ''}
           <div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Adet</th><th class="r">CIF / adet</th><th class="r">Gözetim kıymeti</th><th class="r">GV + İGV / adet</th><th class="r">KDV / adet</th><th class="r">İndirilemeyen KDV</th><th class="r">Maliyete eklenen / adet</th></tr></thead>
-          <tbody>${rs.map(({ k, r }) => `<tr><td class="w"><b>${esc(k.urunler?.ad)}</b> <span class="badge ${r.gozVar ? 'b-blue' : ''}">${r.gozVar ? `gözetimli${r.kg ? ` · ${fmtN(r.kg)} kg` : ''}` : 'gözetimsiz'}</span>${r.fark > 0 ? `<div class="tiny">kıymet ${fmtPB(r.kiymet, c.para_birimi)} · gözetim farkı ${fmtPB(r.fark, c.para_birimi)}</div>` : ''}</td>
+          <tbody>${rs.map(({ k, r }) => `<tr><td class="w"><b>${esc(k.urunler?.ad)}</b> <span class="badge ${r.gozVar ? 'b-blue' : ''}">${r.beyanDahil ? 'eviyeyle tek beyan · ayrı vergi yok' : r.gozVar ? `gözetimli${r.kg ? ` · ${fmtN(r.kg)} kg` : ''}` : 'gözetimsiz'}</span>${r.fark > 0 ? `<div class="tiny">kıymet ${fmtPB(r.kiymet, c.para_birimi)} · gözetim farkı ${fmtPB(r.fark, c.para_birimi)}</div>` : ''}</td>
             <td class="r" data-l="Adet">${fmtN(r.Q)}</td><td class="r" data-l="CIF">${fmtPB(r.cif, c.para_birimi)}</td><td class="r" data-l="Gözetim">${r.gozetim ? fmtPB(r.gozetim, c.para_birimi) : '–'}</td>
             <td class="r" data-l="GV+İGV">${fmtTL((r.gv + r.igv) * ctx.kur)}</td><td class="r" data-l="KDV">${fmtTL(r.kdv * ctx.kur)}</td><td class="r" data-l="İndirilemeyen">${r.indirilemez ? fmtTL(r.indirilemez * ctx.kur) : '–'}</td>
             <td class="r" data-l="Maliyete"><b>${fmtTL(r.birimVergiTL)}</b></td></tr>`).join('')}</tbody></table></div>
@@ -6565,7 +6585,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
               if (JSON.stringify(eskiG) !== JSON.stringify(yeni)) await api.update('urunler', `id=eq.${k.urun_id}`, { gumruk: yeni });
             }
             for (const { k, r } of rs) {
-              await api.update('cin_kalemler', `id=eq.${k.id}`, { ...(r.gozVar ? { gozetim_kg: r.kg || null } : {}), vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null,  kur: ctx.kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today() } });
+              await api.update('cin_kalemler', `id=eq.${k.id}`, { ...(r.gozVar ? { gozetim_kg: r.kg || null } : {}), vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null,  kur: ctx.kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today() } });
             }
             if (E('#vh-nsk')?.checked) {
               const ek = [['Navlun', ctx.navlun], ['Sigorta', ctx.sigorta]].filter(([, v]) => v > 0)
@@ -6836,12 +6856,13 @@ async function vergiOtomatik(cid) {
   const navP = plan.filter((p) => p.kategori === 'Navlun'), sigP = plan.filter((p) => p.kategori === 'Sigorta');
   const ctx = { R, kg: {}, fob, kat: iKat, kur, kdv: num(onceki.kdv ?? R.kdv ?? 20),
     navlun: navP.length ? navP.reduce((a, p) => a + dvz(p), 0) : num(onceki.navlun), sigorta: sigP.length ? sigP.reduce((a, p) => a + dvz(p), 0) : num(onceki.sigorta) };
+  ctx.ekCif = beyanEkCif(kal, ctx);
   const rs = kal.map((k) => ({ k, r: vergiKalem(k, ctx) }));
   const ekTL = vergiEkTL(onceki, plan, kur), ekElle = onceki.kdv_ek_elle ?? null; kdvEkDagit(rs, ekTL, kur);
   const T = (f) => rs.reduce((a, { r }) => a + f(r) * r.Q, 0);
   const gv = T((r) => r.gv) * kur, igv = T((r) => r.igv) * kur, kdv = T((r) => r.kdv) * kur, ind = T((r) => r.indirilemez) * kur, kdvEk = T((r) => r.kdvEk) * kur;
   for (const { k, r } of rs) {
-    await api.update('cin_kalemler', `id=eq.${k.id}`, { vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null, kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today(), otomatik: true } });
+    await api.update('cin_kalemler', `id=eq.${k.id}`, { vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null, kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today(), otomatik: true } });
   }
   const r2 = (x) => Math.round(x * 100) / 100;
   const yeni = { 'Gümrük vergisi': { tutar: r2(gv + igv), aciklama: `GV ${fmtTL(gv)} + İGV ${fmtTL(igv)} · kur ${fmtN(kur)}` },
@@ -9681,7 +9702,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.08';
+const APP_V = '3.09';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
