@@ -5545,6 +5545,13 @@ async function viewCinDetay(id) {
   const vergiVar = plan.some((p) => p.kaynak === 'vergi');
   const vergiEski0 = vergiVar ? kal.filter((k) => { const v = k.vergi_detay; const eq = num(k.miktar) - num(k.devreden); if (eq <= 0) return false; if (!v || !v.kur) return true; if (v.adet !== undefined && v.adet !== null) return Math.abs(num(v.adet) - eq) > 0.0001; return num(k.devreden) > 0; }) : [];
   if (vergiEski0.length && !state.ui.vergiOto?.[id]) { (state.ui.vergiOto ||= {})[id] = true; try { if (await vergiOtomatik(+id)) { toast('Ürünler değiştiği için gümrük vergisi ve ödeme takvimi güncellendi', 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi otomatik', e); } }
+  // vergi odenmeden / teslimden once TCMB kuru degistiyse gumruk vergisi guncel kurla yeniden hesaplanir
+  if (vergiVar && c.para_birimi !== 'TRY') { try { await cache.ayarlar(); } catch {} }
+  const vk0 = vergiVar && !vergiEski0.length ? vergiKuru(c, kal, plan) : null;
+  if (vk0 && !vk0.sabit && vk0.tcmb > 0 && vk0.kayitli > 0 && Math.abs(vk0.kayitli - vk0.tcmb) > 0.00005 && !state.ui.vergiKur?.[`${id}:${vk0.tcmb}`]) {
+    (state.ui.vergiKur ||= {})[`${id}:${vk0.tcmb}`] = true;
+    try { if (await vergiOtomatik(+id)) { toast(`Gümrük vergisi güncel TCMB kuruyla (${fmtK(vk0.tcmb)}) yeniden hesaplandı`, 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi kur', e); }
+  }
   const vergiEski = vergiEski0;
   // adet ozeti ve sifon (dahil) kontrolu
   const eqK = (k) => num(k.miktar) - num(k.devreden);
@@ -6420,12 +6427,24 @@ function vergiKalem(k, ctx) {
   return r;
 }
 
+/* gumruk vergisi kuru: vergi odenene / siparis teslim alinana kadar guncel TCMB kuru (kur degistikce vergi otomatik yenilenir);
+   vergi odendikten ya da teslimden sonra son hesapta kullanilan kur sabit kalir */
+function vergiKuru(c, kal, plan) {
+  const kayitli = num(kal.find((k) => k.vergi_detay?.kur)?.vergi_detay.kur);
+  const sabit = c.durum === 'Teslim Alındı' || c.durum === 'İptal' || plan.some((p) => p.kaynak === 'vergi' && p.odendi);
+  const tcmb = c.para_birimi === 'TRY' ? 1 : tcmbKur(c.para_birimi);
+  return { kur: sabit ? (kayitli || num(c.kur) || tcmb) : (tcmb || kayitli || num(c.kur)), kayitli, tcmb, sabit };
+}
+
 async function vergiHesapla(c, kal, plan, kur0) {
   const ayar = await cache.ayarlar();
   const R = ayar.ithalat || {};
   if (!kal.length) return toast('Önce ürün ekleyin', 'err');
   const iKat = cinKat(c), fob = kal.reduce((a, k) => a + (num(k.miktar) - num(k.devreden)) * num(k.birim_fiyat) * (k.kaynak_kalem_id ? 1 : iKat), 0);
-  const kurV = num(kal.find((k) => k.vergi_detay?.kur)?.vergi_detay.kur) || c.kur || kur0 || num(sonKur(c.para_birimi)) || ''; // once son vergi hesabinda kullanilan gumruk kuru
+  if (c.para_birimi !== 'TRY') await tcmbKurTaze(c.para_birimi); // en guncel TCMB kuru
+  const vk = vergiKuru(c, kal, plan);
+  const kurV = vk.kur || kur0 || num(sonKur(c.para_birimi)) || ''; // teslim / odeme oncesi guncel TCMB, sonra sabit kur
+  const kurT = state?.ayarlar?.doviz_kur?.tarih;
   const dvz = (p) => (p.para_birimi === c.para_birimi ? num(p.tutar_hesap) : p.para_birimi === 'TRY' && kurV ? num(p.tutar_hesap) / num(kurV) : num(p.tutar_hesap) * (num(p.kur || sonKur(p.para_birimi)) || 0) / (num(kurV) || 1));
   const nav = plan.filter((p) => p.kategori === 'Navlun').reduce((a, p) => a + dvz(p), 0);
   const sig = plan.filter((p) => p.kategori === 'Sigorta').reduce((a, p) => a + dvz(p), 0);
@@ -6438,7 +6457,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
     body: `<p class="small muted" style="margin-top:0">CIF = FOB + navlun + sigorta. Gözetimli üründe gümrük kıymeti gözetim kıymeti ile CIF’in büyüğüdür, gözetimsizde CIF’tir. GV, İGV ve gözetim farkına düşen <b>indirilemeyen KDV</b> ürün maliyetine eklenir; indirilebilir KDV eklenmez. Oranlar ürün kartından gelir.</p>
       ${elle.length ? `<p class="small" style="color:var(--orange)">Bu siparişte elle girilmiş ${elle.map((p) => esc(p.kategori)).join(', ')} kalemi var. Çift sayılmaması için hesaplamadan sonra onları silin.</p>` : ''}
       <div class="grid3">
-        <div class="field"><label>Gümrük kuru (1 ${c.para_birimi} = ? ₺)</label><input class="input" id="vh-k" inputmode="decimal" value="${kurV ? fmtN(kurV) : ''}"></div>
+        <div class="field"><label>Gümrük kuru (1 ${c.para_birimi} = ? ₺)</label><input class="input" id="vh-k" inputmode="decimal" value="${kurV ? fmtK(kurV) : ''}">${c.para_birimi !== 'TRY' ? `<div class="hint">${vk.sabit ? `Vergi ödendi / sipariş teslim alındı: son hesaptaki kur sabit${vk.tcmb ? ` (TCMB bugün ${fmtK(vk.tcmb)})` : ''}` : `Güncel TCMB kuru${kurT ? ' ' + esc(String(kurT).includes('-') ? fmtD(kurT) : kurT) : ''}; vergi ödenene kadar kur değiştikçe vergi otomatik güncellenir`}</div>` : ''}</div>
         <div class="field"><label>Navlun (${pb})</label><input class="input" id="vh-n" inputmode="decimal" value="${nav ? fmtN(Math.round(nav * 100) / 100) : ''}"></div>
         <div class="field"><label>Sigorta (${pb})</label><input class="input" id="vh-s" inputmode="decimal" value="${sig ? fmtN(Math.round(sig * 100) / 100) : ''}"></div>
       </div>
@@ -6787,8 +6806,9 @@ async function vergiOtomatik(cid) {
   const eski = plan.filter((p) => p.kaynak === 'vergi');
   if (!c || !eski.length || !kal.length) return false;
   const onceki = kal.find((k) => k.vergi_detay?.kur)?.vergi_detay;
-  const kur = num(onceki?.kur); if (!(kur > 0)) return false;
+  if (!onceki) return false;
   const R = (await cache.ayarlar()).ithalat || {};
+  const kur = vergiKuru(c, kal, plan).kur; if (!(kur > 0)) return false; // odeme / teslim oncesi guncel TCMB kuru
   const iKat = cinKat(c), fob = kal.reduce((a, k) => a + (num(k.miktar) - num(k.devreden)) * num(k.birim_fiyat) * (k.kaynak_kalem_id ? 1 : iKat), 0);
   const dvz = (p) => (p.para_birimi === c.para_birimi ? num(p.tutar_hesap) : p.para_birimi === 'TRY' ? num(p.tutar_hesap) / kur : num(p.tutar_hesap) * (num(p.kur) || guncelKur(p.para_birimi) || kur) / kur);
   const navP = plan.filter((p) => p.kategori === 'Navlun'), sigP = plan.filter((p) => p.kategori === 'Sigorta');
@@ -9638,7 +9658,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.06';
+const APP_V = '3.07';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
