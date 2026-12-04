@@ -15,6 +15,7 @@
 //  POST {islem:"talep_iptal", t, id}                 -> onay bekleyen talebini iptal eder
 //  POST {islem:"ekstre", t}                         -> cari hareketleri (R + GR birlesik), birlesik yuruyen bakiye
 //  POST {islem:"odeme", t}                          -> kartla odeme sayfasi (odeme.html) anahtari (odeme GR hesabina duser)
+//  POST {islem:"makbuzlar", t}                     -> portaldan kartla yapilan odemelerin makbuz bilgileri (son 30; PayTR'den donuste makbuz)
 //  POST {islem:"sifre", t, eski, yeni}               -> { t } (yeni oturum anahtari)
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -240,6 +241,19 @@ Deno.serve(async (req) => {
         await rest(`odeme_linkleri?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ max_taksit: ist.max_taksit, bakiye_goster: ist.bakiye_goster, aktif: true }) });
       }
       return json({ token: l.token });
+    }
+
+    if (b.islem === "makbuzlar") {
+      if (!y.kart_odeme) return yok();
+      // PayTR link odemesinden sonra musteri bizim sayfaya donmez; makbuzlar portalda gosterilir
+      const ls = await rest(`odeme_linkleri?select=id&cari_id=eq.${c.id}&ad=like.${encodeURIComponent("Bayi portalı #*")}`);
+      const ids = ls.map((x: Record<string, any>) => x.id);
+      const od = ids.length ? await rest(`odeme_link_odemeleri?select=callback_id,tutar,toplam,taksit,makbuz_no,odeme_zamani,merchant_oid,paytr_islemler(kart_marka,kart_no,taksit)&link_id=in.(${ids.join(",")})&durum=eq.${encodeURIComponent("Ödendi")}&order=odeme_zamani.desc&limit=30`) : [];
+      const a = await ayar();
+      return json({ firma: (a.firma_adi || "").trim(), unvan: c.unvan, makbuzlar: od.map((o: Record<string, any>) => {
+        const p = o.paytr_islemler || {};
+        return { no: o.makbuz_no, zaman: o.odeme_zamani, tutar: n(o.tutar), toplam: n(o.toplam ?? o.tutar), taksit: p.taksit ?? o.taksit ?? null, kart: [p.kart_marka, p.kart_no].filter(Boolean).join(" · "), siparis: o.merchant_oid || "" };
+      }) });
     }
 
     if (b.islem === "sifre") {

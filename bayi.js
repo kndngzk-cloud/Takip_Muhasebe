@@ -102,6 +102,7 @@
     if (!sekmeler.length) { $('#view').innerHTML = '<div class="card empty">Hesabınıza henüz bir yetki tanımlanmamış. Lütfen firmamızla iletişime geçin.</div>'; return; }
     if (!sekmeler.some((s) => s[0] === sekme)) sekme = sekmeler[0][0];
     ciz();
+    odemeKontrol();
   }
   let cizNo = 0; // hizli sekme degisiminde gec gelen cevap yeni ekranin uzerine yazmasin
   const eski = (no) => no !== cizNo;
@@ -373,23 +374,62 @@
   }
 
   /* ---------- Ödeme (PayTR, odeme.html) ---------- */
+  // PayTR odeme sayfasindan musteriyi geri getirme imkani yok: odeme baslatilinca isaret konur,
+  // musteri portala donunce (ya da portali yeniden acinca) yeni odeme aranir ve makbuzu gosterilir.
+  const OD_BEK = () => `bayi_od_bek_${bilgi?.kullanici || ''}`;
+  const odBekOku = () => { try { const v = JSON.parse(localStorage.getItem(OD_BEK()) || 'null'); return v && Date.now() - v.ts < 3 * 3600e3 ? v : null; } catch { return null; } };
+  const odBekYaz = (v) => { try { v ? localStorage.setItem(OD_BEK(), JSON.stringify(v)) : localStorage.removeItem(OD_BEK()); } catch { /* */ } };
+  let makbuzVeri = null;
+  const makbuzGetir = async () => (makbuzVeri = await cagir({ islem: 'makbuzlar' }));
+  const fmtZm = (iso) => (window.MAKBUZ ? window.MAKBUZ.zamanYaz(iso) : fmtZ(iso));
+  const makbuzIndir = (m, btn) => window.MAKBUZ?.indir(m, makbuzVeri?.firma || bilgi.firma, makbuzVeri?.unvan || bilgi.cari.unvan, btn);
+  const indirIk = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
+  function basariGoster(m) {
+    modal({ title: 'Ödemeniz alındı', body: `<p style="font-size:16px;margin:0 0 6px">✓ <b>${tl(m.tutar)}</b> cari hesabınıza işlendi.</p><p class="small" style="margin:0">Makbuz No ${esc(m.no ?? '')} · ${esc(fmtZm(m.zaman))}</p>`,
+      foot: `<button class="btn" data-close>Kapat</button><button class="btn green" id="mk-son">${indirIk} Makbuzu indir (PDF)</button>`,
+      onMount: (md) => { $('#mk-son', md.el).onclick = (e) => makbuzIndir(m, e.currentTarget); } });
+  }
+  let odKontrolNo = 0;
+  async function odemeKontrol() {
+    const bek = odBekOku(); if (!bek || !bilgi?.yetkiler?.kart_odeme) return;
+    const no = ++odKontrolNo;
+    for (let i = 0; i < 8 && no === odKontrolNo; i++) {
+      let d; try { d = await makbuzGetir(); } catch { d = null; }
+      const m = d?.makbuzlar?.find((x) => x.zaman && new Date(x.zaman).getTime() > bek.ts - 60e3 && !(bek.goruldu || []).includes(x.no));
+      if (m) { odBekYaz(null); if (sekme === 'odeme') { cizNo++; odemeCiz(); } basariGoster(m); return; }
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') odemeKontrol(); });
+  window.addEventListener('pageshow', () => odemeKontrol());
   async function odemeAc(e) {
     const b = e?.currentTarget; if (b) b.disabled = true;
     const w = window.open('', '_blank');
-    try { const r = await cagir({ islem: 'odeme' }); const url = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}odeme#${r.token}`; if (w) w.location = url; else location.href = url; }
+    try {
+      const r = await cagir({ islem: 'odeme' });
+      odBekYaz({ ts: Date.now(), goruldu: (makbuzVeri?.makbuzlar || []).map((x) => x.no) });
+      const url = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}odeme#${r.token}`; if (w) w.location = url; else location.href = url;
+    }
     catch (err) { if (w) w.close(); toast(err.message, 'err'); }
     if (b) b.disabled = false;
   }
-  function odemeCiz() {
-    const y = bilgi.yetkiler, v = bilgi.bakiye;
+  async function odemeCiz() {
+    const y = bilgi.yetkiler, v = bilgi.bakiye, no = cizNo;
     const bk = v === null || v === undefined ? '' : `<div class="l">Cari hesap · ${v > 0.005 ? 'borcunuz' : v < -0.005 ? 'alacağınız' : 'borç yok'}</div><div class="v">${tl(Math.abs(v))}</div>`;
     $('#view').innerHTML = `<div class="card">
         <h3 style="margin:0 0 6px">Kredi kartı ile ödeme</h3>
         <p class="small" style="margin:0 0 12px">Ödemeniz güvenli PayTR ödeme sayfasında alınır ve cari hesabınıza otomatik işlenir.${y.max_taksit > 1 ? ` ${y.max_taksit} taksite kadar ödeyebilirsiniz.` : ''}</p>
         <div class="stat" style="margin-bottom:10px">${bk}
           <button class="btn green" id="o-ode" style="width:100%;margin-top:8px;font-size:16px;padding:12px">${ik('kart')} Ödeme sayfasını aç</button></div>
-        <p class="tiny" style="margin:10px 0 0">Ödeme sayfası yeni sekmede açılır; tutarı orada yazarsınız. Ödeme tamamlanınca makbuzunuz görünür.</p></div>`;
+        <p class="tiny" style="margin:10px 0 0">Ödeme sayfası yeni sekmede açılır; tutarı orada yazarsınız. Ödemeyi tamamlayınca bu portala dönün: makbuzunuz burada, “Ödemeleriniz ve makbuzlar” bölümünde olur.</p></div>
+      <div class="section-title">Ödemeleriniz ve makbuzlar</div><div class="list" id="o-mk"><div class="empty">Yükleniyor…</div></div>`;
     $('#o-ode').onclick = (e) => odemeAc(e);
+    let d; try { d = await makbuzGetir(); } catch (e) { if (!eski(no)) $('#o-mk').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    if (eski(no)) return;
+    $('#o-mk').innerHTML = d.makbuzlar.length ? d.makbuzlar.map((m, i) => `<div class="row" style="cursor:default"><div class="main-col"><div class="t">${tl(m.tutar)}</div>
+        <div class="st">${esc(fmtZm(m.zaman))} · Makbuz No ${esc(m.no ?? '')}${Number(m.taksit) > 1 ? ` · ${m.taksit} taksit` : ''}</div></div>
+        <div class="end"><button class="btn sm" data-mk="${i}">${indirIk} Makbuz</button></div></div>`).join('') : '<div class="empty">Henüz kartla ödeme yapılmadı.</div>';
+    $$('#o-mk [data-mk]').forEach((x) => (x.onclick = (e) => makbuzIndir(d.makbuzlar[+x.dataset.mk], e.currentTarget)));
   }
 
   tOku() ? ana() : giris();
