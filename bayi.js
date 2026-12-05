@@ -384,6 +384,7 @@
   const fmtZm = (iso) => (window.MAKBUZ ? window.MAKBUZ.zamanYaz(iso) : fmtZ(iso));
   // makbuz.js yuklenmemisse (eski onbellekteki sayfa) burada yuklenir; sessizce hicbir sey olmamasi engellenir
   const makbuzModul = () => window.MAKBUZ ? Promise.resolve(window.MAKBUZ) : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'musteri/makbuz.js?v=' + Date.now(); sc.onload = () => (window.MAKBUZ ? ok(window.MAKBUZ) : no(new Error('makbuz modülü yok'))); sc.onerror = () => no(new Error('makbuz.js yüklenemedi')); document.head.appendChild(sc); });
+  window.MAKBUZ_SUNUCU = async (no, pdf) => (await cagir({ islem: 'makbuz_pdf', no, pdf })).url;
   const makbuzIndir = (m) => makbuzModul().then((M) => M.goster(m, makbuzVeri?.firma || bilgi.firma, makbuzVeri?.unvan || bilgi.cari.unvan))
     .catch((e) => { window.HATA_BILDIR?.('makbuz/modul', e); toast('Makbuz açılamadı. Sayfayı yenileyip tekrar deneyin.', 'err'); });
   const indirIk = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';

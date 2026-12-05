@@ -36,6 +36,7 @@
     $('#alt').innerHTML = `${firma ? `<b>${esc(firma)}</b>` : ''}${parca.length ? `<div class="il">${parca.join('')}</div>` : ''}<div style="margin-top:6px">Ödemeler PayTR Ödeme ve Elektronik Para Kuruluşu altyapısıyla alınır.</div>`;
   };
 
+  window.MAKBUZ_SUNUCU = async (no, pdf) => (await cagir({ islem: 'makbuz_pdf', no, pdf })).url;
   const makbuzIndir = (m, firma, unvan) => { try { window.MAKBUZ.goster(m, firma, unvan); } catch (e) { window.HATA_BILDIR?.('makbuz/modul', e); alert('Makbuz açılamadı. Sayfayı yenileyip tekrar deneyin.'); } };
   const zamanYaz = (iso) => (window.MAKBUZ ? window.MAKBUZ.zamanYaz(iso) : String(iso || '').slice(0, 16).replace('T', ' '));
   const indirIkon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';

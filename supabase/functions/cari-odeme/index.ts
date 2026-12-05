@@ -5,6 +5,7 @@
 // "Müşteri" ise musteri taksit sayisini bizim sayfada secer; tutar o taksitin komisyonuyla brutlenir
 // (odenecek = tutar / (1 - oran)), cariye yine musterinin yazdigi tutar duser.
 //  POST JSON {islem:"durum", t, cb}      -> o odeme denemesinin durumu (odendiyse makbuz bilgisiyle)
+//  POST JSON {islem:"makbuz_pdf", t, no, pdf} -> makbuz PDF'i kaydedilir, 30 gunluk indirme baglantisi doner (sadece bu linkin makbuzu)
 //  POST form (PayTR bildirimi)           -> hash dogrulanir, basariliysa tahsilat cariye duser, "OK" doner
 // PayTR magaza bilgileri entegrasyonlar tablosundaki "PayTR" (487386) kaydindan okunur.
 
@@ -56,6 +57,22 @@ const makbuzBilgi = (o: Record<string, any>) => {
   return { no: o.makbuz_no, zaman: o.odeme_zamani, tutar: Number(o.tutar), toplam: Number(o.toplam ?? o.tutar), taksit: p.taksit ?? o.taksit ?? null,
     kart: [p.kart_marka, p.kart_no].filter(Boolean).join(" · "), siparis: o.merchant_oid || "" };
 };
+
+// Musteri makbuz PDF'i (telefonda uretilir) depoya yazilir; musteriye gercek bir https baglantisi verilir
+// (iPhone / WhatsApp ici tarayicida blob baglantilari ve paylasim penceresi acilmayabildigi icin).
+async function makbuzPdfKaydet(yol: string, ad: string, b64: unknown): Promise<string> {
+  if (typeof b64 !== "string" || b64.length > 4_000_000 || !/^[A-Za-z0-9+/=]+$/.test(b64)) throw new Error("gecersiz pdf");
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error("gecersiz pdf"); // %PDF
+  const SH = { apikey: KEY, Authorization: `Bearer ${KEY}` };
+  const up = await fetch(`${URL_}/storage/v1/object/makbuzlar/${yol}`, { method: "POST", headers: { ...SH, "Content-Type": "application/pdf", "x-upsert": "true", "cache-control": "no-cache" }, body: bytes });
+  if (!up.ok) throw new Error(`depo: ${up.status} ${(await up.text()).slice(0, 200)}`);
+  const sg = await fetch(`${URL_}/storage/v1/object/sign/makbuzlar/${yol}`, { method: "POST", headers: { ...SH, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 30 * 86400 }) });
+  const j = await sg.json().catch(() => ({}));
+  if (!sg.ok || !j.signedURL) throw new Error(`imza: ${sg.status}`);
+  return `${URL_}/storage/v1${j.signedURL}`;
+}
 
 /* ---------------- PayTR bildirimi ---------------- */
 async function bildirim(req: Request) {
@@ -110,7 +127,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const l = await linkGetir(body.t);
     if (!l) return json({ hata: "Ödeme linki bulunamadı. Linki size gönderen firmayla iletişime geçin." }, 404);
-    if (!l.aktif && body.islem !== "durum") return json({ hata: "Bu ödeme linki kapatılmış. Yeni link için firmayla iletişime geçin." }, 410);
+    if (!l.aktif && body.islem !== "durum" && body.islem !== "makbuz_pdf") return json({ hata: "Bu ödeme linki kapatılmış. Yeni link için firmayla iletişime geçin." }, 410);
     const [c] = await rest(`v_cariler?select=unvan,eposta,bakiye_r,bakiye_gr&id=eq.${l.cari_id}`);
     const [ay] = await rest("ayarlar?select=firma_adi,odeme_link&id=eq.1").catch(() => [null]);
     const firma = (ay?.firma_adi || "").trim();
@@ -145,6 +162,14 @@ Deno.serve(async (req) => {
       const [o] = await rest(`odeme_link_odemeleri?select=${ODEME_SEC}&link_id=eq.${l.id}&callback_id=eq.${body.cb}`);
       if (!o) return json({ durum: "Yok" });
       return json({ durum: o.durum, ...(o.durum === "Ödendi" ? { makbuz: makbuzBilgi(o), firma, unvan: c?.unvan || "" } : {}) });
+    }
+
+    if (body.islem === "makbuz_pdf") {
+      const no = Math.round(Number(body.no) || 0);
+      const [o] = no > 0 ? await rest(`odeme_link_odemeleri?select=id&link_id=eq.${l.id}&makbuz_no=eq.${no}&durum=eq.${encodeURIComponent("Ödendi")}`) : [];
+      if (!o) return json({ hata: "Makbuz bulunamadı." }, 404);
+      try { return json({ url: await makbuzPdfKaydet(`${l.cari_id}/Makbuz-${no}.pdf`, `Makbuz-${no}.pdf`, body.pdf) }); }
+      catch (e) { console.error("makbuz_pdf", e); return json({ hata: "Makbuz kaydedilemedi." }, 400); }
     }
 
     if (body.islem === "ode") {

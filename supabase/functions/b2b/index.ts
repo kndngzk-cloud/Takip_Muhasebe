@@ -18,6 +18,7 @@
 //  POST {islem:"makbuzlar", t}                     -> portaldan kartla yapilan odemelerin makbuz bilgileri (son 30; PayTR'den donuste makbuz)
 //  POST {islem:"hata", t?, sayfa, kaynak, mesaj, yigin, adres} -> musteri ekranindaki hatayi istemci_hatalari'na yazar (oturum gerekmez;
 //       saatte en fazla 100 kayit). Ayni hata 6 saat icinde ilk kez geliyorsa yoneticiye anlik bildirim gider.
+//  POST {islem:"makbuz_pdf", t, no, pdf}            -> makbuz PDF'i (base64) kaydedilir, 30 gunluk indirme baglantisi doner (sadece kendi makbuzu)
 //  POST {islem:"sifre", t, eski, yeni}               -> { t } (yeni oturum anahtari)
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -82,6 +83,22 @@ async function katalog(cariId: number, y: Yetki, a: Record<string, any>) {
     liste.push({ id: u.id, kod: u.kod || "", ad: u.ad, kategori: u.kategori || "", birim: u.birim || "Adet", fiyat, pb, doviz_fiyat: doviz, kur: pb === "TRY" ? null : k, ozel, kosul: m?.odeme_kosulu || "", stok });
   }
   return liste;
+}
+
+// Musteri makbuz PDF'i (telefonda uretilir) depoya yazilir; musteriye gercek bir https baglantisi verilir
+// (iPhone / WhatsApp ici tarayicida blob baglantilari ve paylasim penceresi acilmayabildigi icin).
+async function makbuzPdfKaydet(yol: string, ad: string, b64: unknown): Promise<string> {
+  if (typeof b64 !== "string" || b64.length > 4_000_000 || !/^[A-Za-z0-9+/=]+$/.test(b64)) throw new Error("gecersiz pdf");
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error("gecersiz pdf"); // %PDF
+  const SH = { apikey: KEY, Authorization: `Bearer ${KEY}` };
+  const up = await fetch(`${URL_}/storage/v1/object/makbuzlar/${yol}`, { method: "POST", headers: { ...SH, "Content-Type": "application/pdf", "x-upsert": "true", "cache-control": "no-cache" }, body: bytes });
+  if (!up.ok) throw new Error(`depo: ${up.status} ${(await up.text()).slice(0, 200)}`);
+  const sg = await fetch(`${URL_}/storage/v1/object/sign/makbuzlar/${yol}`, { method: "POST", headers: { ...SH, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 30 * 86400 }) });
+  const j = await sg.json().catch(() => ({}));
+  if (!sg.ok || !j.signedURL) throw new Error(`imza: ${sg.status}`);
+  return `${URL_}/storage/v1${j.signedURL}`;
 }
 
 Deno.serve(async (req) => {
@@ -277,6 +294,16 @@ Deno.serve(async (req) => {
         const p = o.paytr_islemler || {};
         return { no: o.makbuz_no, zaman: o.odeme_zamani, tutar: n(o.tutar), toplam: n(o.toplam ?? o.tutar), taksit: p.taksit ?? o.taksit ?? null, kart: [p.kart_marka, p.kart_no].filter(Boolean).join(" · "), siparis: o.merchant_oid || "" };
       }) });
+    }
+
+    if (b.islem === "makbuz_pdf") {
+      const no = Math.round(n(b.no));
+      const ls = await rest(`odeme_linkleri?select=id&cari_id=eq.${c.id}`);
+      const ids = ls.map((x: Record<string, any>) => x.id);
+      const [o] = ids.length && no > 0 ? await rest(`odeme_link_odemeleri?select=id&link_id=in.(${ids.join(",")})&makbuz_no=eq.${no}&durum=eq.${encodeURIComponent("Ödendi")}`) : [];
+      if (!o) return yok();
+      try { return json({ url: await makbuzPdfKaydet(`${c.id}/Makbuz-${no}.pdf`, `Makbuz-${no}.pdf`, b.pdf) }); }
+      catch (e) { console.error("makbuz_pdf", e); return json({ hata: "Makbuz kaydedilemedi." }, 400); }
     }
 
     if (b.islem === "sifre") {

@@ -92,10 +92,25 @@
         const img = E('img', 'width:100%;display:block;border:1px solid #e3e7ef;border-radius:10px;margin-bottom:12px;-webkit-touch-callout:default');
         img.alt = 'Makbuz'; img.src = cv.toDataURL('image/png');
         const dugmeler = E('div', 'display:grid;gap:8px');
+        // 1) gercek https baglanti (sayfa sunucuya kaydeder): her telefonda / uygulama ici tarayicida acilir
+        if (window.MAKBUZ_SUNUCU && m.no) {
+          const ind = E('a', BTN + ';background:#0f9d63;border-color:#0f9d63;color:#fff;opacity:.6;pointer-events:none', '⏳ PDF bağlantısı hazırlanıyor…');
+          ind.target = '_blank'; ind.rel = 'noopener';
+          dugmeler.appendChild(ind);
+          (async () => {
+            try {
+              const buf = new Uint8Array(await pdf.arrayBuffer()); let s = '';
+              for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+              const link = await window.MAKBUZ_SUNUCU(m.no, btoa(s));
+              if (!link) throw new Error('bağlantı yok');
+              ind.href = link; ind.style.opacity = '1'; ind.style.pointerEvents = 'auto'; ind.textContent = '⬇︎ PDF’i indir / aç';
+            } catch (e) { bildir('sunucu', e); ind.remove(); }
+          })();
+        }
         const paylasVar = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [dosya] }); } catch { return false; } })());
         const msj = E('div', 'min-height:1em;margin-top:8px;font-size:13.5px;color:#d63a3a;font-weight:600');
         if (paylasVar) {
-          const pb = E('button', BTN + ';background:#0f9d63;border-color:#0f9d63;color:#fff', '⬆︎ Paylaş / Dosyalara kaydet');
+          const pb = E('button', BTN + (window.MAKBUZ_SUNUCU ? '' : ';background:#0f9d63;border-color:#0f9d63;color:#fff'), '⬆︎ Paylaş / Dosyalara kaydet');
           pb.onclick = () => {
             msj.textContent = '';
             // beklemeden (dokunusun icinde) cagrilir: dosya hazir
@@ -107,7 +122,7 @@
           };
           dugmeler.appendChild(pb);
         }
-        const ac = E('a', BTN + (paylasVar ? '' : ';background:#0f9d63;border-color:#0f9d63;color:#fff'), '📄 PDF’i aç');
+        const ac = E('a', BTN + (paylasVar || window.MAKBUZ_SUNUCU ? '' : ';background:#0f9d63;border-color:#0f9d63;color:#fff'), '📄 PDF’i bu cihazda aç');
         ac.href = url; ac.target = '_blank'; ac.rel = 'noopener';
         if (!/iPad|iPhone|iPod/.test(navigator.userAgent)) ac.download = ad; // iPhone'da indirme yerine PDF goruntuleyicide acilir (oradan Paylas > Kaydet)
         dugmeler.appendChild(ac);
