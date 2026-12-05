@@ -1947,12 +1947,13 @@ function maliyetOzetHtml(mo) {
 const islemBadge = (h) => `<span class="badge ${h.tur === 'Giriş' ? 'b-green' : 'b-red'}">${esc(h.islem)}</span>`;
 async function viewUrunDetay(id) {
   topbar('Ürün', { back: true });
-  const [[u], har, bekK, yolK, mo] = await Promise.all([
+  const [[u], har, bekK, yolK, mo, mfU] = await Promise.all([
     api.get('v_stok', `select=*&id=eq.${id}`),
     api.get('stok_hareketleri', `select=*,siparisler(fis_no,cari_id,cariler(unvan)),cin_kalemler(cin_siparis_id,cin_siparisler(no,kod))&urun_id=eq.${id}&order=tarih.desc,id.desc&limit=1000`),
     api.get('siparis_kalemleri', `select=miktar,siparis_id,siparisler!inner(id,fis_no,tarih,durum,cari_id,cariler(unvan))&urun_id=eq.${id}&siparisler.durum=eq.Beklemede`).catch(() => []),
     api.get('cin_kalemler', `select=miktar,devreden,dahil_urun_ids,cin_siparis_id,cin_siparisler!inner(id,no,kod,durum,tahmini_varis,fabrikalar(ad))&urun_id=eq.${id}&cin_siparisler.durum=not.in.(${encodeURIComponent('"Teslim Alındı","İptal"')})`).catch(() => []),
-    isAdmin() ? api.rpc('urun_maliyet_oto', { p_urun_id: +id }).catch(() => null) : null
+    isAdmin() ? api.rpc('urun_maliyet_oto', { p_urun_id: +id }).catch(() => null) : null,
+    api.get('musteri_fiyatlari', `select=*,cariler(id,unvan,kod)&urun_id=eq.${id}&order=tarih.desc,id.desc`).catch(() => [])
   ]);
   const bekSip = Object.values(bekK.reduce((m, k) => { const x = (m[k.siparis_id] ||= { ...k.siparisler, adet: 0 }); x.adet += num(k.miktar); return m; }, {})).sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)));
   const yolC = Object.values(yolK.filter((k) => !(k.dahil_urun_ids || []).length && num(k.miktar) - num(k.devreden) > 0)
@@ -1986,9 +1987,24 @@ async function viewUrunDetay(id) {
     <div class="list">${bekSip.map((x) => `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">Fiş ${x.fis_no} · ${x.cari_id ? `<a href="#/cari/${x.cari_id}">${esc(x.cariler?.unvan || '')}</a>` : ''}</div><div class="st"><span>${fmtD(x.tarih)}</span></div></div><div class="end"><div class="amt">${fmtN(x.adet)} adet</div></div></div>`).join('')}</div>` : ''}
     ${yolC.length ? `<div class="section-title" id="u-yol">Yoldaki ithalatlar</div>
     <div class="list">${yolC.map((x) => `<div class="row" data-go="#/cin/${x.id}"><div class="main-col"><div class="t">${esc(cinNo(x.no, x.kod))} · ${esc(x.fabrikalar?.ad || '')}</div><div class="st">${cinBadge(x.durum)}${x.tahmini_varis ? `<span>tahmini varış ${fmtD(x.tahmini_varis)}</span>` : ''}</div></div><div class="end"><div class="amt">${fmtN(x.adet)} adet</div></div></div>`).join('')}</div>` : ''}
+    <div class="section-title" id="u-mf">Müşteriye özel fiyatlar${mfU.length ? ` <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ${mfU.length} cari</span>` : ''} <a href="#" id="umf-add">+ Cariye fiyat ata</a></div>
+    <div class="list">${mfU.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Cari</th><th class="r">Müşteri fiyatı</th><th class="r">Listeye göre</th><th>Koşul</th><th>Tarih</th><th></th></tr></thead>
+      <tbody>${mfU.map((x) => { const fark = x.para_birimi === 'TRY' && num(u.satis_fiyati) > 0 ? (num(x.fiyat) / num(u.satis_fiyati) - 1) * 100 : null; return `<tr><td class="w"><a href="#/cari/${x.cari_id}"><b>${esc(x.cariler?.unvan || '')}</b></a> <span class="tiny">${esc(x.cariler?.kod || '')}</span></td>
+        <td class="r" data-l="Fiyat"><b>${fmtPB(x.fiyat, x.para_birimi)}</b></td>
+        <td class="r tiny" data-l="Listeye göre">${fark === null ? '–' : `<span style="color:${fark < 0 ? 'var(--orange)' : 'var(--green)'}">${fark > 0 ? '+' : ''}${fmtN(Math.round(fark * 10) / 10)}%</span>`}</td>
+        <td class="small" data-l="Koşul">${esc(x.odeme_kosulu || '')}</td><td class="small" data-l="Tarih">${x.tarih ? fmtD(x.tarih) : ''}</td>
+        <td class="push" style="white-space:nowrap"><button class="icon-btn umf-ed" data-id="${x.id}">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn umf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : `<div class="empty">Bu ürün için cariye özel fiyat yok. Liste fiyatı: ${fmtTL(u.satis_fiyati)}</div>`}</div>
     <div class="section-title">Stok hareketleri</div>
     <div class="list">${hareketTable(har, false)}</div>`;
   $('#ed').onclick = () => urunForm(u, null, () => { cache.dirty('urunler'); render(); });
+  $('#umf-add').onclick = (e) => { e.preventDefault(); urunCariFiyat(u, null, mfU); };
+  $$('.umf-ed').forEach((b) => { b.onclick = () => urunCariFiyat(u, mfU.find((x) => x.id === +b.dataset.id), mfU); });
+  $$('.umf-del').forEach((b) => { b.onclick = async () => {
+    const x = mfU.find((y) => y.id === +b.dataset.id);
+    if (!await confirmBox('Özel fiyat silinsin mi?', `${esc(x?.cariler?.unvan || '')} · ${fmtPB(x?.fiyat, x?.para_birimi)}`, 'Sil', true)) return;
+    try { await api.del('musteri_fiyatlari', `id=eq.${b.dataset.id}`); toast('Silindi', 'ok'); render(); } catch (e) { fail(e); }
+  }; });
   bindRows($('#view'));
   $$('[data-kay]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); document.getElementById(a.dataset.kay)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
   $('#b-al').onclick = () => malAlisi(u);
@@ -3049,6 +3065,38 @@ function acilisBakiye(c = null) {
         } catch (err) { fail(err); }
       };
       try { await bindCariSec(m, c, (x) => { sel = x; }); } catch (e) { fail(e); }
+    }
+  });
+}
+
+/* urun detayindan cariye ozel fiyat atama / duzenleme (cari secilir, urun sabit) */
+function urunCariFiyat(u, x = null, mevcut = []) {
+  let sel = x ? { id: x.cari_id, unvan: x.cariler?.unvan } : null;
+  modal({
+    title: x ? 'Cari fiyatını düzenle' : 'Cariye fiyat ata',
+    body: `<div class="field"><label>Ürün</label><input class="input" value="${esc(u.ad)}" readonly style="background:var(--surface-2)"><div class="hint">Liste fiyatı ${fmtTL(u.satis_fiyati)}</div></div>
+      ${cariSecField(sel)}
+      <div class="grid3"><div class="field"><label>Fiyat (KDV hariç)</label><input class="input" id="uf-fy" inputmode="decimal" value="${x ? fmtN(x.fiyat) : ''}"><div class="hint" id="uf-h"></div></div>
+        <div class="field"><label>Para birimi</label><select class="input" id="uf-pb">${Object.keys(PB).map((k) => `<option value="${k}" ${k === (x?.para_birimi || 'TRY') ? 'selected' : ''}>${PB_AD[k]}</option>`).join('')}</select></div>
+        <div class="field"><label>Tarih</label><input class="input" type="date" id="uf-t" value="${today()}"></div></div>
+      <div class="field"><label>Ödeme koşulu / not</label><input class="input" id="uf-k" value="${esc(x?.odeme_kosulu || '')}" placeholder="Örn. 90 gün çek, nakliye hariç"></div>`,
+    foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="uf-ok">Kaydet</button>`,
+    onMount: async (m) => {
+      const fh = () => { const f = parseNum($('#uf-fy', m.el).value); $('#uf-h', m.el).innerHTML = $('#uf-pb', m.el).value === 'TRY' && f > 0 && num(u.satis_fiyati) > 0 ? `listeye göre ${fmtN(Math.round((f / num(u.satis_fiyati) - 1) * 1000) / 10)}%` : ''; };
+      $('#uf-fy', m.el).oninput = fh; $('#uf-pb', m.el).onchange = fh; fh();
+      $('#uf-ok', m.el).onclick = async (e) => {
+        if (!sel) return toast('Cari seçin', 'err');
+        const fy = parseNum($('#uf-fy', m.el).value);
+        if (isNaN(fy) || fy < 0) return toast('Fiyat girin', 'err');
+        try {
+          await busy(e.currentTarget, () => api.insert('musteri_fiyatlari', [{ cari_id: sel.id, urun_id: u.id, fiyat: fy, para_birimi: $('#uf-pb', m.el).value, tarih: $('#uf-t', m.el).value || today(), odeme_kosulu: $('#uf-k', m.el).value || null }], { upsert: true, onConflict: 'cari_id,urun_id' }));
+          m.close(); toast('Fiyat kaydedildi', 'ok'); render();
+        } catch (err) { fail(err); }
+      };
+      // secilen carinin bu urunde zaten ozel fiyati varsa alanlar onunla dolar (kaydedince guncellenir)
+      try { await bindCariSec(m, sel, (c) => { sel = c; const v = mevcut.find((y) => y.cari_id === c.id);
+        if (v) { $('#uf-fy', m.el).value = fmtN(v.fiyat); $('#uf-pb', m.el).value = v.para_birimi || 'TRY'; $('#uf-k', m.el).value = v.odeme_kosulu || ''; $('#x-ci', m.el).innerHTML += ` · <b>bu cariye zaten ${fmtPB(v.fiyat, v.para_birimi)} tanımlı</b>, kaydedince güncellenir`; }
+        fh(); }); } catch (err) { fail(err); }
     }
   });
 }
@@ -9707,7 +9755,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.13';
+const APP_V = '3.14';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
