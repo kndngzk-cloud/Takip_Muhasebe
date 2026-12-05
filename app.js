@@ -6448,7 +6448,7 @@ const TK_DURUM = ['Taslak', 'Gönderildi', 'Onaylandı', 'Reddedildi'];
 const TK_DURUM_CLS = { Taslak: '', 'Gönderildi': 'b-blue', 'Onaylandı': 'b-green', Reddedildi: 'b-red' };
 const TK_INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
 const TK_MARKA = { gradde: 'GRADDE', lama: 'LAMA' };
-const TK_FIRMA0 = { unvan: 'GRADDE Yapı Maden İth. İhr. Ltd. Şti.', web: 'www.gradde.com.tr', telefon: '+90 530 039 05 95' };
+const TK_FIRMA0 = { unvan: 'GRADDE YAPI MADEN İTH. İHR. SAN. TİC. LTD. ŞTİ.', adres: 'Bornova / İzmir', adres_en: 'Bornova, Izmir, Türkiye', web: 'www.gradde.com.tr', telefon: '+90 530 039 05 95', vergi_dairesi: 'Karşıyaka', vergi_no: '2060700208' };
 const TK_L = {
   tr: {
     baslik: 'FİYAT TEKLİFİ', belge: 'Fiyat teklifi', no: 'Teklif No', tarih: 'Tarih', gec: 'Geçerlilik', pb: 'Para Birimi', sayfa: 'Sayfa',
@@ -10609,7 +10609,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.33';
+const APP_V = '3.34';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
