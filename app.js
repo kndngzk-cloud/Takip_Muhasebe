@@ -6474,6 +6474,16 @@ const TK_SART = {
   tr: [['odeme', 'Ödeme şekli', 'Örn. %50 sipariş ile, %50 teslimden önce · Havale / EFT'], ['teslim', 'Teslim şekli', 'Örn. Depomuzdan teslim / Alıcı adresine teslim'], ['sure', 'Teslim süresi', 'Örn. Sipariş onayından itibaren 7 iş günü'], ['ambalaj', 'Ambalaj', 'Örn. Koli içinde']],
   en: [['yukleme', 'Yükleme limanı (Port of loading)', 'e.g. Mersin, Türkiye'], ['varis', 'Varış limanı (Port of discharge)', 'e.g. Jebel Ali, UAE'], ['odeme', 'Ödeme (Payment terms)', 'e.g. 30% T/T in advance, 70% against copy of B/L'], ['sure', 'Teslim süresi (Delivery time)', 'e.g. 30 days after receipt of advance payment'], ['mense', 'Menşei (Country of origin)', 'e.g. Türkiye'], ['ambalaj', 'Ambalaj (Packing)', 'e.g. Export standard cartons on pallets']]
 };
+// kagitta gorunen her oge teklif bazinda acilip kapatilabilir (sartlar.goster[k] = false -> basilmaz)
+const TK_GOSTER = [
+  ['Antet', [['logo', 'Logo'], ['f_unvan', 'Firma unvanı'], ['f_adres', 'Firma adresi'], ['f_iletisim', 'Telefon · e-posta · web'], ['f_vergi', 'Vergi dairesi / no'], ['cizgi', 'Antet çizgisi']]],
+  ['Belge bilgileri', [['baslik', 'Başlık (FİYAT TEKLİFİ / PROFORMA)'], ['no', 'Teklif no'], ['tarih', 'Tarih'], ['gec', 'Geçerlilik tarihi'], ['pb', 'Para birimi']]],
+  ['Müşteri ve şartlar', [['alici', 'Müşteri kutusu'], ['a_yetkili', 'İlgili kişi'], ['a_adres', 'Müşteri adresi'], ['a_iletisim', 'Müşteri telefon / e-posta'], ['a_vergi', 'Müşteri vergi no'], ['sartlar', 'Şartlar kutusu'], ['giris', 'Giriş cümlesi (Türkçe)']]],
+  ['Ürün tablosu', [['sira', 'Sıra no (#)'], ['kod', 'Ürün kodu'], ['gtip', 'GTİP / HS Code (İngilizce)'], ['birim', 'Birim'], ['fiyat', 'Birim fiyat'], ['isk', 'İskonto %'], ['tutar', 'Satır tutarı']]],
+  ['Toplamlar', [['ara', 'Ara toplam · iskonto · nakliye'], ['kdv', 'KDV'], ['genel', 'Genel toplam'], ['yazi', 'Yazıyla tutar']]],
+  ['Alt kısım', [['notlar', 'Açıklamalar'], ['banka', 'Banka bilgileri'], ['saygi', '“Saygılarımızla” (Türkçe)'], ['i_firma', 'İmzada firma unvanı'], ['i_cizgi', 'İmza çizgisi'], ['i_ad', 'İmzalayanın adı'], ['i_unvan', 'İmzalayanın unvanı'], ['i_etiket', '“Kaşe / İmza” yazısı'], ['altbilgi', 'Alt bilgi (firma · web · e-posta)'], ['sayfa_no', 'Sayfa numarası']]]
+];
+const tkGorunur = (S, k) => S?.goster?.[k] !== false && !(k === 'kod' && S?.kod_goster === false);
 const TK_BIRIM_EN = { adet: 'pcs', ad: 'pcs', kg: 'kg', metre: 'm', mt: 'm', m: 'm', m2: 'm²', 'm²': 'm²', koli: 'ctn', paket: 'pack', 'takım': 'set', set: 'set', kutu: 'box', litre: 'lt', lt: 'lt', ton: 'ton', 'çift': 'pair', rulo: 'roll', palet: 'pallet' };
 const tkBirim = (b, dil) => (dil === 'en' ? TK_BIRIM_EN[String(b || '').toLocaleLowerCase('tr-TR')] || b || 'pcs' : b || 'Adet');
 const tkSayi = (v, dil, d = 2) => num(v).toLocaleString(dil === 'en' ? 'en-US' : 'tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -6592,32 +6602,35 @@ async function tkCanvas(t, ay) {
   const yaz = (s, px, py, f, renk = YAZI, hiza = 'left') => { x.font = f; x.fillStyle = renk; x.textAlign = hiza; x.fillText(String(s ?? ''), px, py); x.textAlign = 'left'; };
   const kutu = (bx, by, bw, bh, dolgu) => { if (dolgu) { x.fillStyle = dolgu; x.fillRect(bx, by, bw, bh); } x.strokeStyle = CIZGI; x.lineWidth = 2; x.strokeRect(bx + 1, by + 1, bw - 2, bh - 2); };
 
+  // kagitta gorunecekler: S.goster[k] === false ise o oge basilmaz (eski kayitlarda kod_goster)
+  const G = (k) => tkGorunur(S, k);
+  const logoVar = G('logo');
   const antet = (tam) => {
     const dik = logo && logo.width / logo.height < 2; // ust uste (dikey) logo daha yuksek basilir
-    const lh = tam ? (dik ? 180 : 140) : (dik ? 100 : 66), lw = tam ? 620 : 380, ust = 64;
+    const lh = !logoVar ? (tam ? 40 : 30) : tam ? (dik ? 180 : 140) : (dik ? 100 : 66), lw = tam ? 620 : 380, ust = 64;
     let lx = M;
-    if (logo) { const s = yaziLogo ? lh / logo.height : Math.min(lh / logo.height, lw / logo.width); const w = logo.width * s, hh = logo.height * s; x.drawImage(logo, M, ust + (lh - hh) / 2, w, hh); lx = M + w + (yaziLogo ? 26 : 0); }
-    if (yaziLogo) {
-      x.save(); x.font = F(800, tam ? (t.marka === 'lama' ? 56 : 66) : 42); x.fillStyle = NAVY; x.textBaseline = 'middle'; if ('letterSpacing' in x) x.letterSpacing = tam ? '8px' : '5px';
+    if (logoVar && logo) { const s = Math.min(lh / logo.height, lw / logo.width); const w = logo.width * s, hh = logo.height * s; x.drawImage(logo, M, ust + (lh - hh) / 2, w, hh); lx = M + w; }
+    if (logoVar && yaziLogo) {
+      x.save(); x.font = F(800, tam ? 60 : 40); x.fillStyle = NAVY; x.textBaseline = 'middle'; if ('letterSpacing' in x) x.letterSpacing = tam ? '8px' : '5px';
       const yz = t.marka === 'lama' ? 'LAMA CRAFT' : 'GRADDE';
       x.fillText(yz, lx, ust + lh / 2 + 3); lx += x.measureText(yz).width; x.restore();
     }
     let alt = ust + lh;
     if (tam) {
       const sag = W - M, f2 = F(400, 22), fw = Math.max(520, sag - lx - 50); let yy = ust + 22; // logonun sagindaki genislik
-      sar(firma.unvan || state.ayarlar?.firma_adi || '', fw, F(700, 28)).slice(0, 2).forEach((s) => { yaz(s, sag, yy, F(700, 28), NAVY, 'right'); yy += 36; });
+      if (G('f_unvan')) sar(firma.unvan || state.ayarlar?.firma_adi || '', fw, F(700, 28)).slice(0, 2).forEach((s) => { yaz(s, sag, yy, F(700, 28), NAVY, 'right'); yy += 36; });
       const adres = dil === 'en' && firma.adres_en ? firma.adres_en : firma.adres;
-      sar(adres, fw, f2).slice(0, 3).forEach((s) => { if (s) { yaz(s, sag, yy, f2, GRI, 'right'); yy += 30; } });
-      [[firma.telefon && `${L.tel}: ${firma.telefon}`, firma.eposta, firma.web],
-        [firma.vergi_dairesi && `${L.vd}: ${firma.vergi_dairesi}`, firma.vergi_no && `${L.vkn}: ${firma.vergi_no}`, firma.mersis && `${L.mersis}: ${firma.mersis}`]]
+      if (G('f_adres')) sar(adres, fw, f2).slice(0, 3).forEach((s) => { if (s) { yaz(s, sag, yy, f2, GRI, 'right'); yy += 30; } });
+      [G('f_iletisim') ? [firma.telefon && `${L.tel}: ${firma.telefon}`, firma.eposta, firma.web] : [],
+        G('f_vergi') ? [firma.vergi_dairesi && `${L.vd}: ${firma.vergi_dairesi}`, firma.vergi_no && `${L.vkn}: ${firma.vergi_no}`, firma.mersis && `${L.mersis}: ${firma.mersis}`] : []]
         .flatMap((a) => { a = a.filter(Boolean); const tek = a.join('   ·   '); return gen(tek, f2) <= fw ? [tek] : a; }).filter(Boolean).forEach((s) => { yaz(kes(s, fw, f2), sag, yy, f2, GRI, 'right'); yy += 30; });
       alt = Math.max(alt, yy - 14);
     } else {
-      yaz(L.baslik, W - M, ust + 36, F(800, 30), NAVY, 'right');
-      yaz(`${L.no}: ${t.no}`, W - M, ust + 72, F(500, 22), GRI, 'right');
+      if (G('baslik')) yaz(L.baslik, W - M, ust + 30, F(800, 30), NAVY, 'right');
+      if (G('no')) yaz(`${L.no}: ${t.no}`, W - M, ust + 62, F(500, 22), GRI, 'right');
     }
-    alt += 26; x.fillStyle = NAVY; x.fillRect(M, alt, IW, 5); x.fillStyle = TEMA.vurgu; x.fillRect(M, alt, 240, 5);
-    return alt + 5;
+    if (G('cizgi')) { alt += 26; x.fillStyle = NAVY; x.fillRect(M, alt, IW, 5); x.fillStyle = TEMA.vurgu; x.fillRect(M, alt, 240, 5); alt += 5; }
+    return alt;
   };
   const yeniSayfa = () => {
     const c = document.createElement('canvas'); c.width = W; c.height = H; x = c.getContext('2d');
@@ -6627,43 +6640,44 @@ async function tkCanvas(t, ay) {
   yeniSayfa();
 
   // baslik + belge bilgileri
-  const meta = [[L.no, t.no], [L.tarih, tkTarih(t.tarih, dil)], t.gecerlilik && [L.gec, tkTarih(t.gecerlilik, dil)], [L.pb, tkPbAd(pb, dil)]].filter(Boolean);
-  yaz(L.baslik, M, y + 52, F(800, 56), NAVY);
+  const meta = [G('no') && [L.no, t.no], G('tarih') && [L.tarih, tkTarih(t.tarih, dil)], G('gec') && t.gecerlilik && [L.gec, tkTarih(t.gecerlilik, dil)], G('pb') && [L.pb, tkPbAd(pb, dil)]].filter(Boolean);
+  if (G('baslik')) yaz(L.baslik, M, y + 52, F(800, 56), NAVY);
   meta.forEach(([a, b], i) => { yaz(a, W - M - 330, y + 26 + i * 38, F(500, 22), GRI, 'right'); yaz(b, W - M, y + 26 + i * 38, F(700, 24), YAZI, 'right'); });
-  y += Math.max(90, meta.length * 38 + 10) + 30;
+  if (G('baslik') || meta.length) y += Math.max(90, meta.length * 38 + 10) + 30;
 
-  // alici ve sartlar kutulari
+  // alici ve sartlar kutulari (biri kapaliysa digeri solda tek basina)
   const A = t.alici || {}, bw = (IW - 30) / 2, f22 = F(400, 22), f24 = F(400, 24);
   const sol = [];
-  sar(A.unvan || '—', bw - 44, F(700, 28)).forEach((s) => sol.push([s, F(700, 28), YAZI, 38]));
-  if (A.yetkili) sol.push([`${L.yetkili}: ${A.yetkili}`, f24, YAZI, 34]);
-  sar([A.adres, A.sehir].filter(Boolean).join(dil === 'en' ? ', ' : ' / '), bw - 44, f22).forEach((s) => s && sol.push([s, f22, GRI, 30]));
-  [[A.telefon && `${L.tel}: ${A.telefon}`, A.eposta && `${L.eposta}: ${A.eposta}`].filter(Boolean).join('   ·   '), A.vergi && `${L.vno}: ${A.vergi}`]
-    .filter(Boolean).forEach((s) => sar(s, bw - 44, f22).forEach((q) => sol.push([q, f22, GRI, 30])));
+  if (G('alici')) {
+    sar(A.unvan || '—', bw - 44, F(700, 28)).forEach((s) => sol.push([s, F(700, 28), YAZI, 38]));
+    if (A.yetkili && G('a_yetkili')) sol.push([`${L.yetkili}: ${A.yetkili}`, f24, YAZI, 34]);
+    if (G('a_adres')) sar([A.adres, A.sehir].filter(Boolean).join(dil === 'en' ? ', ' : ' / '), bw - 44, f22).forEach((s) => s && sol.push([s, f22, GRI, 30]));
+    [G('a_iletisim') && [A.telefon && `${L.tel}: ${A.telefon}`, A.eposta && `${L.eposta}: ${A.eposta}`].filter(Boolean).join('   ·   '), G('a_vergi') && A.vergi && `${L.vno}: ${A.vergi}`]
+      .filter(Boolean).forEach((s) => sar(s, bw - 44, f22).forEach((q) => sol.push([q, f22, GRI, 30])));
+  }
   const sag = [];
   const inco = S.incoterm ? `${S.incoterm}${S.incoterm_yer ? ' ' + S.incoterm_yer : ''} (Incoterms® 2020)` : '';
-  Object.keys(L.sart).forEach((k) => {
+  if (G('sartlar')) Object.keys(L.sart).forEach((k) => {
     const v = k === 'incoterm' ? inco : S[k]; if (!v) return;
     const lw = 230, vl = sar(v, bw - 44 - lw, f22);
     sag.push({ l: L.sart[k], v: vl, h: vl.length * 30 + 8 });
   });
-  const solH = sol.reduce((a, r) => a + r[3], 0), sagH = sag.reduce((a, r) => a + r.h, 0);
-  const kh = 56 + Math.max(solH, sagH, 60) + 22;
-  const kutuCiz = (bx, bas) => { kutu(bx, y, bw, kh); x.fillStyle = ACIK; x.fillRect(bx + 2, y + 2, bw - 4, 46); yaz(bas, bx + 22, y + 33, F(700, 20), NAVY); };
-  kutuCiz(M, L.alici);
-  let yy = y + 56 + 30; sol.forEach(([s, f, c, lh]) => { yaz(s, M + 22, yy, f, c); yy += lh; });
-  if (sag.length) {
-    const bx = M + bw + 30; kutuCiz(bx, L.bilgi);
-    yy = y + 56 + 28; sag.forEach((r) => { yaz(r.l, bx + 22, yy, F(600, 21), GRI); r.v.forEach((s, i) => yaz(s, bx + 22 + 230, yy + i * 30, f22, YAZI)); yy += r.h; });
+  if (sol.length || sag.length) {
+    const solH = sol.reduce((a, r) => a + r[3], 0), sagH = sag.reduce((a, r) => a + r.h, 0);
+    const kh = 56 + Math.max(solH, sagH, 60) + 22;
+    const kutuCiz = (bx, bas) => { kutu(bx, y, bw, kh); x.fillStyle = ACIK; x.fillRect(bx + 2, y + 2, bw - 4, 46); yaz(bas, bx + 22, y + 33, F(700, 20), NAVY); };
+    let bx = M;
+    if (sol.length) { kutuCiz(bx, L.alici); let yy = y + 56 + 30; sol.forEach(([s, f, c, lh]) => { yaz(s, bx + 22, yy, f, c); yy += lh; }); bx += bw + 30; }
+    if (sag.length) { kutuCiz(bx, L.bilgi); let yy = y + 56 + 28; sag.forEach((r) => { yaz(r.l, bx + 22, yy, F(600, 21), GRI); r.v.forEach((s, i) => yaz(s, bx + 22 + 230, yy + i * 30, f22, YAZI)); yy += r.h; }); }
+    y += kh + 34;
   }
-  y += kh + 34;
-  if (L.giris) { yaz(L.giris, M, y + 14, f24, YAZI); y += 56; }
+  if (L.giris && G('giris')) { yaz(L.giris, M, y + 14, f24, YAZI); y += 56; }
 
   // kalem tablosu
-  const kodVar = S.kod_goster !== false && kal.some((k) => k.kod), gtipVar = dil === 'en' && kal.some((k) => k.gtip), iskVar = kal.some((k) => num(k.iskonto));
+  const kodVar = G('kod') && kal.some((k) => k.kod), gtipVar = dil === 'en' && G('gtip') && kal.some((k) => k.gtip), iskVar = G('isk') && G('fiyat') && kal.some((k) => num(k.iskonto));
   const dar = kodVar && gtipVar; // kod + GTIP birlikte: aciklamaya yer acmak icin kolonlar daralir
-  const cols = [{ k: 's', w: 56, h: 'center' }, kodVar && { k: 'kod', w: dar ? 160 : 190 }, { k: 'ad', w: 0 }, gtipVar && { k: 'gtip', w: 200 }, { k: 'mik', w: dar ? 96 : 115, h: 'right' },
-    { k: 'bir', w: dar ? 80 : 95, h: 'center' }, { k: 'fiyat', w: dar ? 190 : 210, h: 'right' }, iskVar && { k: 'isk', w: 96, h: 'right' }, { k: 'tutar', w: dar ? 215 : 240, h: 'right' }].filter(Boolean);
+  const cols = [G('sira') && { k: 's', w: 56, h: 'center' }, kodVar && { k: 'kod', w: dar ? 160 : 190 }, { k: 'ad', w: 0 }, gtipVar && { k: 'gtip', w: 200 }, { k: 'mik', w: dar ? 96 : 115, h: 'right' },
+    G('birim') && { k: 'bir', w: dar ? 80 : 95, h: 'center' }, G('fiyat') && { k: 'fiyat', w: dar ? 190 : 210, h: 'right' }, iskVar && { k: 'isk', w: 96, h: 'right' }, G('tutar') && { k: 'tutar', w: dar ? 215 : 240, h: 'right' }].filter(Boolean);
   const C = Object.fromEntries(cols.map((c) => [c.k, c]));
   C.ad.w = IW - cols.reduce((a, c) => a + c.w, 0);
   let cx = M; cols.forEach((c) => { c.x = cx; cx += c.w; });
@@ -6681,15 +6695,15 @@ async function tkCanvas(t, ay) {
     if (y + rh > ALT) { yeniSayfa(); tBas(); }
     if (i % 2) { x.fillStyle = ZEBRA; x.fillRect(M, y, IW, rh); }
     const by = y + 38;
-    yaz(String(i + 1), tx(C.s), by, F(500, 22), GRI, 'center');
+    if (C.s) yaz(String(i + 1), tx(C.s), by, F(500, 22), GRI, 'center');
     if (kodVar) kod.forEach((s, j) => yaz(s, tx(C.kod), by + j * 32, fK, GRI));
     ad.forEach((s, j) => yaz(s, tx(C.ad), by + j * 32, fAd, YAZI));
     if (gtipVar) yaz(kes(k.gtip || '', C.gtip.w - 2 * P, F(400, 19)), tx(C.gtip), by, F(400, 19), GRI);
     yaz(tkMik(k.miktar, dil), tx(C.mik), by, F(500, 24), YAZI, 'right');
-    yaz(tkBirim(k.birim, dil), tx(C.bir), by, F(400, 22), GRI, 'center');
-    yaz(tkSayi(k.fiyat, dil), tx(C.fiyat), by, F(500, 24), YAZI, 'right');
+    if (C.bir) yaz(tkBirim(k.birim, dil), tx(C.bir), by, F(400, 22), GRI, 'center');
+    if (C.fiyat) yaz(tkSayi(k.fiyat, dil), tx(C.fiyat), by, F(500, 24), YAZI, 'right');
     if (iskVar) yaz(num(k.iskonto) ? tkMik(k.iskonto, dil) : '', tx(C.isk), by, F(400, 22), GRI, 'right');
-    yaz(tkSayi(tkSatir(k), dil), tx(C.tutar), by, F(700, 24), YAZI, 'right');
+    if (C.tutar) yaz(tkSayi(tkSatir(k), dil), tx(C.tutar), by, F(700, 24), YAZI, 'right');
     x.fillStyle = CIZGI; x.fillRect(M, y + rh - 2, IW, 2);
     y += rh;
   });
@@ -6698,27 +6712,26 @@ async function tkCanvas(t, ay) {
 
   // toplamlar (sagda) + yazi ile (solda)
   const o = num(t.kdv_orani), satirlar = [];
-  const ekVar = h.isk || h.nak || o;
-  if (ekVar) satirlar.push([L.ara, h.brut]);
   const yuzde = (v) => (dil === 'en' ? `${tkMik(v, dil)}%` : `%${tkMik(v, dil)}`);
-  if (h.isk) satirlar.push([`${L.iskonto}${num(t.iskonto_orani) ? ` (${yuzde(t.iskonto_orani)})` : ''}`, -h.isk]);
-  if (h.nak) satirlar.push([L.nakliye, h.nak]);
-  if (o) { if (t.kdv_dahil) { satirlar.push([L.matrah, h.matrah]); satirlar.push([`${L.kdv} ${yuzde(o)} (${L.dahil})`, h.kdv]); } else { if (h.isk || h.nak) satirlar.push([L.matrah, h.matrah]); satirlar.push([`${L.kdv} ${yuzde(o)}`, h.kdv]); } }
-  const tw = 660, tx0 = W - M - tw, yaziW = IW - tw - 50;
-  const yaziS = sar(`${tkYazi(h.genel, pb, dil)}`, yaziW - 30, F(600, 22));
-  const topH = satirlar.length * 44 + 76, yaziH = 50 + yaziS.length * 30 + 20;
-  if (y + Math.max(topH, yaziH) > ALT) { yeniSayfa(); }
-  let ty = y;
-  satirlar.forEach(([a, v]) => { yaz(a, tx0 + 20, ty + 30, F(500, 23), GRI); yaz(tkPara(v, pb, dil), W - M - 20, ty + 30, F(600, 24), YAZI, 'right'); x.fillStyle = CIZGI; x.fillRect(tx0, ty + 43, tw, 1.5); ty += 44; });
-  x.fillStyle = NAVY; x.fillRect(tx0, ty + 6, tw, 66);
-  yaz(L.genel, tx0 + 20, ty + 49, F(800, 25), '#fff'); yaz(tkPara(h.genel, pb, dil), W - M - 20, ty + 50, F(800, 30), '#fff', 'right');
-  kutu(M, y, yaziW, yaziH, ACIK);
-  yaz(`${L.yazi}:`, M + 20, y + 36, F(700, 20), GRI);
-  yaziS.forEach((s, i) => yaz(s, M + 20, y + 70 + i * 30, F(600, 22), YAZI));
-  y += Math.max(topH, yaziH) + 40;
+  if (G('ara') && (h.isk || h.nak || o)) satirlar.push([L.ara, h.brut]);
+  if (G('ara') && h.isk) satirlar.push([`${L.iskonto}${num(t.iskonto_orani) ? ` (${yuzde(t.iskonto_orani)})` : ''}`, -h.isk]);
+  if (G('ara') && h.nak) satirlar.push([L.nakliye, h.nak]);
+  if (G('kdv') && o) { if (t.kdv_dahil) { if (G('ara')) satirlar.push([L.matrah, h.matrah]); satirlar.push([`${L.kdv} ${yuzde(o)} (${L.dahil})`, h.kdv]); } else { if (G('ara') && (h.isk || h.nak)) satirlar.push([L.matrah, h.matrah]); satirlar.push([`${L.kdv} ${yuzde(o)}`, h.kdv]); } }
+  const genelVar = G('genel'), yaziVar = G('yazi');
+  if (satirlar.length || genelVar || yaziVar) {
+    const tw = 660, tx0 = W - M - tw, yaziW = IW - tw - 50;
+    const yaziS = yaziVar ? sar(`${tkYazi(h.genel, pb, dil)}`, yaziW - 30, F(600, 22)) : [];
+    const topH = satirlar.length * 44 + (genelVar ? 76 : 0), yaziH = yaziVar ? 50 + yaziS.length * 30 + 20 : 0;
+    if (y + Math.max(topH, yaziH) > ALT) { yeniSayfa(); }
+    let ty = y;
+    satirlar.forEach(([a, v]) => { yaz(a, tx0 + 20, ty + 30, F(500, 23), GRI); yaz(tkPara(v, pb, dil), W - M - 20, ty + 30, F(600, 24), YAZI, 'right'); x.fillStyle = CIZGI; x.fillRect(tx0, ty + 43, tw, 1.5); ty += 44; });
+    if (genelVar) { x.fillStyle = NAVY; x.fillRect(tx0, ty + 6, tw, 66); yaz(L.genel, tx0 + 20, ty + 49, F(800, 25), '#fff'); yaz(tkPara(h.genel, pb, dil), W - M - 20, ty + 50, F(800, 30), '#fff', 'right'); }
+    if (yaziVar) { kutu(M, y, yaziW, yaziH, ACIK); yaz(`${L.yazi}:`, M + 20, y + 36, F(700, 20), GRI); yaziS.forEach((s, i) => yaz(s, M + 20, y + 70 + i * 30, F(600, 22), YAZI)); }
+    y += Math.max(topH, yaziH) + 40;
+  }
 
   // aciklamalar
-  if (S.notlar) {
+  if (S.notlar && G('notlar')) {
     const nl = sar(S.notlar, IW, f22);
     if (y + 50 + Math.min(nl.length, 4) * 30 > ALT) yeniSayfa();
     yaz(L.notlar, M, y + 22, F(700, 20), NAVY); y += 50;
@@ -6727,7 +6740,7 @@ async function tkCanvas(t, ay) {
   }
 
   // banka bilgileri (solda) + imza (sagda)
-  const bankalar = (S.bankalar || []).map((ib) => (ay.bankalar || []).find((b) => b.iban === ib)).filter(Boolean);
+  const bankalar = G('banka') ? (S.bankalar || []).map((ib) => (ay.bankalar || []).find((b) => b.iban === ib)).filter(Boolean) : [];
   const iw = 520, bkW = bankalar.length ? IW - iw - 40 : 0;
   const bkS = [];
   bankalar.forEach((b, i) => {
@@ -6737,28 +6750,41 @@ async function tkCanvas(t, ay) {
     if (b.iban) bkS.push([`${L.bk.iban}: ${b.iban}`, F(600, 22), 30]);
     if (b.swift) bkS.push([`${L.bk.swift}: ${b.swift}`, f22, 30]);
   });
-  const bkH = bankalar.length ? 62 + bkS.reduce((a, r) => a + r[2], 0) + 10 : 0, imH = L.saygi ? 236 : 202;
-  if (y + Math.max(bkH, imH) > ALT) yeniSayfa();
+  // imza blogu: her satir ayri acilip kapanir
+  const im = ay.imza || {}, imUnvan = dil === 'en' ? im.unvan_en || im.unvan : im.unvan;
+  const imz = [];
+  if (L.saygi && G('saygi')) imz.push(['saygi', 34]);
+  if (G('i_firma')) imz.push(['firma', 0]);
+  if (G('i_cizgi')) imz.push(['cizgi', 132]);
+  if (im.ad && G('i_ad')) imz.push(['ad', 30]);
+  if (imUnvan && G('i_unvan')) imz.push(['unvan', 30]);
+  if (G('i_etiket')) imz.push(['etiket', 30]);
+  const imH = imz.length ? 26 + imz.reduce((a, r) => a + r[1], 0) + 20 : 0;
+  const bkH = bankalar.length ? 62 + bkS.reduce((a, r) => a + r[2], 0) + 10 : 0;
+  if ((bkH || imH) && y + Math.max(bkH, imH) > ALT) yeniSayfa();
   if (bankalar.length) {
-    kutu(M, y, bkW, bkH); x.fillStyle = ACIK; x.fillRect(M + 2, y + 2, bkW - 4, 46); yaz(L.banka, M + 22, y + 33, F(700, 20), NAVY);
-    let by = y + 84; bkS.forEach(([s, f, lh]) => { if (s) yaz(kes(s, bkW - 44, f), M + 22, by, f, YAZI); by += lh; });
+    const bw2 = imz.length ? bkW : Math.min(IW, 900);
+    kutu(M, y, bw2, bkH); x.fillStyle = ACIK; x.fillRect(M + 2, y + 2, bw2 - 4, 46); yaz(L.banka, M + 22, y + 33, F(700, 20), NAVY);
+    let by = y + 84; bkS.forEach(([s, f, lh]) => { if (s) yaz(kes(s, bw2 - 44, f), M + 22, by, f, YAZI); by += lh; });
   }
   const ix = W - M - iw; let iy = y + 26;
-  if (L.saygi) { yaz(L.saygi, ix, iy, f22, GRI); iy += 34; }
-  yaz(kes(firma.unvan || state.ayarlar?.firma_adi || '', iw, F(700, 22)), ix, iy, F(700, 22), YAZI);
-  iy += 100; x.fillStyle = GRI; x.fillRect(ix, iy, iw, 2); iy += 32;
-  const im = ay.imza || {}, imUnvan = dil === 'en' ? im.unvan_en || im.unvan : im.unvan;
-  if (im.ad) { yaz(im.ad, ix, iy, F(600, 22), YAZI); iy += 30; }
-  if (imUnvan) { yaz(imUnvan, ix, iy, f22, GRI); iy += 30; }
-  yaz(L.imza, ix, iy, F(500, 20), GRI);
+  imz.forEach(([k]) => {
+    if (k === 'saygi') { yaz(L.saygi, ix, iy, f22, GRI); iy += 34; }
+    else if (k === 'firma') { yaz(kes(firma.unvan || state.ayarlar?.firma_adi || '', iw, F(700, 22)), ix, iy, F(700, 22), YAZI); }
+    else if (k === 'cizgi') { iy += 100; x.fillStyle = GRI; x.fillRect(ix, iy, iw, 2); iy += 32; }
+    else if (k === 'ad') { yaz(im.ad, ix, iy, F(600, 22), YAZI); iy += 30; }
+    else if (k === 'unvan') { yaz(imUnvan, ix, iy, f22, GRI); iy += 30; }
+    else if (k === 'etiket') { yaz(L.imza, ix, iy, F(500, 20), GRI); iy += 30; }
+  });
 
   // altbilgi + sayfa no
-  const n = sayfalar.length;
+  const n = sayfalar.length, altF = G('altbilgi'), noF = G('sayfa_no');
   sayfalar.forEach((p, i) => {
+    if (!altF && !noF) return;
     const c = p.getContext('2d'); c.fillStyle = CIZGI; c.fillRect(M, H - 112, IW, 2);
     c.font = F(400, 20); c.fillStyle = GRI; c.textAlign = 'left';
-    c.fillText(kes([firma.unvan, firma.web, firma.eposta].filter(Boolean).join('  ·  '), IW - 380, F(400, 20)), M, H - 74);
-    c.textAlign = 'right'; c.fillText(`${t.no}  ·  ${L.sayfa} ${i + 1} / ${n}`, W - M, H - 74); c.textAlign = 'left';
+    if (altF) c.fillText(kes([firma.unvan, firma.web, firma.eposta].filter(Boolean).join('  ·  '), IW - 380, F(400, 20)), M, H - 74);
+    if (noF) { c.textAlign = 'right'; c.fillText(`${G('no') ? `${t.no}  ·  ` : ''}${L.sayfa} ${i + 1} / ${n}`, W - M, H - 74); c.textAlign = 'left'; }
   });
   // onizleme / gorsel: sayfalar alt alta (iOS tuval siniri icin gerekirse kucultulur); PDF ve yazdirma sayfa sayfa
   const GAP = 40, TH = n * H + (n - 1) * GAP, s = Math.min(1, Math.sqrt(15e6 / (W * TH)));
@@ -6885,7 +6911,7 @@ async function viewTeklifForm(id = null, qs = '') {
     const l = listeler.find((x) => x.id === +p.get('liste')) || null;
     t = { dil, marka: son.marka || 'gradde', durum: 'Taslak', tarih: today(), gecerlilik: tkGunEkle(today(), dil === 'en' ? 30 : 15), para_birimi: l?.para_birimi || (dil === 'en' ? 'USD' : 'TRY'),
       liste_id: l?.id || null, fiyat_kolonu: l ? flSec(l)[0].k : 'kart', kdv_orani: dil === 'en' ? 0 : tkKdv0(), kdv_dahil: dil === 'en' ? false : !!l?.kdv_dahil,
-      iskonto_orani: 0, nakliye: 0, kalemler: [], sartlar: { kod_goster: true, ...(ay.sartlar[dil] || {}) }, alici: {}, cari_id: null };
+      iskonto_orani: 0, nakliye: 0, kalemler: [], sartlar: structuredClone(ay.sartlar[dil] || {}), alici: {}, cari_id: null };
     t.sartlar.bankalar ||= ay.bankalar.filter((b) => (b.pb || 'TRY') === t.para_birimi).map((b) => b.iban);
     const c = cariler.find((x) => x.id === +p.get('cari')); if (c) { t.cari_id = c.id; t.alici = tkAlici(c); }
     t.no = await tkYeniNo(dil);
@@ -6996,7 +7022,11 @@ async function viewTeklifForm(id = null, qs = '') {
       ${TK_SART[t.dil].map(([k, lab, ph]) => `<div class="field"><label>${lab}</label><input class="input tk-s" data-k="${k}" value="${esc(S[k] || '')}" placeholder="${esc(ph)}"></div>`).join('')}
       <div class="field"><label>${en ? 'Remarks (notlar)' : 'Açıklamalar / notlar'}</label><textarea class="input tk-s" data-k="notlar" placeholder="${en ? 'e.g. Prices are valid for 30 days. Partial shipment not allowed.' : 'Örn. Fiyatlarımıza nakliye dahil değildir. Stoklarla sınırlıdır.'}">${esc(S.notlar || '')}</textarea></div>
       <div class="field"><label>Çıktıda yazılacak banka hesapları</label>${ay.bankalar.length ? ay.bankalar.map((b) => `<label class="check" style="margin:0 0 4px"><input type="checkbox" class="tk-bk" value="${esc(b.iban)}" ${(S.bankalar || []).includes(b.iban) ? 'checked' : ''}> ${esc([b.banka, b.pb && PB_AD[b.pb], b.iban].filter(Boolean).join(' · '))}</label>`).join('') : '<div class="tiny">Kayıtlı hesap yok. <a href="#" id="tk-ay2">Antet ayarlarından ekleyin</a>.</div>'}</div>
-      <label class="check" style="margin:0 0 6px"><input type="checkbox" id="tk-kod" ${S.kod_goster !== false ? 'checked' : ''}> Ürün kodlarını göster</label>
+      <details class="tk-gos" id="tk-gos" ${state.ui.tkGos ? 'open' : ''}><summary><b>Kağıtta görünecekler</b> <span class="tiny" id="tk-gos-say"></span></summary>
+        <p class="tiny" style="margin:6px 0 8px">İşareti kaldırdığınız öğe çıktıya basılmaz. Ayar bu teklife kaydedilir; “varsayılan yap” ile yeni ${en ? 'proformalara' : 'tekliflere'} de gelir.</p>
+        ${TK_GOSTER.map(([g, ls]) => `<div class="tk-gos-g"><div class="tiny" style="font-weight:700;margin:6px 0 4px">${g}</div><div class="tk-gos-l">${ls.map(([k, ad]) => `<label class="check" style="margin:0"><input type="checkbox" class="tk-g" value="${k}" ${tkGorunur(S, k) ? 'checked' : ''}> ${ad}</label>`).join('')}</div></div>`).join('')}
+        <div style="display:flex;gap:6px;margin:10px 0 4px"><button type="button" class="btn sm" id="tk-gos-hep">Hepsini göster</button><button type="button" class="btn sm" id="tk-gos-sade">Sade (sadece ürün ve toplam)</button></div>
+      </details>
       <button type="button" class="btn sm" id="tk-vars">Bu şartları ${en ? 'proformalar' : 'teklifler'} için varsayılan yap</button>
       <div style="margin-top:10px"><a href="#" id="tk-ay3" class="tiny">Antet, logo, adres ve banka bilgilerini düzenle</a></div>
     </div>
@@ -7073,10 +7103,15 @@ async function viewTeklifForm(id = null, qs = '') {
     // sartlar
     $$('.tk-s').forEach((el) => (el.oninput = el.onchange = () => { t.sartlar[el.dataset.k] = el.value.trim(); degisti = true; }));
     $$('.tk-bk').forEach((el) => (el.onchange = () => { t.sartlar.bankalar = $$('.tk-bk').filter((x) => x.checked).map((x) => x.value); degisti = true; }));
-    $('#tk-kod').onchange = (e) => { t.sartlar.kod_goster = e.target.checked; degisti = true; };
+    const gosSay = () => { const n = $$('.tk-g').filter((x) => !x.checked).length; $('#tk-gos-say').textContent = n ? `· ${n} öğe gizli` : '· hepsi görünüyor'; };
+    const gosYaz = () => { const g = {}; $$('.tk-g').forEach((x) => { if (!x.checked) g[x.value] = false; }); t.sartlar.goster = g; delete t.sartlar.kod_goster; degisti = true; gosSay(); };
+    $$('.tk-g').forEach((el) => (el.onchange = gosYaz)); gosSay();
+    $('#tk-gos').ontoggle = (e) => { state.ui.tkGos = e.target.open; };
+    $('#tk-gos-hep').onclick = () => { $$('.tk-g').forEach((x) => { x.checked = true; }); gosYaz(); };
+    $('#tk-gos-sade').onclick = () => { const acik = ['baslik', 'no', 'tarih', 'alici', 'fiyat', 'tutar', 'genel', 'logo', 'f_unvan', 'cizgi']; $$('.tk-g').forEach((x) => { x.checked = acik.includes(x.value); }); gosYaz(); };
     $('#tk-vars').onclick = async (e) => {
-      const { notlar, incoterm, incoterm_yer, odeme, teslim, sure, ambalaj, yukleme, varis, mense, kod_goster } = t.sartlar;
-      ay.sartlar[t.dil] = { notlar, incoterm, incoterm_yer, odeme, teslim, sure, ambalaj, yukleme, varis, mense, kod_goster };
+      const { notlar, incoterm, incoterm_yer, odeme, teslim, sure, ambalaj, yukleme, varis, mense, goster } = t.sartlar;
+      ay.sartlar[t.dil] = { notlar, incoterm, incoterm_yer, odeme, teslim, sure, ambalaj, yukleme, varis, mense, goster: { ...(goster || {}) } };
       try { await busy(e.currentTarget, () => tkAyarKaydet(ay)); toast('Varsayılan şartlar kaydedildi; yeni ' + (t.dil === 'en' ? 'proformalarda' : 'tekliflerde') + ' otomatik gelir', 'ok'); } catch (err) { fail(err); }
     };
     const ayarAc = (e) => { e.preventDefault(); tkAyarForm((yeni) => { Object.assign(ay, yeni); ciz(); }); };
@@ -10470,7 +10505,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.16';
+const APP_V = '3.17';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
