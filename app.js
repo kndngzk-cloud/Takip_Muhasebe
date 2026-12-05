@@ -6894,6 +6894,11 @@ async function tkAyarForm(onSaved) {
   });
 }
 
+/* kaydedilmemis degisiklik var mi (su an teklif formu); varsa yeni surum gelince sayfa kendiliginden yenilenmez */
+let tkKirli = () => false;
+const kaydedilmemisVar = () => { try { return tkKirli(); } catch { return false; } };
+window.addEventListener('beforeunload', (e) => { if (kaydedilmemisVar()) { e.preventDefault(); e.returnValue = ''; } });
+
 /* teklif / proforma ekranindayken Ctrl+S (Mac'te Cmd+S) kaydeder; tarayicinin "sayfayi kaydet"i acilmaz */
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key?.toLocaleLowerCase('tr-TR') !== 's') return;
@@ -6926,6 +6931,19 @@ async function viewTeklifForm(id = null, qs = '') {
     t.no = await tkYeniNo(dil);
   }
   let noElle = !!kayit, degisti = false;
+  // kaydedilmemis degisiklikler bu cihazda taslak olarak tutulur (sayfa yenilenir / kapanirsa geri yuklenir)
+  const tKey = () => `ssc_tk_taslak_${kayit?.id || 'yeni'}`;
+  let tZam = 0;
+  const taslakYaz = () => { if (!degisti) return; clearTimeout(tZam); tZam = setTimeout(() => { try { localStorage.setItem(tKey(), JSON.stringify({ zaman: new Date().toISOString(), t })); } catch { /* */ } }, 300); };
+  const taslakSil = (...keys) => { clearTimeout(tZam); keys.forEach((k) => { try { localStorage.removeItem(k); } catch { /* */ } }); };
+  {
+    let tas = null; try { tas = JSON.parse(localStorage.getItem(tKey()) || 'null'); } catch { tas = null; }
+    if (tas?.t && (!kayit || new Date(tas.zaman) > new Date(kayit.guncelleme || 0))) {
+      if (await confirmBox('Kaydedilmemiş değişiklikler bulundu', `${new Date(tas.zaman).toLocaleString('tr-TR')} itibarıyla kaydedilmemiş bir ${kayit ? 'düzenleme' : 'teklif'} var (${(tas.t.kalemler || []).length} satır${tas.t.alici?.unvan ? ', ' + esc(tas.t.alici.unvan) : ''}). Geri yüklensin mi?`, 'Geri yükle')) { t = tas.t; degisti = true; }
+      else taslakSil(tKey());
+    }
+  }
+  tkKirli = () => !!$('#tk-kay2') && degisti;
   // fiyat kaynaklari: liste kalemleri ve cariye ozel fiyatlar gerektiginde yuklenir
   const LK = {}; let CF = null, CFcari = null;
   const listeKal = async (lid) => (LK[lid] ||= Object.fromEntries((await api.get('fiyat_listesi_kalemleri', `select=urun_id,fiyatlar&liste_id=eq.${lid}&limit=10000`)).map((k) => [k.urun_id, k.fiyatlar || {}])));
@@ -6953,6 +6971,7 @@ async function viewTeklifForm(id = null, qs = '') {
     ${listeler.map((l) => `<optgroup label="${esc(l.ad)} · ${PB_AD[l.para_birimi] || l.para_birimi} · ${l.kdv_dahil ? 'KDV dahil' : '+KDV'}">${flSec(l).map((s) => `<option value="l:${l.id}:${s.k}" ${t.liste_id === l.id && t.fiyat_kolonu === s.k ? 'selected' : ''}>${esc(l.ad)} — ${esc(s.ad)}</option>`).join('')}</optgroup>`).join('')}`;
 
   const ozet = () => {
+    taslakYaz();
     const h = tkHesap(t), P = (v) => fmtPB(v, t.para_birimi), o = num(t.kdv_orani);
     $('#tk-oz').innerHTML = `<div class="ts"><span>Ara toplam</span><b>${P(h.brut)}</b></div>
       ${h.isk ? `<div class="ts"><span>İskonto</span><b>−${P(h.isk)}</b></div>` : ''}${h.nak ? `<div class="ts"><span>Nakliye</span><b>${P(h.nak)}</b></div>` : ''}
@@ -7052,6 +7071,7 @@ async function viewTeklifForm(id = null, qs = '') {
       <button class="btn primary" id="tk-cikti2">${icon('print')}Kaydet ve çıktı al</button>
     </div>`;
     kalemCiz(); kaynakNot();
+    const vw = $('#view'); if (!vw.dataset.tkTaslak) { vw.dataset.tkTaslak = '1'; ['input', 'change', 'click'].forEach((ev) => vw.addEventListener(ev, () => setTimeout(taslakYaz, 0))); }
     // ust bilgiler
     $('#tk-dil').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.v !== t.dil) dilDegis(b.dataset.v); };
     $('#tk-mk').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; t.marka = b.dataset.v; degisti = true; $$('#tk-mk button').forEach((x) => x.classList.toggle('on', x === b)); };
@@ -7181,7 +7201,7 @@ async function viewTeklifForm(id = null, qs = '') {
       return x;
     });
     try { localStorage.setItem('ssc_tk', JSON.stringify({ dil: t.dil, marka: t.marka })); } catch { /* */ }
-    degisti = false;
+    degisti = false; taslakSil('ssc_tk_taslak_yeni', `ssc_tk_taslak_${r?.id || kayit?.id}`);
     // yeni kayit: adres #/teklif/<id> olur, sayfa yeniden yuklenmeden duzenleme moduna gecer
     if (!kayit && r?.id) { kayit = r; t.id = r.id; history.replaceState(null, '', `#/teklif/${r.id}`); yigin[yigin.length - 1] = `#/teklif/${r.id}`; ciz(); }
     return r;
@@ -10519,7 +10539,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.20';
+const APP_V = '3.21';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
@@ -10542,6 +10562,7 @@ async function yenile(btn) {
     toast('Güncellendi', 'ok');
   } catch (e) { fail(e); } finally { btn?.classList.remove('donuyor'); }
 }
+let surumUyarildi = false;
 async function surumKontrol() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -10551,6 +10572,7 @@ async function surumKontrol() {
     let son = null; try { son = sessionStorage.getItem('ssc_yenilendi'); } catch {}
     if (son === v) return;
     if ($('#modal-root').children.length) { toast('Yeni sürüm hazır; pencereyi kapatıp sayfayı yenileyin'); return; }
+    if (kaydedilmemisVar()) { if (!surumUyarildi) { surumUyarildi = true; toast('Yeni sürüm hazır; kaydettiğinizde yenilenecek'); } return; } // yazilanlar kaybolmasin
     try { sessionStorage.setItem('ssc_yenilendi', v); } catch {}
     location.reload();
   } catch {}
