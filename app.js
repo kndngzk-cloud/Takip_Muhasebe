@@ -6574,7 +6574,7 @@ function tkKirp(im) {
   o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
 }
 const TK_IMZA0 = 'icons/imza-kaan.png'; // varsayilan imza: Kaan Bey'in kendi imzasi (tukenmez kalem mavisi)
-const TK_HAZIR_KASE = [1, 2, 3].map((n) => `icons/kase-${n}.png`); // Antet > Imza > Hazir kaseler
+const TK_HAZIR_KASE = ['icons/kase-gradde.png', ...[1, 2, 3].map((n) => `icons/kase-${n}.png`)]; // Antet > Imza > Hazir kaseler
 const TK_HAZIR_IMZA = ['icons/imza-kaan.png', 'icons/imza-kaan-siyah.png', 'icons/paraf-4.png', ...[1, 2, 3, 4, 5, 6].map((n) => `icons/akaand-${n}.png`), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `icons/imza-${n}.png`), 'icons/paraf-1.png', 'icons/paraf-2.png', 'icons/paraf-3.png']; // Antet > Imza > Hazir imzalar // varsayilan imza: tukenmez kalem gorunumlu AKD parafi
 const TK_LOGO0 = { gradde: 'icons/logo-gradde.png', lama: 'icons/logo-lama-craft.png' }; // firmanin kendi logolari (varsayilan)
 const TK_TEMA = { gradde: { ana: '#1d1d1b', vurgu: '#ef7c00' }, lama: { ana: '#182a38', vurgu: '#b2262e' } }; // logo renkleri
@@ -6815,7 +6815,7 @@ async function tkCanvas(t, ay) {
     else if (k === 'cizgi') {
       const ust = iy + 22, cy = iy + bosluk; // cizginin y'si; imza cizgiye hafif tasar (dogal gorunum)
       let sx = ix + 20;
-      if (kaseGorsel) { const sc = Math.min(180 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
+      if (kaseGorsel) { const sc = Math.min(240 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
         x.save(); x.globalAlpha = 0.92; x.drawImage(kaseGorsel, ix + 10, cy + 18 - h, w, h); x.restore(); sx = ix + 10 + w * 0.75; }
       if (imzaGorsel) { const sc = Math.min(300 / imzaGorsel.width, (bosluk - 15) / imzaGorsel.height); const w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
         x.drawImage(imzaGorsel, Math.min(sx, ix + iw - w), Math.max(ust, cy + 14 - h), w, h); }
@@ -10605,7 +10605,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.30';
+const APP_V = '3.31';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
