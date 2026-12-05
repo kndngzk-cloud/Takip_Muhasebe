@@ -74,6 +74,20 @@ async function bildirim(req: Request) {
     method: "POST",
     body: JSON.stringify({ p_callback_id: f.callback_id, p_merchant_oid: f.merchant_oid, p_tutar: odenen, p_toplam: toplam, p_odeme_tipi: f.payment_type || "card", p_ham: { ...ham, kaynak: "Ödeme linki" } }),
   });
+  // PayTR bildirimi kart ve taksit bilgisini gondermez; islem dokumu odeme aninda arka planda cekilir
+  // (paytr_link_birlestir tetikleyicisi kart / taksit / kesintiyi bu kayda isler). Gelmezse saatlik cekim yine yakalar.
+  const dokumCek = async () => {
+    const [s] = await rest("sistem_ayar?select=deger&anahtar=eq.yedek_token");
+    if (!s?.deger) return;
+    for (const sn of [10, 35, 70]) {
+      await new Promise((ok) => setTimeout(ok, sn * 1000));
+      await fetch(`${URL_}/functions/v1/platform-odemeler`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: s.deger, platform: HESAP, islem_gun: 3 }) }).catch(() => {});
+      const [p] = await rest(`paytr_islemler?select=taksit&hesap=eq.${encodeURIComponent(HESAP)}&siparis_no=eq.${encodeURIComponent(f.merchant_oid)}`).catch(() => [null]);
+      if (p && p.taksit !== null && p.taksit !== undefined) return;
+    }
+  };
+  // @ts-ignore: Supabase Edge Runtime
+  EdgeRuntime.waitUntil(dokumCek().catch((e) => console.error("islem dokumu", e)));
   // PayTR tarafindaki linki kapat (tek kullanimlik; hata onemsiz)
   try {
     const [od] = await rest(`odeme_link_odemeleri?select=paytr_link_id&callback_id=eq.${encodeURIComponent(f.callback_id)}`);
