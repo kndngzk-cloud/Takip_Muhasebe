@@ -1,4 +1,6 @@
 # gradde.netlify.app: musteri sayfalari (bayi portali, odeme). Dosyalar takip-muhasebe sitesinden aynen gelir.
+# ONEMLI: bu site sadece asagidaki dosyalari iletir. Musteri sayfalarinin kullandigi YENI ortak dosyalar
+# musteri/ klasorune konur (/musteri/* toptan iletilir); kok dizine yeni dosya eklenirse buraya da yazilmalidir.
 /                  /bayi                                                302
 /bayi              https://takip-muhasebe.netlify.app/bayi.html         200
 /odeme             https://takip-muhasebe.netlify.app/odeme.html        200
@@ -8,3 +10,4 @@
 /styles.css        https://takip-muhasebe.netlify.app/styles.css        200
 /bayi.webmanifest  https://takip-muhasebe.netlify.app/bayi.webmanifest  200
 /icons/*           https://takip-muhasebe.netlify.app/icons/:splat      200
+/musteri/*         https://takip-muhasebe.netlify.app/musteri/:splat    200
