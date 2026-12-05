@@ -7542,7 +7542,7 @@ async function viewVergiSim() {
   };
   // son ithalattaki gercek gozetim agirligi (varsa tahminden once gelir)
   const sonKg = (uid) => num(son.find((k) => k.urun_id === uid && num(k.gozetim_kg) > 0)?.gozetim_kg) || '';
-  const yeniSatir = (u) => { const o = adOlcu(u); return { urun_id: u?.id || null, ad: '', en: o.en || '', boy: o.boy || '', der: S?.ref?.der || '', kal: S?.ref?.kal || '', goz: o.goz || 1, kgElle: u ? sonKg(u.id) : '', adet: '', fob: u && sonK(u.id) ? num(sonK(u.id).birim_fiyat) : '',
+  const yeniSatir = (u) => { const o = adOlcu(u); return { urun_id: u?.id || null, ad: '', en: o.en || '', boy: o.boy || '', der: S?.ref?.der || '', kal: S?.ref?.kal || '', goz: o.goz || 1, kgElle: '', adet: '', fob: u && sonK(u.id) ? num(sonK(u.id).birim_fiyat) : '',
     sifon: u ? (sonSifon(u.id) || vars?.id || 0) : (vars?.id || 0), satis: u?.satis_fiyati ? num(u.satis_fiyati) : '' }; };
   let S = null;
   try { S = JSON.parse(localStorage.getItem(VSIM_KEY) || 'null'); } catch { S = null; }
@@ -7551,21 +7551,21 @@ async function viewVergiSim() {
     ev: { gv: num(R.gv ?? 2.7), igv: num(R.igv ?? 25), goz: num(R.gozetim_usd_kg ?? 13) }, si: { gv: num(R.sifon_gv ?? 6.5), igv: num(R.sifon_igv ?? 10), goz: num(R.sifon_gozetim_usd_kg ?? 7) } };
   // eski kayitlardaki listeden secilmis ama olcusu / agirligi bos kalmis satirlari tamamla (yoksa gozetimsiz hesaplaniyordu)
   S.satirlar.forEach((s) => { if (!s.urun_id) return; const u = urunler.find((x) => x.id === s.urun_id); const o = adOlcu(u);
-    if (!num(s.en) && o.en) Object.assign(s, { en: o.en, boy: o.boy, goz: s.goz > 1 ? s.goz : o.goz }); if (!num(s.kgElle) && sonKg(s.urun_id)) s.kgElle = sonKg(s.urun_id); });
+    if (!num(s.en) && o.en) Object.assign(s, { en: o.en, boy: o.boy, goz: s.goz > 1 ? s.goz : o.goz }); if (num(s.kgElle) && num(s.kgElle) === num(sonKg(s.urun_id))) s.kgElle = ''; }); // son ithalat agirligi otomatik yazilmaz, referansla hesaplanir
   if (!num(S.kur)) S.kur = guncelKur('USD') ? Math.round(guncelKur('USD') * 100) / 100 : '';
   const sfVars = (sid) => { const k = sonK(sid); return { fob: k ? num(k.birim_fiyat) : num(R.sifon_fob ?? 3), kg: k?.gozetim_kg ? num(k.gozetim_kg) : num(R.sifon_kg ?? 0.4) }; };
   const kaydet = () => { try { localStorage.setItem(VSIM_KEY, JSON.stringify(S)); } catch {} };
   /* Agirlik = referans kg x (sac alani / referans sac alani) x (kalinlik / referans kalinlik)
-     Sac alani = en x boy + (derinlik varsa) yan duvarlar 2(en+boy) x derinlik + cift gozde ara duvar en x derinlik */
+     en x boy = eviyenin IC (hazne) olcusu. Sac alani = taban en x boy + (derinlik varsa) yan duvarlar 2(en+boy) x derinlik
+     + cift gozde ara duvar en x derinlik; cerceve iç olcunun disinda cevreleyen serit: (en+2c)(boy+2c) - en x boy */
   // kalinlik "0,55 + 2" -> govde 0,55 mm, cerceve 2 mm (tek sayi: ikisi ayni)
   const kalOku = (t) => { const p = String(t ?? '').split('+').map((x) => parseNum(x)).filter((x) => x > 0); return p.length ? { g: p[0], c: p[1] || p[0] } : null; };
   const kalYaz = (k) => (k ? (k.c !== k.g ? `${fmtN(k.g)} + ${fmtN(k.c)}` : fmtN(k.g)) : '');
   // agirlik puani: govde alani x govde kalinligi + cerceve alani x cerceve kalinligi
   const kutle = (x, derVar, kal) => {
-    const en = num(x.en), boy = num(x.boy), fw = Math.min(num(S.ref.cer), en / 2, boy / 2) || 0;
-    const ie = en - 2 * fw, ib = boy - 2 * fw, goz = Math.max(1, num(x.goz) || 1);
-    const govde = ie * ib + (derVar ? 2 * (ie + ib) * num(x.der) + (goz - 1) * ie * num(x.der) : 0);
-    const cerceve = en * boy - ie * ib;
+    const en = num(x.en), boy = num(x.boy), fw = num(S.ref.cer) || 0, goz = Math.max(1, num(x.goz) || 1);
+    const govde = en * boy + (derVar ? 2 * (en + boy) * num(x.der) + (goz - 1) * en * num(x.der) : 0);
+    const cerceve = (en + 2 * fw) * (boy + 2 * fw) - en * boy;
     return govde * (kal ? kal.g : 1) + cerceve * (kal ? kal.c : 1);
   };
   const kgHesap = (x) => {
@@ -7575,7 +7575,7 @@ async function viewVergiSim() {
     return Math.round(num(rf.kg) * kutle(x, derVar, kalVar ? kx : null) / kutle({ ...rf, goz: 1 }, derVar, kalVar ? kr : null) * 100) / 100;
   };
   const kgOf = (x) => num(x.kgElle) > 0 ? num(x.kgElle) : kgHesap(x);
-  const kgEt = (x) => (num(x.kgElle) > 0 ? (x.urun_id && num(x.kgElle) === num(sonKg(x.urun_id)) ? 'son ithalat' : 'elle') : kgHesap(x) ? 'hesaplandı' : '');
+  const kgEt = (x) => (num(x.kgElle) > 0 ? 'elle' : kgHesap(x) ? 'referanstan' : '') + (x.urun_id && sonKg(x.urun_id) ? ` · son ithalat ${fmtN(sonKg(x.urun_id))}` : '');
   const satirAd = (x) => x.urun_id ? uAd(x.urun_id) : (x.ad || `${x.en || '?'}×${x.boy || '?'}${num(x.goz) > 1 ? ` ${x.goz} göz` : ''}`);
   const uAd = (id) => urunler.find((u) => u.id === id)?.ad || '';
   const v = (x) => (x === '' || x === null || x === undefined ? '' : fmtN(x));
@@ -7596,11 +7596,11 @@ async function viewVergiSim() {
       </div>
       <div class="section-title" style="margin:4px 0 8px">Ağırlık referansı <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· diğer eviyelerin ağırlığı buna oranlanır</span></div>
       <div class="grid3">
-        <div class="field"><label>Ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-ren" inputmode="decimal" value="${v(S.ref.en)}"><span>×</span><input class="input" id="vs-rboy" inputmode="decimal" value="${v(S.ref.boy)}"></div></div>
+        <div class="field"><label>İç ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-ren" inputmode="decimal" value="${v(S.ref.en)}"><span>×</span><input class="input" id="vs-rboy" inputmode="decimal" value="${v(S.ref.boy)}"></div></div>
         <div class="field"><label>Derinlik (cm)</label><input class="input" id="vs-rder" inputmode="decimal" value="${v(S.ref.der)}" placeholder="bilinmiyorsa boş"></div>
         <div class="field"><label>Kalınlık mm (gövde + çerçeve)</label><input class="input" id="vs-rkal" value="${esc(S.ref.kal || '')}" placeholder="örn. 0,55 + 2"></div>
       </div>
-      <div class="grid3"><div class="field"><label>Çerçeve eni (cm)</label><input class="input" id="vs-rcer" inputmode="decimal" value="${v(S.ref.cer)}" placeholder="örn. 1,5"><div class="hint">Kalın çerçeve şeridinin genişliği; tüm eviyelerde aynı kabul edilir</div></div>
+      <div class="grid3"><div class="field"><label>Çerçeve eni (cm)</label><input class="input" id="vs-rcer" inputmode="decimal" value="${v(S.ref.cer)}" placeholder="örn. 1,5"><div class="hint">İç ölçünün dışında kalan kalın çerçeve şeridinin genişliği; tüm eviyelerde aynı kabul edilir</div></div>
         <div class="field"><label>Ağırlığı (kg)</label><input class="input" id="vs-rkg" inputmode="decimal" value="${v(S.ref.kg)}"></div></div>
       <p class="tiny" style="margin-top:-4px">Kalınlığı "gövde + çerçeve" şeklinde yaz (örn. <b>0,55 + 2</b>); tek sayı yazarsan ikisi aynı kabul edilir. Derinlik ve kalınlık hem referansa hem eviyeye yazılırsa hesaba girer; boşsa sadece en × boy oranı kullanılır. Ağırlığı biliyorsan eviye satırında "kg" kutusuna yazman yeterli, o geçerli olur.</p>
       <details class="gum"><summary>Vergi oranları ve gözetim</summary>
@@ -7618,7 +7618,7 @@ async function viewVergiSim() {
       </details>
     </div>
     <div class="section-title">Eviyeler <a href="#" id="vs-ekle">+ Eviye ekle</a></div>
-    <div class="list"><div class="table-wrap"><table class="tbl stack" id="vs-tbl"><thead><tr><th>Eviye</th><th class="r">En × boy (cm)</th><th class="r">Derinlik</th><th class="r">Kalınlık mm</th><th class="r">Göz</th><th class="r">Ağırlık kg</th><th class="r">Adet</th><th class="r">FOB $/adet</th><th>Sifon</th><th class="r">Satış ₺ (KDV hariç)</th><th></th></tr></thead><tbody></tbody></table></div></div>
+    <div class="list"><div class="table-wrap"><table class="tbl stack" id="vs-tbl"><thead><tr><th>Eviye</th><th class="r">İç ölçü en × boy (cm)</th><th class="r">Derinlik</th><th class="r">Kalınlık mm</th><th class="r">Göz</th><th class="r">Ağırlık kg</th><th class="r">Adet</th><th class="r">FOB $/adet</th><th>Sifon</th><th class="r">Satış ₺ (KDV hariç)</th><th></th></tr></thead><tbody></tbody></table></div></div>
     <div id="vs-sf"></div>
     <div id="vs-out"></div>
     <div class="btn-row"><button class="btn" id="vs-sifirla">Sıfırla</button><button class="btn primary" id="vs-cin">${icon('ship')}İthalat siparişi olarak aç</button></div>`;
@@ -7628,7 +7628,7 @@ async function viewVergiSim() {
     tbody.innerHTML = S.satirlar.map((s, i) => `<tr data-i="${i}">
       <td class="w"><select class="input vs-u" style="padding:6px 8px;font-size:14px;min-width:160px"><option value="">Yeni model (listede yok)</option>${eviyeler.map((u) => `<option value="${u.id}" ${u.id === s.urun_id ? 'selected' : ''}>${esc(u.ad)}</option>`).join('')}</select>
         ${s.urun_id ? '' : `<input class="input vs-ad" style="margin-top:6px;padding:6px 8px;font-size:14px" value="${esc(s.ad || '')}" placeholder="Model adı (isteğe bağlı)">`}</td>
-      <td class="r" data-l="En × boy cm"><span style="white-space:nowrap">${inp('vs-en', s.en, 56, 'en')} × ${inp('vs-boy', s.boy, 56, 'boy')}</span></td>
+      <td class="r" data-l="İç ölçü cm"><span style="white-space:nowrap">${inp('vs-en', s.en, 56, 'en')} × ${inp('vs-boy', s.boy, 56, 'boy')}</span></td>
       <td class="r" data-l="Derinlik cm">${inp('vs-der', s.der, 60, 'cm')}</td>
       <td class="r" data-l="Kalınlık mm"><input class="input vs-kal" style="width:96px;padding:6px 8px;text-align:right" value="${esc(s.kal || '')}" placeholder="0,55 + 2"></td>
       <td class="r" data-l="Göz">${inp('vs-goz', s.goz, 46, '1')}</td>
@@ -10622,7 +10622,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.39';
+const APP_V = '3.40';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
