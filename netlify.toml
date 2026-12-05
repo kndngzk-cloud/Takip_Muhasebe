@@ -11,6 +11,29 @@
   [headers.values]
     Cache-Control = "no-cache"
 
+# Musteri sayfalari (bayi portali, odeme) ve dosyalari tarayicida eski kopyadan acilmasin: her aciliste sunucuya sorulur
+# (degismediyse 304 ile hizli gelir). gradde.netlify.app bu dosyalari buradan aynen iletir, basliklar da gecer.
+[[headers]]
+  for = "/bayi.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/odeme.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/bayi.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/odeme.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/musteri/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+
 # Yalnizca kendi dosyalarimiz calisir (satir ici script yok). Yan etkisi: Netlify'in
 # "Powered by Netlify" rozeti (satir ici script ister) da gorunmez.
 [[headers]]
