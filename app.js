@@ -7594,6 +7594,7 @@ async function viewVergiSim() {
         <div class="field"><label>Sigorta ($)</label><input class="input" id="vs-sig" inputmode="decimal" value="${v(S.sigorta)}"></div>
         <div class="field"><label>Türkiye giderleri (₺)</label><input class="input" id="vs-mas" inputmode="decimal" value="${v(S.masraf)}"><div class="hint">Müşavirlik, ardiye, iç nakliye, liman toplamı · adede göre dağıtılır</div></div>
       </div>
+      <div class="grid3"><div class="field"><label>KDV matrahına giren gider (₺)</label><input class="input" id="vs-masK" inputmode="decimal" value="${v(S.masrafK)}" placeholder="${v(S.masraf) || '0'}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik. İç nakliye girmez. Boşsa Türkiye giderlerinin tamamı alınır. Sadece ithalat KDV’sini artırır (indirilebilir), maliyeti değiştirmez.</div></div></div>
       <div class="section-title" style="margin:4px 0 8px">Ağırlık referansı <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· diğer eviyelerin ağırlığı buna oranlanır</span></div>
       <div class="grid3">
         <div class="field"><label>İç ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-ren" inputmode="decimal" value="${v(S.ref.en)}"><span>×</span><input class="input" id="vs-rboy" inputmode="decimal" value="${v(S.ref.boy)}"></div></div>
@@ -7678,7 +7679,10 @@ async function viewVergiSim() {
     const ctx = { R, kg: {}, fob, navlun: num(S.navlun), sigorta: num(S.sigorta), kdv: num(S.kdv), kur };
     const adetTop = kal.reduce((a, k) => a + k.miktar, 0); // Turkiye giderleri gercek ithalattaki gibi adede gore (sifon da bir adet)
     const rs = kal.map((k) => { const r = vergiKalem(k, ctx); const masraf = adetTop ? num(S.masraf) / adetTop : 0;
-      return { k, r, birim: r.cif * kur + masraf + r.birimVergiTL, indKdv: (r.kdv - r.indirilemez) * kur }; });
+      return { k, r, birim: r.cif * kur + masraf + r.birimVergiTL }; });
+    // ithalat detayindaki gibi: tescil oncesi masraflar KDV matrahina girer (gumruk kiymeti oraninda dagitilir)
+    kdvEkDagit(rs, S.masrafK === '' || S.masrafK === undefined ? num(S.masraf) : num(S.masrafK), kur);
+    rs.forEach((x) => { x.indKdv = (x.r.kdv - x.r.indirilemez) * kur; });
     const sfB = Object.fromEntries(rs.filter((x) => x.k.sifonMu).map((x) => [x.k.sid, x]));
     const eviye = rs.filter((x) => !x.k.sifonMu).map((x) => { const sf = x.k.s.sifon ? sfB[x.k.s.sifon] : null;
       const birim = x.birim + (sf ? sf.birim : 0), indKdv = x.indKdv + (sf ? sf.indKdv : 0);
@@ -7695,7 +7699,8 @@ async function viewVergiSim() {
   const hesap = () => {
     const n = (id) => parseNum($(id).value);
     S.ref = { en: n('#vs-ren') || '', boy: n('#vs-rboy') || '', der: n('#vs-rder') || '', kal: $('#vs-rkal').value.trim(), cer: n('#vs-rcer') || '', kg: n('#vs-rkg') || '' };
-    Object.assign(S, { kur: n('#vs-kur') || '', kur2: n('#vs-kur2') || '', kdv: n('#vs-kdv') || 0, navlun: n('#vs-nav') || 0, sigorta: n('#vs-sig') || 0, masraf: n('#vs-mas') || 0 });
+    Object.assign(S, { kur: n('#vs-kur') || '', kur2: n('#vs-kur2') || '', kdv: n('#vs-kdv') || 0, navlun: n('#vs-nav') || 0, sigorta: n('#vs-sig') || 0, masraf: n('#vs-mas') || 0, masrafK: $('#vs-masK').value.trim() === '' ? '' : (n('#vs-masK') || 0) });
+    $('#vs-masK').placeholder = S.masraf ? fmtN(S.masraf) : '0';
     S.ev = { gv: n('#vs-egv') || 0, igv: n('#vs-eigv') || 0, goz: n('#vs-egoz') || 0 };
     S.si = { gv: n('#vs-sgv') || 0, igv: n('#vs-sigv') || 0, goz: n('#vs-sgoz') || 0 };
     kaydet();
@@ -7738,7 +7743,7 @@ async function viewVergiSim() {
   };
 
   ['#vs-ren', '#vs-rboy', '#vs-rder', '#vs-rkal', '#vs-rcer', '#vs-rkg'].forEach((s) => { $(s).oninput = () => { hesap(); satirCiz(); }; });
-  ['#vs-kur', '#vs-kur2', '#vs-kdv', '#vs-nav', '#vs-sig', '#vs-mas', '#vs-egv', '#vs-eigv', '#vs-egoz', '#vs-sgv', '#vs-sigv', '#vs-sgoz'].forEach((s) => { $(s).oninput = hesap; });
+  ['#vs-kur', '#vs-kur2', '#vs-kdv', '#vs-nav', '#vs-sig', '#vs-mas', '#vs-masK', '#vs-egv', '#vs-eigv', '#vs-egoz', '#vs-sgv', '#vs-sigv', '#vs-sgoz'].forEach((s) => { $(s).oninput = hesap; });
   $('#vs-ekle').onclick = (e) => { e.preventDefault(); S.satirlar.push(yeniSatir(null)); satirCiz(); };
   $('#vs-sifirla').onclick = () => { try { localStorage.removeItem(VSIM_KEY); } catch {} render(); };
   $('#vs-cin').onclick = () => {
@@ -10622,7 +10627,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.40';
+const APP_V = '3.41';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
