@@ -6894,6 +6894,15 @@ async function tkAyarForm(onSaved) {
   });
 }
 
+/* teklif / proforma ekranindayken Ctrl+S (Mac'te Cmd+S) kaydeder; tarayicinin "sayfayi kaydet"i acilmaz */
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key?.toLocaleLowerCase('tr-TR') !== 's') return;
+  const b = $('#tk-kay2'); if (!b) return;
+  e.preventDefault();
+  if ($('#modal-root .overlay')) return; // acik pencere varken (or. cikti, antet) kaydetme
+  if (!b.disabled) b.click();
+});
+
 /* ---- Teklif olustur / duzenle ---- */
 async function viewTeklifForm(id = null, qs = '') {
   const p = new URLSearchParams(qs || '');
@@ -6984,7 +6993,7 @@ async function viewTeklifForm(id = null, qs = '') {
   const ciz = () => {
     const en = t.dil === 'en', S = t.sartlar, A = t.alici;
     topbar(kayit ? `${t.no}` : en ? 'Yeni proforma' : 'Yeni fiyat teklifi', { back: true,
-      actions: `<button class="tb-btn" id="tk-cikti">${icon('print')}<span class="tb-l">Çıktı</span></button><button class="tb-btn" id="tk-kay">${icon('download')}<span class="tb-l">Kaydet</span></button>` });
+      actions: `<button class="tb-btn" id="tk-cikti">${icon('print')}<span class="tb-l">Çıktı</span></button><button class="tb-btn" id="tk-kay" title="Kaydet (Ctrl+S)">${icon('download')}<span class="tb-l">Kaydet</span></button>` });
     const ai = (k, lab, ph = '') => `<div class="field"><label>${lab}</label><input class="input tk-a" data-k="${k}" value="${esc(A[k] || '')}" placeholder="${esc(ph)}"></div>`;
     $('#view').innerHTML = `
     <div class="card">
@@ -7039,7 +7048,7 @@ async function viewTeklifForm(id = null, qs = '') {
       ${kayit && isAdmin() ? `<button class="btn red" id="tk-sil">${icon('trash')}Sil</button>` : ''}
       ${kayit ? `<button class="btn" id="tk-kopya">Kopyala</button>` : ''}
       <span style="flex:1"></span>
-      <button class="btn" id="tk-kay2">${icon('download')}Kaydet</button>
+      <button class="btn" id="tk-kay2" title="Kaydet (Ctrl+S)">${icon('download')}Kaydet</button>
       <button class="btn primary" id="tk-cikti2">${icon('print')}Kaydet ve çıktı al</button>
     </div>`;
     kalemCiz(); kaynakNot();
@@ -10510,7 +10519,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.19';
+const APP_V = '3.20';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
