@@ -6452,7 +6452,7 @@ const TK_L = {
     baslik: 'FİYAT TEKLİFİ', belge: 'Fiyat teklifi', no: 'Teklif No', tarih: 'Tarih', gec: 'Geçerlilik', pb: 'Para Birimi', sayfa: 'Sayfa',
     alici: 'SAYIN', bilgi: 'TEKLİF ŞARTLARI', yetkili: 'İlgili', tel: 'Tel', eposta: 'E-posta', vno: 'Vergi D. / No',
     th: { s: '#', kod: 'Kod', ad: 'Ürün / Açıklama', gtip: 'GTİP', mik: 'Miktar', bir: 'Birim', fiyat: 'Birim Fiyat', isk: 'İsk.', tutar: 'Tutar' },
-    ara: 'Ara Toplam', iskonto: 'İskonto', nakliye: 'Nakliye', kdv: 'KDV', matrah: 'KDV Hariç Toplam', genel: 'GENEL TOPLAM', dahil: 'dahil',
+    topMik: 'TOPLAM MİKTAR', ara: 'Ara Toplam', iskonto: 'İskonto', nakliye: 'Nakliye', kdv: 'KDV', matrah: 'KDV Hariç Toplam', genel: 'GENEL TOPLAM', dahil: 'dahil',
     yazi: 'Yalnız', giris: 'Talebiniz doğrultusunda hazırladığımız fiyat teklifimizi bilgilerinize sunarız.',
     sart: { odeme: 'Ödeme Şekli', teslim: 'Teslim Şekli', sure: 'Teslim Süresi', ambalaj: 'Ambalaj' },
     notlar: 'AÇIKLAMALAR', banka: 'BANKA HESAP BİLGİLERİMİZ', bk: { banka: 'Banka', sube: 'Şube', hesap: 'Hesap Adı', iban: 'IBAN', swift: 'SWIFT', pb: 'Döviz' },
@@ -6462,7 +6462,7 @@ const TK_L = {
     baslik: 'PROFORMA INVOICE', belge: 'Proforma invoice', no: 'Proforma No', tarih: 'Date', gec: 'Valid Until', pb: 'Currency', sayfa: 'Page',
     alici: 'BUYER / CONSIGNEE', bilgi: 'TERMS OF SALE', yetkili: 'Attn.', tel: 'Tel', eposta: 'E-mail', vno: 'Tax ID',
     th: { s: '#', kod: 'Item Code', ad: 'Description of Goods', gtip: 'HS Code', mik: 'Qty', bir: 'Unit', fiyat: 'Unit Price', isk: 'Disc.', tutar: 'Amount' },
-    ara: 'Subtotal', iskonto: 'Discount', nakliye: 'Freight', kdv: 'VAT', matrah: 'Total excl. VAT', genel: 'TOTAL AMOUNT', dahil: 'incl.',
+    topMik: 'TOTAL QUANTITY', ara: 'Subtotal', iskonto: 'Discount', nakliye: 'Freight', kdv: 'VAT', matrah: 'Total excl. VAT', genel: 'TOTAL AMOUNT', dahil: 'incl.',
     yazi: 'Say', giris: '',
     sart: { incoterm: 'Delivery Terms', yukleme: 'Port of Loading', varis: 'Port of Discharge', odeme: 'Payment Terms', sure: 'Delivery Time', mense: 'Country of Origin', ambalaj: 'Packing' },
     notlar: 'REMARKS', banka: 'BANK DETAILS', bk: { banka: 'Bank', sube: 'Branch', hesap: 'Beneficiary', iban: 'IBAN', swift: 'SWIFT', pb: 'Currency' },
@@ -6480,7 +6480,7 @@ const TK_GOSTER = [
   ['Belge bilgileri', [['baslik', 'Başlık (FİYAT TEKLİFİ / PROFORMA)'], ['no', 'Teklif no'], ['tarih', 'Tarih'], ['gec', 'Geçerlilik tarihi'], ['pb', 'Para birimi']]],
   ['Müşteri ve şartlar', [['alici', 'Müşteri kutusu'], ['a_yetkili', 'İlgili kişi'], ['a_adres', 'Müşteri adresi'], ['a_iletisim', 'Müşteri telefon / e-posta'], ['a_vergi', 'Müşteri vergi no'], ['sartlar', 'Şartlar kutusu'], ['giris', 'Giriş cümlesi (Türkçe)']]],
   ['Ürün tablosu', [['sira', 'Sıra no (#)'], ['kod', 'Ürün kodu'], ['gtip', 'GTİP / HS Code (İngilizce)'], ['birim', 'Birim'], ['fiyat', 'Birim fiyat'], ['isk', 'İskonto %'], ['tutar', 'Satır tutarı']]],
-  ['Toplamlar', [['ara', 'Ara toplam · iskonto · nakliye'], ['kdv', 'KDV'], ['genel', 'Genel toplam'], ['yazi', 'Yazıyla tutar']]],
+  ['Toplamlar', [['top_mik', 'Toplam ürün adedi'], ['ara', 'Ara toplam · iskonto · nakliye'], ['kdv', 'KDV'], ['genel', 'Genel toplam'], ['yazi', 'Yazıyla tutar']]],
   ['Alt kısım', [['notlar', 'Açıklamalar'], ['banka', 'Banka bilgileri'], ['saygi', '“Saygılarımızla” (Türkçe)'], ['i_firma', 'İmzada firma unvanı'], ['i_cizgi', 'İmza çizgisi'], ['i_ad', 'İmzalayanın adı'], ['i_unvan', 'İmzalayanın unvanı'], ['i_etiket', '“Kaşe / İmza” yazısı'], ['altbilgi', 'Alt bilgi (firma · web · e-posta)'], ['sayfa_no', 'Sayfa numarası']]]
 ];
 const tkGorunur = (S, k) => S?.goster?.[k] !== false && !(k === 'kod' && S?.kod_goster === false);
@@ -6656,7 +6656,7 @@ async function tkCanvas(t, ay) {
       .filter(Boolean).forEach((s) => sar(s, bw - 44, f22).forEach((q) => sol.push([q, f22, GRI, 30])));
   }
   const sag = [];
-  const inco = S.incoterm ? `${S.incoterm}${S.incoterm_yer ? ' ' + S.incoterm_yer : ''} (Incoterms® 2020)` : '';
+  const inco = S.incoterm ? `${S.incoterm}${S.incoterm_yer ? ' ' + S.incoterm_yer : ''}` : '';
   if (G('sartlar')) Object.keys(L.sart).forEach((k) => {
     const v = k === 'incoterm' ? inco : S[k]; if (!v) return;
     const lw = 230, vl = sar(v, bw - 44 - lw, f22);
@@ -6707,6 +6707,17 @@ async function tkCanvas(t, ay) {
     x.fillStyle = CIZGI; x.fillRect(M, y + rh - 2, IW, 2);
     y += rh;
   });
+  // toplam miktar satiri (tablonun altinda, Miktar kolonunun hizasinda)
+  if (G('top_mik') && kal.length) {
+    const tmh = 54; if (y + tmh > ALT) { yeniSayfa(); }
+    x.fillStyle = NAVY; x.fillRect(M, y - 2, IW, 3);
+    x.fillStyle = ACIK; x.fillRect(M, y + 1, IW, tmh - 1);
+    const top = kal.reduce((a, k) => a + num(k.miktar), 0), birimler = [...new Set(kal.map((k) => tkBirim(k.birim, dil)))];
+    yaz(L.topMik, C.mik.x - P, y + 36, F(800, 21), NAVY, 'right');
+    yaz(tkMik(top, dil), tx(C.mik), y + 36, F(800, 24), YAZI, 'right');
+    if (C.bir && birimler.length === 1) yaz(birimler[0], tx(C.bir), y + 36, F(600, 22), GRI, 'center');
+    y += tmh;
+  }
   x.fillStyle = NAVY; x.fillRect(M, y - 2, IW, 3);
   y += 30;
 
@@ -7050,7 +7061,7 @@ async function viewTeklifForm(id = null, qs = '') {
     </div>
     <div class="section-title">${en ? 'Terms of sale' : 'Teklif şartları'}</div>
     <div class="card">
-      ${en ? `<div class="grid2"><div class="field"><label>Teslim şekli (Incoterms® 2020)</label><select class="input tk-s" data-k="incoterm"><option value="">—</option>${TK_INCOTERMS.map((i) => `<option ${S.incoterm === i ? 'selected' : ''}>${i}</option>`).join('')}</select></div>
+      ${en ? `<div class="grid2"><div class="field"><label>Teslim şekli (Incoterms)</label><select class="input tk-s" data-k="incoterm"><option value="">—</option>${TK_INCOTERMS.map((i) => `<option ${S.incoterm === i ? 'selected' : ''}>${i}</option>`).join('')}</select></div>
         <div class="field"><label>Teslim yeri (named place)</label><input class="input tk-s" data-k="incoterm_yer" value="${esc(S.incoterm_yer || '')}" placeholder="e.g. Mersin Port, Türkiye"></div></div>` : ''}
       ${TK_SART[t.dil].map(([k, lab, ph]) => `<div class="field"><label>${lab}</label><input class="input tk-s" data-k="${k}" value="${esc(S[k] || '')}" placeholder="${esc(ph)}"></div>`).join('')}
       <div class="field"><label>${en ? 'Remarks (notlar)' : 'Açıklamalar / notlar'}</label><textarea class="input tk-s" data-k="notlar" placeholder="${en ? 'e.g. Prices are valid for 30 days. Partial shipment not allowed.' : 'Örn. Fiyatlarımıza nakliye dahil değildir. Stoklarla sınırlıdır.'}">${esc(S.notlar || '')}</textarea></div>
@@ -10539,7 +10550,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.21';
+const APP_V = '3.22';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
