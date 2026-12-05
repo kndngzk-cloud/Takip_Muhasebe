@@ -587,7 +587,7 @@ const NAV = [
   { h: '#/fiyat-listeleri', k: 'fiyat', t: 'Fiyat listeleri', i: 'list', side: true },
   { h: '#/teklifler', k: 'teklif', t: 'Teklif / Proforma', i: 'order', side: true, sub: true },
   { h: '#/cin', k: 'cin', t: 'İthalat', i: 'ship', side: true },
-  { h: '#/vergi-simulator', k: 'vsim', t: 'Vergi simülatörü', i: 'calc', side: true, sub: true },
+  { h: '#/vergi-simulator', k: 'vsim', t: 'Vergi simülatörleri', i: 'calc', side: true, sub: true },
   { h: '#/gtip', k: 'gtip', t: 'GTİP / vergi oranları', i: 'list', side: true, sub: true },
   { h: '#/odemeler', k: 'odeme', t: 'Ödemeler', i: 'cash', side: true },
   { h: '#/paytr', k: 'paytr', t: 'PayTR tahsilatları', i: 'card', side: true, sub: true },
@@ -633,6 +633,7 @@ const ROUTES = [
   [/^#\/teklif\/yeni(?:\?(.*))?$/, 'teklif', (q) => viewTeklifForm(null, q)],
   [/^#\/teklif\/(\d+)$/, 'teklif', (id) => viewTeklifForm(id)],
   [/^#\/vergi-simulator$/, 'vsim', viewVergiSim],
+  [/^#\/vergi-simulator\/genel$/, 'vsim', viewGenelVergiSim],
   [/^#\/ajanda(?:\?(.*))?$/, 'ajanda', viewAjanda]
 ];
 
@@ -3702,7 +3703,8 @@ async function viewDaha() {
       <div class="row" data-go="#/fiyat-listeleri"><div class="main-col"><div class="t">Fiyat listeleri</div><div class="st">Ürünler için peşin, kredi kartı, taksit ve çek fiyatları</div></div></div>
       <div class="row" data-go="#/teklifler"><div class="main-col"><div class="t">Fiyat teklifi / Proforma invoice</div><div class="st">Antetli, GRADDE veya LAMA logolu Türkçe fiyat teklifi ve İngilizce proforma; PDF / yazdır / paylaş</div></div></div>
       <div class="row" data-go="#/cin"><div class="main-col"><div class="t">İthalat</div><div class="st">Fabrika siparişleri, aşamalar, yoldaki mallar, gümrük vergisi</div></div></div>
-      <div class="row" data-go="#/vergi-simulator"><div class="main-col"><div class="t">Vergi simülatörü</div><div class="st">Eviye ithalatında depo giriş maliyeti, gümrük vergisi ve kâr hesabı (kayıt oluşturmaz)</div></div></div>
+      <div class="row" data-go="#/vergi-simulator"><div class="main-col"><div class="t">Eviye vergi simülatörü</div><div class="st">Eviye ithalatında ağırlık, gözetim, depo giriş maliyeti, gümrük vergisi ve kâr hesabı (kayıt oluşturmaz)</div></div></div>
+      <div class="row" data-go="#/vergi-simulator/genel"><div class="main-col"><div class="t">Genel vergi simülatörü</div><div class="st">Testere, delici ve diğer ürünler: gözetim var / yok seçerek vergi ve birim maliyet (kayıt oluşturmaz)</div></div></div>
       <div class="row" data-go="#/gtip"><div class="main-col"><div class="t">GTİP / vergi oranları</div><div class="st">Ürünlerin HS kodu, GV / İGV / KDV / ÖTV, gözetim, anti-damping ve gerekli belgeler (stokta olmayan ürünler de)</div></div></div>
       <div class="row" data-go="#/odemeler"><div class="main-col"><div class="t">Ödemeler</div><div class="st">Yapılacak ödemeler, çekler, platform ödemeleri, müşteri taksitleri, aylık nakit akışı</div></div></div>
       <div class="row" data-go="#/giderler"><div class="main-col"><div class="t">Gelir / Gider</div><div class="st">Gider defteri, gelirler, sabit gelir ve giderler (kira, maaş, fatura), aylık özet, Gizem Ev Planlama</div></div></div>
@@ -7513,14 +7515,45 @@ async function vergiHesapla(c, kal, plan, kur0) {
 }
 
 
+/* adet basi vergi / maliyet hesabinin adim adim tablosu (simulatorler) */
+function vergiAdimTablo(x, A, o, baslik) {
+  const kur = A.kur, oran = A.fob > 0 ? (o.navlun + o.sigorta) / A.fob : 0, pb = o.pb || 'USD';
+  const usd = (v) => fmtPB(v, pb), yz = (v) => `%${fmtN(Math.round(v * 100) / 100)}`;
+  const sat = (ad, ac, d, t, b) => `<tr${b ? ' style="font-weight:700"' : ''}><td>${ad}</td><td class="tiny" style="white-space:normal">${ac}</td><td class="r" style="white-space:nowrap">${d === null ? '' : usd(d)}</td><td class="r" style="white-space:nowrap">${t === null ? '' : fmtTL(t)}</td></tr>`;
+  {
+    const { k, r } = x, g = k.urunler.gumruk, gv = num(g.gv), igv = num(g.igv), kdvO = r.kdvO, gozK = num(g.gozetim_usd_kg);
+    const navPay = r.cif - k.birim_fiyat, ekMatrah = kdvO > 0 ? r.kdvEk / kdvO : 0, kdv0 = r.kdv - r.kdvEk;
+    const vergiUsd = r.gv + r.igv + r.indirilemez;
+    return `${baslik ? `<div class="tiny" style="margin:10px 0 4px;font-weight:700">${baslik}</div>` : '<div style="height:8px"></div>'}
+    <div class="table-wrap"><table class="tbl" style="font-size:13px"><thead><tr><th>Adım</th><th>Hesap</th><th class="r">${PB[pb] || pb}</th><th class="r">₺</th></tr></thead><tbody>
+      ${sat('1. FOB fiyatı', 'Fabrika fiyatı', k.birim_fiyat, k.birim_fiyat * kur)}
+      ${sat('2. Navlun + sigorta payı', `FOB × (navlun ${usd(o.navlun)} + sigorta ${usd(o.sigorta)}) ÷ toplam FOB ${usd(A.fob)} = FOB × ${yz(oran * 100)}`, navPay, navPay * kur)}
+      ${sat('3. CIF', 'FOB + navlun/sigorta payı', r.cif, r.cif * kur, 1)}
+      ${sat('4. Gözetim kıymeti', r.goz ? k.gozBirim === 'adet' ? `adet başı ${usd(gozK)}` : `${fmtN(r.kg)} kg × ${usd(gozK)}/kg` : (r.gozVar ? 'Gözetim var ama ağırlık girilmedi → hesaplanmadı' : 'Gözetim yok'), r.goz ? r.gozetim : null, r.goz ? r.gozetim * kur : null)}
+      ${sat('5. Gümrük kıymeti', r.goz ? `CIF ile gözetim kıymetinin büyüğü → <b>${r.gozetim > r.cif ? 'gözetim' : 'CIF'}</b>` : 'CIF', r.kiymet, r.kiymet * kur, 1)}
+      ${sat('6. Gümrük vergisi (GV)', `Gümrük kıymeti × ${yz(gv)}`, r.gv, r.gv * kur)}
+      ${sat('7. İlave gümrük vergisi (İGV)', `Gümrük kıymeti × ${yz(igv)}`, r.igv, r.igv * kur)}
+      ${sat('8. KDV matrahı', `Gümrük kıymeti + GV + İGV${ekMatrah > 0 ? ` + liman/ardiye/müşavirlik payı ${fmtTL(ekMatrah * kur)} (${fmtTL(A.ekTL)} gümrük kıymeti oranında dağıtıldı)` : ''}`, r.kiymet + r.gv + r.igv + ekMatrah, (r.kiymet + r.gv + r.igv + ekMatrah) * kur)}
+      ${sat('9. İthalat KDV', `KDV matrahı × ${yz(kdvO * 100)}${r.kdvEk > 0 ? ` (masraf payının KDV’si ${fmtTL(r.kdvEk * kur)} dahil)` : ''}`, r.kdv, r.kdv * kur)}
+      ${sat('10. İndirilemeyen KDV', r.fark > 0 ? `Gözetim farkı ${usd(r.fark)} (gözetim − CIF) × (1 + ${yz(gv)} + ${yz(igv)}) × ${yz(kdvO * 100)} — farka düşen KDV geri alınamaz, maliyete girer` : 'Gözetim farkı yok → 0', r.indirilemez, r.indirilemez * kur)}
+      ${sat('11. İndirilebilir KDV', 'İthalat KDV − indirilemeyen · beyannamede geri alınır, maliyete girmez', r.kdv - r.indirilemez, (r.kdv - r.indirilemez) * kur)}
+      ${sat('12. Maliyete giren vergi', 'GV + İGV + indirilemeyen KDV', vergiUsd, r.birimVergiTL, 1)}
+      ${sat('13. Türkiye gideri payı', o.masrafAc, null, x.masraf)}
+      ${sat('14. Birim maliyet (KDV hariç)', 'CIF × kur + maliyete giren vergi + Türkiye gideri payı', null, x.birim, 1)}
+      ${sat('· Gümrükte bu adet için ödenen vergi', 'GV + İGV + ithalat KDV', r.gv + r.igv + r.kdv, (r.gv + r.igv + r.kdv) * kur)}
+    </tbody></table></div>`;
+  }
+}
+
 /* ---------- Eviye ithalati vergi / maliyet simulatoru ----------
    Kayit olusturmaz. Ithalat detayindaki vergi motorunu (vergiKalem) ayni sekilde kullanir:
    CIF = FOB + navlun + sigorta payi · kiymet = max(gozetim, CIF) · GV, IGV, KDV, indirilemeyen KDV
    Birim maliyet (KDV haric) = CIF x kur + gumruk masrafi payi (degere gore) + GV + IGV + indirilemeyen KDV
    Sifon dahilse kendi maliyeti eviyenin maliyetine eklenir. */
 const VSIM_KEY = 'ssc_vsim';
+const vsimSekme = (ak) => `<div class="seg" style="margin:0 0 12px"><button type="button" class="${ak === 'eviye' ? 'on' : ''}" data-nav="#/vergi-simulator">Eviye vergi simülatörü</button><button type="button" class="${ak === 'genel' ? 'on' : ''}" data-nav="#/vergi-simulator/genel">Genel vergi simülatörü</button></div>`;
 async function viewVergiSim() {
-  topbar('Vergi simülatörü', { back: true });
+  topbar('Eviye vergi simülatörü', { back: true });
   const [urunler, ayar, son] = await Promise.all([cache.urunler(), cache.ayarlar(),
     api.get('cin_kalemler', 'select=urun_id,birim_fiyat,gozetim_kg,dahil_urun_ids&order=id.desc&limit=500').catch(() => [])]);
   const R = ayar.ithalat || {};
@@ -7581,7 +7614,7 @@ async function viewVergiSim() {
   const v = (x) => (x === '' || x === null || x === undefined ? '' : fmtN(x));
   const inp = (cls, val, w = 90, ph = '') => `<input class="input ${cls}" inputmode="decimal" style="width:${w}px;padding:6px 8px;text-align:right" value="${v(val)}" placeholder="${ph}">`;
 
-  $('#view').innerHTML = `
+  $('#view').innerHTML = `${vsimSekme('eviye')}
     <div class="card">
       <p class="small muted" style="margin-top:0">Fabrikadan almayı düşündüğün eviyeleri yaz; depo giriş maliyetini, gümrükte ödenecek vergiyi ve kârı hesaplar. <b>Hiçbir kayıt oluşturmaz.</b> Hesap, ithalat detayındaki vergi hesabıyla aynıdır.</p>
       <div class="grid3">
@@ -7700,36 +7733,11 @@ async function viewVergiSim() {
 
   // vergilerin adim adim hesabi (adet basi)
   const vsDetay = (A) => {
-    const kur = A.kur, oran = A.fob > 0 ? (num(S.navlun) + num(S.sigorta)) / A.fob : 0;
-    const usd = (x) => fmtPB(x, 'USD'), yz = (x) => `%${fmtN(Math.round(x * 100) / 100)}`;
-    const sat = (ad, ac, d, t, b) => `<tr${b ? ' style="font-weight:700"' : ''}><td>${ad}</td><td class="tiny" style="white-space:normal">${ac}</td><td class="r">${d === null ? '' : usd(d)}</td><td class="r">${t === null ? '' : fmtTL(t)}</td></tr>`;
-    const kalem = (x, baslik) => {
-      const { k, r } = x, g = k.urunler.gumruk, gv = num(g.gv), igv = num(g.igv), kdvO = r.kdvO, gozK = num(g.gozetim_usd_kg);
-      const navPay = r.cif - k.birim_fiyat, ekMatrah = kdvO > 0 ? r.kdvEk / kdvO : 0, kdv0 = r.kdv - r.kdvEk;
-      const vergiUsd = r.gv + r.igv + r.indirilemez;
-      return `<div class="tiny" style="margin:10px 0 4px;font-weight:700">${baslik}</div>
-      <div class="table-wrap"><table class="tbl" style="font-size:13px"><thead><tr><th>Adım</th><th>Hesap</th><th class="r">$</th><th class="r">₺</th></tr></thead><tbody>
-        ${sat('1. FOB fiyatı', 'Fabrika fiyatı', k.birim_fiyat, k.birim_fiyat * kur)}
-        ${sat('2. Navlun + sigorta payı', `FOB × (navlun ${usd(num(S.navlun))} + sigorta ${usd(num(S.sigorta))}) ÷ toplam FOB ${usd(A.fob)} = FOB × ${yz(oran * 100)}`, navPay, navPay * kur)}
-        ${sat('3. CIF', 'FOB + navlun/sigorta payı', r.cif, r.cif * kur, 1)}
-        ${sat('4. Gözetim kıymeti', r.goz ? `${fmtN(r.kg)} kg × ${usd(gozK)}/kg` : 'Gözetim yok (ağırlık girilmedi)', r.goz ? r.gozetim : null, r.goz ? r.gozetim * kur : null)}
-        ${sat('5. Gümrük kıymeti', r.goz ? `CIF ile gözetim kıymetinin büyüğü → <b>${r.gozetim > r.cif ? 'gözetim' : 'CIF'}</b>` : 'CIF', r.kiymet, r.kiymet * kur, 1)}
-        ${sat('6. Gümrük vergisi (GV)', `Gümrük kıymeti × ${yz(gv)}`, r.gv, r.gv * kur)}
-        ${sat('7. İlave gümrük vergisi (İGV)', `Gümrük kıymeti × ${yz(igv)}`, r.igv, r.igv * kur)}
-        ${sat('8. KDV matrahı', `Gümrük kıymeti + GV + İGV${ekMatrah > 0 ? ` + liman/ardiye/müşavirlik payı ${fmtTL(ekMatrah * kur)} (${fmtTL(A.ekTL)} gümrük kıymeti oranında dağıtıldı)` : ''}`, r.kiymet + r.gv + r.igv + ekMatrah, (r.kiymet + r.gv + r.igv + ekMatrah) * kur)}
-        ${sat('9. İthalat KDV', `KDV matrahı × ${yz(kdvO * 100)}${r.kdvEk > 0 ? ` (masraf payının KDV’si ${fmtTL(r.kdvEk * kur)} dahil)` : ''}`, r.kdv, r.kdv * kur)}
-        ${sat('10. İndirilemeyen KDV', r.fark > 0 ? `Gözetim farkı ${usd(r.fark)} (gözetim − CIF) × (1 + ${yz(gv)} + ${yz(igv)}) × ${yz(kdvO * 100)} — farka düşen KDV geri alınamaz, maliyete girer` : 'Gözetim farkı yok → 0', r.indirilemez, r.indirilemez * kur)}
-        ${sat('11. İndirilebilir KDV', 'İthalat KDV − indirilemeyen · beyannamede geri alınır, maliyete girmez', r.kdv - r.indirilemez, (r.kdv - r.indirilemez) * kur)}
-        ${sat('12. Maliyete giren vergi', 'GV + İGV + indirilemeyen KDV', vergiUsd, r.birimVergiTL, 1)}
-        ${sat('13. Türkiye gideri payı', `${fmtTL(num(S.masraf))} ÷ ${fmtN(A.adetTop)} adet (sifonlar dahil)`, null, x.masraf)}
-        ${sat('14. Birim maliyet (KDV hariç)', 'CIF × kur + maliyete giren vergi + Türkiye gideri payı', null, x.birim, 1)}
-        ${sat('· Gümrükte bu adet için ödenen vergi', 'GV + İGV + ithalat KDV', r.gv + r.igv + r.kdv, (r.gv + r.igv + r.kdv) * kur)}
-      </tbody></table></div>`;
-    };
-    return `<div class="section-title">Vergi hesabı adım adım <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· adet başına · kur ${fmtN(kur)}</span></div>
+    const o = { navlun: num(S.navlun), sigorta: num(S.sigorta), pb: 'USD', masrafAc: `${fmtTL(num(S.masraf))} ÷ ${fmtN(A.adetTop)} adet (sifonlar dahil)` };
+    return `<div class="section-title">Vergi hesabı adım adım <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· adet başına · kur ${fmtN(A.kur)}</span></div>
       <div class="list">${A.eviye.map((x) => `<details class="gum" style="padding:8px 12px"><summary><b>${esc(satirAd(x.k.s))}</b> · ${fmtTL(x.birimT)}</summary>
-        ${kalem(x, 'Eviye')}
-        ${x.sf ? `${kalem(x.sf, `Sifon · ${esc(uAd(x.sf.k.sid))}`)}
+        ${vergiAdimTablo(x, A, o, 'Eviye')}
+        ${x.sf ? `${vergiAdimTablo(x.sf, A, o, `Sifon · ${esc(uAd(x.sf.k.sid))}`)}
         <div class="totals" style="margin-top:8px"><div class="tr"><span class="muted">Eviye</span><span>${fmtTL(x.birim)}</span></div><div class="tr"><span class="muted">+ Sifon</span><span>${fmtTL(x.sf.birim)}</span></div><div class="tr big"><span>Eviye + sifon birim maliyet</span><span>${fmtTL(x.birimT)}</span></div></div>` : ''}
       </details>`).join('')}</div>`;
   };
@@ -7799,6 +7807,174 @@ async function viewVergiSim() {
     go('#/cin/yeni');
   };
   satirCiz(); sfCiz(); hesap();
+}
+
+/* ---------- Genel ithalat vergi / maliyet simulatoru ----------
+   Her urun icin gozetim var/yok (kg ya da adet basi), GV / IGV / KDV oranlari elle; ayni vergi motoru (vergiKalem). Kayit olusturmaz. */
+const GSIM_KEY = 'ssc_gsim';
+async function viewGenelVergiSim() {
+  topbar('Genel vergi simülatörü', { back: true });
+  const [urunler, ayar, son, gtip] = await Promise.all([cache.urunler(), cache.ayarlar(),
+    api.get('cin_kalemler', 'select=urun_id,birim_fiyat,gozetim_kg&order=id.desc&limit=1000').catch(() => []),
+    api.get('gtip_kayitlari', 'select=*&order=urun_adi.asc').catch(() => [])]);
+  const R = ayar.ithalat || {};
+  const aktif = urunler.filter((u) => u.aktif).sort((a, b) => String(a.ad).localeCompare(String(b.ad), 'tr'));
+  const sonK = (uid) => son.find((k) => k.urun_id === uid);
+  const sonKg = (uid) => num(son.find((k) => k.urun_id === uid && num(k.gozetim_kg) > 0)?.gozetim_kg) || '';
+  const bos = () => ({ kaynak: '', ad: '', adet: '', fob: '', goz: 'yok', kg: '', gozK: '', gv: '', igv: '', kdv: '', satis: '' });
+  const kaynaktan = (val) => {
+    const x = bos(); x.kaynak = val;
+    if (val.startsWith('u')) {
+      const u = aktif.find((y) => y.id === +val.slice(1)); if (!u) return x; const g = u.gumruk || {};
+      Object.assign(x, { fob: sonK(u.id) ? num(sonK(u.id).birim_fiyat) : '', goz: g.gozetim ? 'kg' : 'yok', kg: sonKg(u.id), gozK: g.gozetim_usd_kg ?? '',
+        gv: g.gv ?? '', igv: g.igv ?? '', kdv: g.kdv ?? '', satis: u.satis_fiyati ? num(u.satis_fiyati) : '' });
+    } else if (val.startsWith('g')) {
+      const t = gtip.find((y) => y.id === +val.slice(1)); if (!t) return x;
+      Object.assign(x, { ad: t.urun_adi, goz: t.gozetim ? (t.gozetim_birim === 'adet' ? 'adet' : 'kg') : 'yok', gozK: t.gozetim_usd_kg ?? '', gv: t.gv ?? '', igv: t.igv ?? '', kdv: t.kdv ?? '' });
+    }
+    return x;
+  };
+  let S = null;
+  try { S = JSON.parse(localStorage.getItem(GSIM_KEY) || 'null'); } catch { S = null; }
+  if (!S || !Array.isArray(S.satirlar)) S = null;
+  S ||= { pb: 'USD', kur: '', kur2: '', navlun: '', sigorta: '', masraf: '', masrafK: '', dagitim: 'Adet', kdv: num(R.kdv ?? 20), satirlar: [bos()] };
+  if (!num(S.kur)) S.kur = guncelKur(S.pb) ? Math.round(guncelKur(S.pb) * 100) / 100 : '';
+  const kaydet = () => { try { localStorage.setItem(GSIM_KEY, JSON.stringify(S)); } catch {} };
+  const v = (x) => (x === '' || x === null || x === undefined ? '' : fmtN(x));
+  const inp = (cls, val, w = 80, ph = '') => `<input class="input ${cls}" inputmode="decimal" style="width:${w}px;padding:6px 8px;text-align:right" value="${v(val)}" placeholder="${ph}">`;
+  const adOf = (x) => x.kaynak.startsWith('u') ? (aktif.find((u) => u.id === +x.kaynak.slice(1))?.ad || '') : (x.ad || 'Ürün');
+  const pbS = () => PB[S.pb] || S.pb;
+
+  $('#view').innerHTML = `${vsimSekme('genel')}
+    <div class="card">
+      <p class="small muted" style="margin-top:0">Testere, delici, aksesuar… her türlü ithalat için. Ürünü listeden seç (oranlar ürün kartından / GTİP kayıtlarından gelir) ya da elle yaz; gözetim var mı yok mu seç. <b>Hiçbir kayıt oluşturmaz.</b> Hesap, ithalat detayındaki vergi hesabıyla aynıdır.</p>
+      <div class="grid3">
+        <div class="field"><label>Para birimi</label><select class="input" id="gs-pb">${['USD', 'EUR'].map((p) => `<option ${p === S.pb ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div class="field"><label>Kur (1 <span class="gs-pbs">${pbS()}</span> = ? ₺)</label><input class="input" id="gs-kur" inputmode="decimal" value="${v(S.kur)}"><div class="hint" id="gs-tcmb"></div></div>
+        <div class="field"><label>Karşılaştırma kuru (isteğe bağlı)</label><input class="input" id="gs-kur2" inputmode="decimal" value="${v(S.kur2)}"></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label>Navlun (<span class="gs-pbs">${pbS()}</span>)</label><input class="input" id="gs-nav" inputmode="decimal" value="${v(S.navlun)}"></div>
+        <div class="field"><label>Sigorta (<span class="gs-pbs">${pbS()}</span>)</label><input class="input" id="gs-sig" inputmode="decimal" value="${v(S.sigorta)}"></div>
+        <div class="field"><label>KDV % (satırda boşsa)</label><input class="input" id="gs-kdv" inputmode="decimal" value="${v(S.kdv)}"></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label>Türkiye giderleri (₺)</label><input class="input" id="gs-mas" inputmode="decimal" value="${v(S.masraf)}"><div class="hint">Müşavirlik, ardiye, liman, iç nakliye toplamı</div></div>
+        <div class="field"><label>Giderlerin dağıtımı</label><select class="input" id="gs-dag"><option value="Adet" ${S.dagitim === 'Adet' ? 'selected' : ''}>Adede göre</option><option value="Değer" ${S.dagitim === 'Değer' ? 'selected' : ''}>Değere (FOB) göre</option></select><div class="hint">Fiyatları çok farklı ürünlerde değere göre daha adil</div></div>
+        <div class="field"><label>KDV matrahına giren gider (₺)</label><input class="input" id="gs-masK" inputmode="decimal" value="${v(S.masrafK)}" placeholder="${v(S.masraf) || '0'}"><div class="hint">Tescil öncesi liman, ardiye, gümrük, müşavirlik; iç nakliye girmez. Boşsa giderlerin tamamı.</div></div>
+      </div>
+    </div>
+    <div class="section-title">Ürünler <a href="#" id="gs-ekle">+ Ürün ekle</a></div>
+    <div class="list"><div class="table-wrap"><table class="tbl stack" id="gs-tbl"><thead><tr><th>Ürün</th><th class="r">Adet</th><th class="r">FOB / adet</th><th>Gözetim</th><th class="r">kg / adet</th><th class="r">Gözetim ${pbS()}</th><th class="r">GV %</th><th class="r">İGV %</th><th class="r">KDV %</th><th class="r">Satış ₺ (KDV hariç)</th><th></th></tr></thead><tbody></tbody></table></div></div>
+    <div id="gs-out"></div>
+    <div class="btn-row"><button class="btn" id="gs-sifirla">Sıfırla</button></div>`;
+
+  const tbody = $('#gs-tbl tbody');
+  const satirCiz = () => {
+    tbody.innerHTML = S.satirlar.map((x, i) => `<tr data-i="${i}">
+      <td class="w"><select class="input gs-u" style="padding:6px 8px;font-size:14px;min-width:170px"><option value="">Listede yok (elle)</option>
+        <optgroup label="Ürünler">${aktif.map((u) => `<option value="u${u.id}" ${x.kaynak === 'u' + u.id ? 'selected' : ''}>${esc(u.ad)}</option>`).join('')}</optgroup>
+        ${gtip.length ? `<optgroup label="GTİP kayıtları">${gtip.map((t) => `<option value="g${t.id}" ${x.kaynak === 'g' + t.id ? 'selected' : ''}>${esc(t.urun_adi)}</option>`).join('')}</optgroup>` : ''}</select>
+        ${x.kaynak.startsWith('u') ? '' : `<input class="input gs-ad" style="margin-top:6px;padding:6px 8px;font-size:14px" value="${esc(x.ad || '')}" placeholder="Ürün adı">`}</td>
+      <td class="r" data-l="Adet">${inp('gs-adet', x.adet, 80, 'adet')}</td>
+      <td class="r" data-l="FOB">${inp('gs-fob', x.fob, 80, pbS())}</td>
+      <td data-l="Gözetim"><select class="input gs-goz" style="padding:6px 8px;font-size:14px;min-width:130px"><option value="yok" ${x.goz === 'yok' ? 'selected' : ''}>Yok</option><option value="kg" ${x.goz === 'kg' ? 'selected' : ''}>Var · kg başı</option><option value="adet" ${x.goz === 'adet' ? 'selected' : ''}>Var · adet başı</option></select></td>
+      <td class="r" data-l="kg / adet">${inp('gs-kg', x.kg, 70, 'kg')}</td>
+      <td class="r" data-l="Gözetim ${pbS()}">${inp('gs-gozk', x.gozK, 70, x.goz === 'adet' ? '/adet' : '/kg')}</td>
+      <td class="r" data-l="GV %">${inp('gs-gv', x.gv, 60, '%')}</td>
+      <td class="r" data-l="İGV %">${inp('gs-igv', x.igv, 60, '%')}</td>
+      <td class="r" data-l="KDV %">${inp('gs-kdvs', x.kdv, 60, v(S.kdv))}</td>
+      <td class="r" data-l="Satış ₺">${inp('gs-sat', x.satis, 100, '₺')}</td>
+      <td class="push"><button class="icon-btn gs-del" title="Sil">${icon('trash')}</button></td></tr>`).join('');
+    $$('tr[data-i]', tbody).forEach((tr) => {
+      const x = S.satirlar[+tr.dataset.i];
+      const durum = () => { const g = x.goz; $('.gs-kg', tr).disabled = g !== 'kg'; $('.gs-gozk', tr).disabled = g === 'yok'; $('.gs-gozk', tr).placeholder = g === 'adet' ? '/adet' : '/kg'; };
+      const oku = () => {
+        const n = (c) => { const t = $(c, tr).value.trim(); return t === '' ? '' : (parseNum(t) || 0); };
+        Object.assign(x, { adet: n('.gs-adet'), fob: n('.gs-fob'), goz: $('.gs-goz', tr).value, kg: n('.gs-kg'), gozK: n('.gs-gozk'), gv: n('.gs-gv'), igv: n('.gs-igv'), kdv: n('.gs-kdvs'), satis: n('.gs-sat'), ad: $('.gs-ad', tr)?.value ?? x.ad });
+        durum(); hesap();
+      };
+      $$('input', tr).forEach((e) => { e.oninput = oku; });
+      $('.gs-goz', tr).onchange = oku;
+      $('.gs-u', tr).onchange = (e) => { const y = kaynaktan(e.target.value); y.adet = x.adet; S.satirlar[+tr.dataset.i] = y; satirCiz(); hesap(); };
+      $('.gs-del', tr).onclick = () => { S.satirlar.splice(+tr.dataset.i, 1); if (!S.satirlar.length) S.satirlar.push(bos()); satirCiz(); hesap(); };
+      durum();
+    });
+  };
+
+  const hesapla = (kur) => {
+    const ev = S.satirlar.filter((x) => num(x.adet) > 0 && num(x.fob) > 0);
+    const kal = ev.map((x, i) => ({ id: 'g' + i, x, birim_fiyat: num(x.fob), miktar: num(x.adet), devreden: 0, gozBirim: x.goz,
+      gozetim_kg: x.goz === 'adet' ? 1 : x.goz === 'kg' ? (num(x.kg) || null) : null,
+      urunler: { gumruk: { gozetim: x.goz !== 'yok', gv: x.gv === '' ? null : num(x.gv), igv: num(x.igv), kdv: x.kdv === '' ? null : num(x.kdv), gozetim_usd_kg: num(x.gozK) } } }));
+    const fob = kal.reduce((a, k) => a + k.birim_fiyat * k.miktar, 0);
+    if (!(kur > 0) || !(fob > 0)) return null;
+    const ctx = { R: {}, kg: {}, fob, navlun: num(S.navlun), sigorta: num(S.sigorta), kdv: num(S.kdv), kur };
+    const adetTop = kal.reduce((a, k) => a + k.miktar, 0), mas = num(S.masraf);
+    const rs = kal.map((k) => { const r = vergiKalem(k, ctx);
+      const masraf = S.dagitim === 'Değer' ? mas * k.birim_fiyat / fob : (adetTop ? mas / adetTop : 0);
+      return { k, r, masraf, birim: r.cif * kur + masraf + r.birimVergiTL }; });
+    const ekTL = S.masrafK === '' || S.masrafK === undefined ? mas : num(S.masrafK);
+    kdvEkDagit(rs, ekTL, kur);
+    rs.forEach((y) => { y.indKdv = (y.r.kdv - y.r.indirilemez) * kur; const sat = num(y.k.x.satis); y.kar = sat ? sat - y.birim : null; y.marj = sat ? y.kar / sat : null; });
+    const T = (f) => rs.reduce((a, y) => a + f(y.r) * y.r.Q, 0);
+    const gv = T((r) => r.gv) * kur, igv = T((r) => r.igv) * kur, kdv = T((r) => r.kdv) * kur, ind = T((r) => r.indirilemez) * kur;
+    const navSig = (num(S.navlun) + num(S.sigorta)) * kur;
+    return { kur, fob, rs, gv, igv, kdv, ind, navSig, adetTop, ekTL, nakit: fob * kur + navSig + gv + igv + kdv + mas, maliyet: fob * kur + navSig + mas + gv + igv + ind };
+  };
+
+  const hesap = () => {
+    const n = (id) => parseNum($(id).value);
+    Object.assign(S, { pb: $('#gs-pb').value, kur: n('#gs-kur') || '', kur2: n('#gs-kur2') || '', navlun: n('#gs-nav') || 0, sigorta: n('#gs-sig') || 0, kdv: n('#gs-kdv') || 0,
+      masraf: n('#gs-mas') || 0, masrafK: $('#gs-masK').value.trim() === '' ? '' : (n('#gs-masK') || 0), dagitim: $('#gs-dag').value });
+    $('#gs-masK').placeholder = S.masraf ? fmtN(S.masraf) : '0';
+    $('#gs-tcmb').textContent = tcmbKur(S.pb) ? `TCMB: ${fmtN(tcmbKur(S.pb))}` : '';
+    kaydet();
+    const A = hesapla(num(S.kur)), B = num(S.kur2) > 0 ? hesapla(num(S.kur2)) : null;
+    if (!A) { $('#gs-out').innerHTML = `<div class="card empty">${num(S.kur) > 0 ? 'Ürün, adet ve FOB fiyatı girin.' : 'Kuru girin.'}</div>`; return; }
+    const pb = S.pb;
+    const eksik = A.rs.filter((y) => y.r.eksik).map((y) => `${adOf(y.k.x)} (${y.r.eksik === 'gözetim ağırlığı yok' ? 'gözetim var ama kg girilmedi' : y.r.eksik})`);
+    const masAc = S.dagitim === 'Değer' ? (y) => `${fmtTL(num(S.masraf))} × FOB ${fmtPB(y.k.birim_fiyat, pb)} ÷ toplam FOB ${fmtPB(A.fob, pb)} (değere göre)` : () => `${fmtTL(num(S.masraf))} ÷ ${fmtN(A.adetTop)} adet (adede göre)`;
+    $('#gs-out').innerHTML = `
+      <div class="section-title">Birim maliyet (depoya giriş)</div>
+      ${eksik.length ? `<p class="small" style="color:var(--orange);margin:0 4px 8px">Eksik bilgi: ${esc(eksik.join(', '))}. O satırlarda vergi eksik çıkar.</p>` : ''}
+      <div class="list"><div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Adet</th><th class="r">Maliyet KDV hariç</th><th class="r">KDV dahil</th>${B ? `<th class="r">Kur ${fmtN(B.kur)} ile</th>` : ''}<th class="r">Satış</th><th class="r">Kâr / adet</th><th class="r">Marj</th></tr></thead><tbody>
+      ${A.rs.map((y, i) => `<tr>
+        <td class="w"><b>${esc(adOf(y.k.x))}</b><div class="tiny">FOB ${fmtPB(y.k.birim_fiyat, pb)} · CIF ${fmtPB(y.r.cif, pb)}${y.r.goz ? ` · gözetim ${fmtPB(y.r.gozetim, pb)}` : y.k.x.goz === 'yok' ? ' · gözetimsiz' : ''} · vergi ${fmtTL(y.r.birimVergiTL)}</div></td>
+        <td class="r" data-l="Adet">${fmtN(y.k.miktar)}</td>
+        <td class="r" data-l="KDV hariç"><b>${fmtTL(y.birim)}</b></td>
+        <td class="r" data-l="KDV dahil">${fmtTL(y.birim + y.indKdv)}</td>
+        ${B ? `<td class="r" data-l="Kur ${fmtN(B.kur)}">${B.rs[i] ? fmtTL(B.rs[i].birim) : '–'}</td>` : ''}
+        <td class="r" data-l="Satış">${y.k.x.satis ? fmtTL(y.k.x.satis) : '–'}</td>
+        <td class="r ${y.kar !== null && y.kar < 0 ? 'pos' : ''}" data-l="Kâr">${y.kar !== null ? `<b>${fmtTL(y.kar)}</b>` : '–'}</td>
+        <td class="r" data-l="Marj">${y.marj !== null ? `%${fmtN(Math.round(y.marj * 1000) / 10)}` : '–'}</td></tr>`).join('')}
+      </tbody></table></div></div>
+      <div class="section-title">Vergi hesabı adım adım <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· adet başına · kur ${fmtN(A.kur)}</span></div>
+      <div class="list">${A.rs.map((y) => `<details class="gum" style="padding:8px 12px"><summary><b>${esc(adOf(y.k.x))}</b> · ${fmtTL(y.birim)}</summary>
+        ${vergiAdimTablo(y, A, { navlun: num(S.navlun), sigorta: num(S.sigorta), pb, masrafAc: masAc(y) }, '')}</details>`).join('')}</div>
+      <div class="card">
+        <div class="totals">
+          <div class="tr"><span class="muted">Fabrikaya ödenecek (FOB)</span><span>${fmtPB(A.fob, pb)} <span class="tiny">≈ ${fmtTL(A.fob * A.kur)}</span></span></div>
+          <div class="tr"><span class="muted">Navlun + sigorta</span><span>${fmtTL(A.navSig)}</span></div>
+          <div class="tr"><span class="muted">Gümrük vergisi (GV)</span><span>${fmtTL(A.gv)}</span></div>
+          <div class="tr"><span class="muted">İlave gümrük vergisi (İGV)</span><span>${fmtTL(A.igv)}</span></div>
+          <div class="tr"><span class="muted">İthalat KDV</span><span>${fmtTL(A.kdv)}</span></div>
+          <div class="tr"><span class="muted">· indirilebilir (beyannamede geri alınır)</span><span>${fmtTL(A.kdv - A.ind)}</span></div>
+          <div class="tr"><span class="muted">· indirilemeyen (maliyete eklenir)</span><span>${fmtTL(A.ind)}</span></div>
+          <div class="tr"><span class="muted">Türkiye giderleri</span><span>${fmtTL(num(S.masraf))}</span></div>
+          <div class="tr big"><span>Gümrükte ödenecek vergi</span><span>${fmtTL(A.gv + A.igv + A.kdv)}</span></div>
+          <div class="tr big"><span>Toplam nakit ihtiyacı</span><span>${fmtTL(A.nakit)}${B ? `<div class="tiny">kur ${fmtN(B.kur)} ile ${fmtTL(B.nakit)}</div>` : ''}</span></div>
+          <div class="tr"><span class="muted">Toplam maliyet (indirilebilir KDV hariç)</span><span><b>${fmtTL(A.maliyet)}</b></span></div>
+        </div>
+      </div>`;
+  };
+
+  ['#gs-kur', '#gs-kur2', '#gs-nav', '#gs-sig', '#gs-kdv', '#gs-mas', '#gs-masK'].forEach((q) => { $(q).oninput = hesap; });
+  $('#gs-dag').onchange = hesap;
+  $('#gs-pb').onchange = () => { S.pb = $('#gs-pb').value; const k = guncelKur(S.pb); if (k) $('#gs-kur').value = fmtN(Math.round(k * 100) / 100); hesap(); render(); };
+  $('#gs-ekle').onclick = (e) => { e.preventDefault(); S.satirlar.push(bos()); satirCiz(); };
+  $('#gs-sifirla').onclick = () => { try { localStorage.removeItem(GSIM_KEY); } catch {} render(); };
+  satirCiz(); hesap();
 }
 
 /* Gumruk vergisini sessizce yeniden hesaplar (son hesaptaki gumruk kuru, KDV orani, navlun/sigorta ile).
@@ -10666,7 +10842,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.42';
+const APP_V = '3.43';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
