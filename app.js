@@ -6574,7 +6574,7 @@ function tkKirp(im) {
   o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
 }
 const TK_IMZA0 = 'icons/paraf-4.png';
-const TK_HAZIR_IMZA = ['icons/paraf-4.png', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `icons/imza-${n}.png`), 'icons/paraf-1.png', 'icons/paraf-2.png', 'icons/paraf-3.png']; // Antet > Imza > Hazir imzalar // varsayilan imza: tukenmez kalem gorunumlu AKD parafi
+const TK_HAZIR_IMZA = ['icons/paraf-4.png', ...[1, 2, 3, 4, 5, 6].map((n) => `icons/akaand-${n}.png`), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `icons/imza-${n}.png`), 'icons/paraf-1.png', 'icons/paraf-2.png', 'icons/paraf-3.png']; // Antet > Imza > Hazir imzalar // varsayilan imza: tukenmez kalem gorunumlu AKD parafi
 const TK_LOGO0 = { gradde: 'icons/logo-gradde.png', lama: 'icons/logo-lama-craft.png' }; // firmanin kendi logolari (varsayilan)
 const TK_TEMA = { gradde: { ana: '#1d1d1b', vurgu: '#ef7c00' }, lama: { ana: '#182a38', vurgu: '#b2262e' } }; // logo renkleri
 const tkLogoKaynak = (marka, ay) => ay.markalar?.[marka]?.logo || TK_LOGO0[marka] || null;
@@ -10602,7 +10602,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.28';
+const APP_V = '3.29';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
