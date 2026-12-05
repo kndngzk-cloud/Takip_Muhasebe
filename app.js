@@ -10609,7 +10609,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.35';
+const APP_V = '3.36';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
