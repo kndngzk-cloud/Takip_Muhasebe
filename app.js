@@ -6955,15 +6955,16 @@ async function viewTeklifForm(id = null, qs = '') {
   const kalemCiz = () => {
     const en = t.dil === 'en';
     $('#tk-kal').innerHTML = t.kalemler.length ? t.kalemler.map((k, i) => `<tr data-i="${i}">
-      <td class="w" style="min-width:240px"><textarea class="input tk-in" data-k="aciklama" rows="1" style="min-height:38px;padding:7px 9px">${esc(k.aciklama)}</textarea>
-        <div class="tiny">${esc(k.kod || '')}${en ? ` · GTİP <input class="tk-in" data-k="gtip" value="${esc(k.gtip || '')}" style="width:110px;border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:var(--surface)">` : ''}</div></td>
+      <td class="tk-kod" data-l="Ürün kodu"><input class="input tk-in" data-k="kod" value="${esc(k.kod || '')}" placeholder="Kod" style="padding:6px 8px">
+        ${en ? `<div class="tiny" style="margin-top:4px">GTİP <input class="tk-in" data-k="gtip" value="${esc(k.gtip || '')}" style="width:100%;border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:var(--surface)"></div>` : ''}</td>
+      <td class="w tk-ac" data-l="Ürün açıklaması"><textarea class="input tk-in" data-k="aciklama" rows="1" placeholder="Ürün açıklaması" style="min-height:38px;padding:7px 9px">${esc(k.aciklama)}</textarea></td>
       <td class="r" data-l="Miktar"><input class="input tk-in" data-k="miktar" data-n inputmode="decimal" value="${fmtN(k.miktar)}" style="width:80px;text-align:right;padding:6px 8px"></td>
       <td data-l="Birim"><input class="input tk-in" data-k="birim" value="${esc(k.birim || '')}" style="width:74px;padding:6px 8px"></td>
       <td class="r" data-l="Birim fiyat"><input class="input tk-in" data-k="fiyat" data-n inputmode="decimal" value="${fmt2(k.fiyat)}" style="width:120px;text-align:right;padding:6px 8px"></td>
       <td class="r" data-l="İsk. %"><input class="input tk-in" data-k="iskonto" data-n inputmode="decimal" value="${num(k.iskonto) ? fmtN(k.iskonto) : ''}" placeholder="0" style="width:64px;text-align:right;padding:6px 8px"></td>
       <td class="r" data-l="Tutar"><b class="tk-tut"></b></td>
       <td class="r" style="white-space:nowrap"><button class="icon-btn tk-up" title="Yukarı" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn tk-del" title="Satırı sil">${icon('trash')}</button></td></tr>`).join('')
-      : '<tr><td colspan="7" class="empty">Henüz ürün yok. Yukarıdan ürün ekleyin ya da “Listedeki tüm ürünler”.</td></tr>';
+      : '<tr><td colspan="8" class="empty">Henüz ürün yok. Yukarıdan ürün ekleyin ya da “Listedeki tüm ürünler”.</td></tr>';
     $$('#tk-kal tr[data-i]').forEach((tr) => {
       const i = +tr.dataset.i, k = t.kalemler[i];
       $$('.tk-in', tr).forEach((el) => {
@@ -7007,7 +7008,7 @@ async function viewTeklifForm(id = null, qs = '') {
       <div class="picker"><input class="input" id="tk-ekle" placeholder="Ürün ekle… (ad veya kod)" autocomplete="off"></div>
       <div class="tiny" id="tk-kay-not" style="margin-top:6px"></div>
     </div>
-    <div class="card" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="tbl stack tk-tbl"><thead><tr><th>${en ? 'Açıklama (İngilizce yazın; bir dahaki sefere hatırlanır)' : 'Ürün / açıklama'}</th><th class="r">Miktar</th><th>Birim</th><th class="r">Birim fiyat</th><th class="r">İsk. %</th><th class="r">Tutar</th><th></th></tr></thead><tbody id="tk-kal"></tbody></table></div></div>
+    <div class="card" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="tbl stack tk-tbl"><thead><tr><th>Ürün kodu</th><th>${en ? 'Ürün açıklaması (İngilizce yazın; bir dahaki sefere hatırlanır)' : 'Ürün açıklaması'}</th><th class="r">Miktar</th><th>Birim</th><th class="r">Birim fiyat</th><th class="r">İsk. %</th><th class="r">Tutar</th><th></th></tr></thead><tbody id="tk-kal"></tbody></table></div></div>
     <div class="card">
       <div class="grid3"><div class="field"><label>Genel iskonto %</label><input class="input" id="tk-isk" inputmode="decimal" value="${num(t.iskonto_orani) ? fmtN(t.iskonto_orani) : ''}" placeholder="0"></div>
         <div class="field"><label>${en ? 'Navlun / nakliye (Freight)' : 'Nakliye bedeli'}</label><input class="input" id="tk-nak" inputmode="decimal" value="${num(t.nakliye) ? fmt2(t.nakliye) : ''}" placeholder="0"></div>
@@ -10505,7 +10506,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.17';
+const APP_V = '3.18';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

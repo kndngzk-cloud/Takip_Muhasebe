@@ -1059,13 +1059,15 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 /* Fiyat teklifi / proforma formu */
 .tk-oz .ts { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .tk-tbl td { vertical-align: top; }
-.tk-tbl th:first-child, .tk-tbl td:first-child { min-width: 260px; width: 100%; }
+.tk-tbl .tk-kod, .tk-tbl th:first-child { min-width: 130px; width: 140px; }
+.tk-tbl .tk-ac, .tk-tbl th:nth-child(2) { min-width: 240px; width: 100%; }
 .tk-tbl textarea.input { min-height: 38px; resize: vertical; }
 .tk-tbl .tk-tut { white-space: nowrap; }
 .tk-tbl td:nth-last-child(2) { min-width: 120px; }
 @media (max-width: 640px) {
   .tk-tbl.stack td[data-l] { display: flex !important; align-items: center; gap: 8px; }
-  .tk-tbl.stack td:first-child { min-width: 0; }
+  .tk-tbl.stack td.tk-kod, .tk-tbl.stack td.tk-ac { flex-basis: 100%; width: auto; min-width: 0; display: block !important; }
+  .tk-tbl.stack td.tk-kod::before, .tk-tbl.stack td.tk-ac::before { display: block; margin-bottom: 3px; }
 }
 .tk-gos { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
 .tk-gos summary { cursor: pointer; }
