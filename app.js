@@ -6561,7 +6561,9 @@ function tkKirp(im) {
   const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
   o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
 }
-const tkLogoKaynak = (marka, ay) => ay.markalar?.[marka]?.logo || (marka === 'lama' ? 'icons/lama-512.png' : null);
+const TK_LOGO0 = { gradde: 'icons/logo-gradde.png', lama: 'icons/logo-lama-craft.png' }; // firmanin kendi logolari (varsayilan)
+const TK_TEMA = { gradde: { ana: '#1d1d1b', vurgu: '#ef7c00' }, lama: { ana: '#182a38', vurgu: '#b2262e' } }; // logo renkleri
+const tkLogoKaynak = (marka, ay) => ay.markalar?.[marka]?.logo || TK_LOGO0[marka] || null;
 const tkLogoOku = (file) => new Promise((res, rej) => {
   const fr = new FileReader();
   fr.onload = async () => {
@@ -6577,11 +6579,11 @@ const tkLogoOku = (file) => new Promise((res, rej) => {
 async function tkCanvas(t, ay) {
   const dil = t.dil === 'en' ? 'en' : 'tr', L = TK_L[dil], pb = t.para_birimi || 'TRY', S = t.sartlar || {};
   const W = 1654, H = 2339, M = 110, IW = W - 2 * M, ALT = H - 150;
-  const NAVY = '#16213a', GRI = '#5b6578', ACIK = '#eef1f6', CIZGI = '#d5dae3', YAZI = '#1d2433', ZEBRA = '#f7f8fb';
+  const TEMA = TK_TEMA[t.marka] || TK_TEMA.gradde, NAVY = TEMA.ana, GRI = '#5b6578', ACIK = '#eef1f6', CIZGI = '#d5dae3', YAZI = '#1d2433', ZEBRA = '#f7f8fb';
   const F = (w, sz) => `${w} ${sz}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
   const firma = ay.firma || {}, h = tkHesap(t), kal = t.kalemler || [];
   const logo = await tkResim(tkLogoKaynak(t.marka, ay)).then((im) => (im ? tkKirp(im) : null));
-  const yaziLogo = !ay.markalar?.[t.marka]?.logo; // yuklenmis logo yoksa marka adi yazi olarak
+  const yaziLogo = !logo; // logo okunamazsa marka adi yazi olarak
   const olc = document.createElement('canvas').getContext('2d');
   const gen = (s, f) => { olc.font = f; return olc.measureText(String(s ?? '')).width; };
   const kes = (s, w, f) => { s = String(s ?? ''); olc.font = f; if (olc.measureText(s).width <= w) return s; while (s.length > 1 && olc.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
@@ -6591,7 +6593,8 @@ async function tkCanvas(t, ay) {
   const kutu = (bx, by, bw, bh, dolgu) => { if (dolgu) { x.fillStyle = dolgu; x.fillRect(bx, by, bw, bh); } x.strokeStyle = CIZGI; x.lineWidth = 2; x.strokeRect(bx + 1, by + 1, bw - 2, bh - 2); };
 
   const antet = (tam) => {
-    const lh = tam ? 150 : 84, lw = tam ? 620 : 380, ust = 72;
+    const dik = logo && logo.width / logo.height < 2; // ust uste (dikey) logo daha yuksek basilir
+    const lh = tam ? (dik ? 180 : 140) : (dik ? 100 : 66), lw = tam ? 620 : 380, ust = 64;
     let lx = M;
     if (logo) { const s = yaziLogo ? lh / logo.height : Math.min(lh / logo.height, lw / logo.width); const w = logo.width * s, hh = logo.height * s; x.drawImage(logo, M, ust + (lh - hh) / 2, w, hh); lx = M + w + (yaziLogo ? 26 : 0); }
     if (yaziLogo) {
@@ -6613,7 +6616,7 @@ async function tkCanvas(t, ay) {
       yaz(L.baslik, W - M, ust + 36, F(800, 30), NAVY, 'right');
       yaz(`${L.no}: ${t.no}`, W - M, ust + 72, F(500, 22), GRI, 'right');
     }
-    alt += 26; x.fillStyle = NAVY; x.fillRect(M, alt, IW, 5);
+    alt += 26; x.fillStyle = NAVY; x.fillRect(M, alt, IW, 5); x.fillStyle = TEMA.vurgu; x.fillRect(M, alt, 240, 5);
     return alt + 5;
   };
   const yeniSayfa = () => {
@@ -6820,7 +6823,7 @@ async function tkAyarForm(onSaved) {
         <b>${ad}</b><div style="height:90px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:10px;margin:8px 0" id="ta-lg-${k}"></div>
         <label class="btn sm" style="cursor:pointer">${icon('download')}Logo yükle<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-lg="${k}" style="display:none"></label>
         <button type="button" class="btn sm" data-lgsil="${k}">Varsayılana dön</button></div>`).join('')}</div>
-      <p class="tiny">Şeffaf arka planlı PNG en iyisidir; kenarlardaki boşluk otomatik kırpılır. Yüklenmemişse GRADDE yazıyla, LAMA lama simgesiyle basılır.</p>
+      <p class="tiny">Firmanın GRADDE ve LAMA CRAFT logoları hazır gelir. Farklı bir logo kullanmak isterseniz yükleyin (şeffaf arka planlı PNG en iyisi; kenar boşlukları otomatik kırpılır).</p>
       <div class="section-title">Banka hesapları</div><div id="ta-bk"></div>
       <button type="button" class="btn sm" id="ta-bk-ek">${icon('plus')}Hesap ekle</button>
       <div class="section-title">İmza</div>
@@ -6829,6 +6832,7 @@ async function tkAyarForm(onSaved) {
     onMount: (m) => {
       const E = (q) => $(q, m.el);
       const lgCiz = (k) => { const src = tkLogoKaynak(k, ay); E(`#ta-lg-${k}`).innerHTML = src ? `<img src="${src}" style="max-height:74px;max-width:90%">` : `<b style="font-size:26px;letter-spacing:4px;color:#16213a">${TK_MARKA[k]}</b>`; };
+      // not: “Varsayilana don” firmanin kendi GRADDE / LAMA CRAFT logosuna doner
       Object.keys(TK_MARKA).forEach(lgCiz);
       $$('[data-lg]', m.el).forEach((i) => (i.onchange = async () => {
         const file = i.files?.[0]; if (!file) return;
@@ -10466,7 +10470,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.15';
+const APP_V = '3.16';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
