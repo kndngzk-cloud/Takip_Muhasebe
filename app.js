@@ -2448,7 +2448,7 @@ async function viewCariDetay(id) {
       ${c.tip !== 'Tedarikçi' ? `<button class="btn" id="b-olk">${icon('cash')}Kartla ödeme linki</button>` : ''}
       ${c.tip !== 'Tedarikçi' && isAdmin() ? `<button class="btn" id="b-b2b">${icon('users')}Bayi portalı</button>` : ''}
       <button class="btn primary" id="b-sip">${icon('order')}Yeni sipariş</button>
-      <button class="btn" id="b-acl">Açılış / düzeltme</button>
+      <button class="btn" id="b-acl">Borç / alacak kaydı</button>
       <button class="btn" id="b-eks">${icon('print')}Ekstre gönder</button>
       <button class="btn" id="b-fl">${icon('list')}Fiyat listesi gönder</button>
       ${c.aranacak_tarih ? '' : `<button class="btn" id="b-ara">${icon('tel')}Aranacaklara ekle</button>`}
@@ -2568,7 +2568,7 @@ function cariHareketDuzenle(h, c) {
   modal({
     title: 'Cari hareketi düzenle',
     body: `<div class="field"><label>Cari</label><input class="input" value="${esc(c.unvan)}" readonly style="background:var(--surface-2)"></div>
-      <div class="field"><label>Kayıt türü</label><div class="seg" id="hd-is">${(['Alış', 'Ödeme'].includes(h.islem) ? [h.islem] : ['Tahsilat', 'Açılış', 'Düzeltme']).map((x) => `<button type="button" data-v="${x}">${x === 'Açılış' ? 'Açılış bakiyesi' : x}</button>`).join('')}</div></div>
+      <div class="field"><label>Kayıt türü</label><div class="seg" id="hd-is">${(['Alış', 'Ödeme'].includes(h.islem) ? [h.islem] : ['Tahsilat', 'Borç kaydı', 'Alacak kaydı', 'Açılış', 'Düzeltme']).map((x) => `<button type="button" data-v="${x}">${x === 'Açılış' ? 'Açılış bakiyesi' : x}</button>`).join('')}</div></div>
       <div class="field"><label>Hesap</label><div class="seg" id="hd-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
       <div class="field" id="hd-yonf"><label>Yön</label><div class="seg" id="hd-yon"><button type="button" data-v="borc">Müşteri bize borçlu</button><button type="button" data-v="alacak">Biz müşteriye borçluyuz</button></div></div>
       ${dovizHtml('hd-dv', pb, pb === 'TRY' ? '' : num(h.kur))}
@@ -2584,7 +2584,7 @@ function cariHareketDuzenle(h, c) {
         $$('#hd-is button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v.is));
         $$('#hd-tip button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v.tip));
         $$('#hd-yon button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v.yon));
-        $('#hd-yonf', m.el).classList.toggle('hidden', ['Tahsilat', 'Alış', 'Ödeme'].includes(v.is));
+        $('#hd-yonf', m.el).classList.toggle('hidden', ['Tahsilat', 'Alış', 'Ödeme', 'Borç kaydı', 'Alacak kaydı'].includes(v.is));
         $('#hd-osf', m.el).style.visibility = ['Tahsilat', 'Ödeme'].includes(v.is) ? 'visible' : 'hidden';
       };
       ['is', 'tip', 'yon'].forEach((k) => { $(`#hd-${k}`, m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { v[k] = b.dataset.v; if (k === 'is' && v.is === 'Tahsilat') v.yon = 'alacak'; ui(); } }; });
@@ -2597,7 +2597,7 @@ function cariHareketDuzenle(h, c) {
         if (!(t0 > 0)) return toast('Tutar girin', 'err');
         const d = dv.check(); if (!d) return;
         const t = Math.round(t0 * d.kur * 100) / 100;
-        const yon = v.is === 'Tahsilat' || v.is === 'Alış' ? 'alacak' : v.is === 'Ödeme' ? 'borc' : v.yon;
+        const yon = ['Tahsilat', 'Alış', 'Alacak kaydı'].includes(v.is) ? 'alacak' : ['Ödeme', 'Borç kaydı'].includes(v.is) ? 'borc' : v.yon;
         const eskiT = num(h.borc) || num(h.alacak);
         const patch = { tarih: $('#hd-t', m.el).value || h.tarih, islem: v.is, fatura_tipi: v.tip, borc: yon === 'borc' ? t : 0, alacak: yon === 'alacak' ? t : 0,
           para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t0, odeme_sekli: ['Tahsilat', 'Ödeme'].includes(v.is) ? $('#hd-os', m.el).value : null,
@@ -3016,11 +3016,11 @@ function tahsilat(c = null, siparisId = null) {
 function acilisBakiye(c = null) {
   let sel = c;
   modal({
-    title: 'Açılış bakiyesi / düzeltme',
+    title: 'Borç / alacak kaydı',
     body: `${cariSecField(c)}
-      <div class="field"><label>Kayıt türü</label><div class="seg" id="a-is"><button type="button" data-v="Açılış">Açılış bakiyesi</button><button type="button" data-v="Düzeltme">Düzeltme</button></div></div>
+      <div class="field"><label>Kayıt türü</label><div class="seg" id="a-is" style="flex-wrap:wrap"><button type="button" data-v="Borç kaydı">Borç kaydı</button><button type="button" data-v="Alacak kaydı">Alacak kaydı</button><button type="button" data-v="Açılış">Açılış bakiyesi</button><button type="button" data-v="Düzeltme">Düzeltme</button></div><div class="hint" id="a-ish"></div></div>
       <div class="field"><label>Hesap</label><div class="seg" id="a-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
-      <div class="field"><label>Yön</label><div class="seg" id="a-yon"><button type="button" data-v="borc">Müşteri bize borçlu</button><button type="button" data-v="alacak">Biz müşteriye borçluyuz</button></div></div>
+      <div class="field" id="a-yonf"><label>Yön</label><div class="seg" id="a-yon"><button type="button" data-v="borc">Müşteri bize borçlu</button><button type="button" data-v="alacak">Biz müşteriye borçluyuz</button></div></div>
       ${dovizHtml('ab-dv')}
       <div class="grid2"><div class="field"><label>Tutar (<span id="ab-pbs">₺</span>)</label><input class="input" id="a-tut" inputmode="decimal"><div class="hint" id="ab-tl"></div></div>
         <div class="field"><label>Tarih</label><input class="input" type="date" id="a-t" value="${today()}"></div></div>
@@ -3028,9 +3028,11 @@ function acilisBakiye(c = null) {
       <p class="tiny">R ve GR bakiyesi olan müşteri için iki ayrı kayıt girin.</p>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="a-ok">Kaydet</button>`,
     onMount: async (m) => {
-      const v = { is: 'Açılış', tip: 'R', yon: 'borc' };
-      const seg = (id, k) => { const st = () => $$(`#${id} button`, m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v[k])); st(); $(`#${id}`, m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { v[k] = b.dataset.v; st(); } }; };
-      seg('a-is', 'is'); seg('a-tip', 'tip'); seg('a-yon', 'yon');
+      const v = { is: 'Borç kaydı', tip: 'R', yon: 'borc' };
+      const IS_H = { 'Borç kaydı': 'Cariyi borçlandırır (bakiye bize borç yönünde artar).', 'Alacak kaydı': 'Cariyi alacaklandırır (bakiye bizim borcumuz yönünde artar).', 'Açılış': 'Devreden bakiye.', 'Düzeltme': 'Hata düzeltme kaydı.' };
+      const isUi = () => { const sabit = ['Borç kaydı', 'Alacak kaydı'].includes(v.is); $('#a-yonf', m.el).classList.toggle('hidden', sabit); if (sabit) v.yon = v.is === 'Borç kaydı' ? 'borc' : 'alacak'; $('#a-ish', m.el).textContent = IS_H[v.is] || ''; };
+      const seg = (id, k) => { const st = () => { $$(`#${id} button`, m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v[k])); isUi(); }; st(); $(`#${id}`, m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { v[k] = b.dataset.v; st(); } }; };
+      seg('a-yon', 'yon'); seg('a-is', 'is'); seg('a-tip', 'tip');
       const adv2 = bindDoviz(m.el, 'ab-dv', () => tlG());
       const tlG = () => { const d = adv2.get(); $('#ab-pbs', m.el).textContent = PB[d.pb]; const t = parseNum($('#a-tut', m.el).value); $('#ab-tl', m.el).innerHTML = d.pb !== 'TRY' && t > 0 && d.kur > 0 ? `= <b>${fmtTL(t * d.kur)}</b> cariye işlenir` : ''; };
       $('#a-tut', m.el).oninput = tlG;
@@ -9705,7 +9707,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.12';
+const APP_V = '3.13';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
