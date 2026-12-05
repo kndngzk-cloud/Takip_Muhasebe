@@ -7531,15 +7531,27 @@ async function viewVergiSim() {
   const sonK = (uid) => son.find((k) => k.urun_id === uid);
   const sonSifon = (uid) => son.find((k) => (k.dahil_urun_ids || []).map(Number).includes(uid))?.urun_id;
   const vars = sifonlar.find((u) => u.kod === 'U0306') || sifonlar[0];
-  // urun adindan olcu: GRPVD4050B -> 40 x 50, ...4068B2 -> 2 goz
-  const adOlcu = (u) => { const m = /(\d{2})(\d{2})[A-Z_]*?(\d)?(?:_|$|\s)/i.exec(String(u?.ad || '')) || /(\d{2})(\d{2})/.exec(String(u?.ad || '')); return m ? { en: +m[1], boy: +m[2], goz: m[3] && +m[3] > 1 ? +m[3] : 1 } : {}; };
-  const yeniSatir = (u) => { const o = adOlcu(u); return { urun_id: u?.id || null, ad: '', en: o.en || '', boy: o.boy || '', der: S?.ref?.der || '', kal: S?.ref?.kal || '', goz: o.goz || 1, kgElle: '', adet: '', fob: u && sonK(u.id) ? num(sonK(u.id).birim_fiyat) : '',
+  // urun adindan olcu: "40X50 PETEK ..." -> 40 x 50; koddan GRPVD4050B -> 40 x 50, ...4068B2 -> 2 goz
+  const adOlcu = (u) => {
+    const ad = String(u?.ad || ''), kod = String(u?.kod || '');
+    const x = /(\d{2,3})\s*[xX×]\s*(\d{2,3})/.exec(ad);
+    const m = /GRPVD(\d{2})(\d{2})[A-Z]*(\d)?/i.exec(kod) || /GRPVD(\d{2})(\d{2})[A-Z]*(\d)?/i.exec(ad);
+    const goz = m && m[3] && +m[3] > 1 ? +m[3] : 1;
+    if (x) return { en: Math.min(+x[1], +x[2]), boy: Math.max(+x[1], +x[2]), goz };
+    return m ? { en: +m[1], boy: +m[2], goz } : {};
+  };
+  // son ithalattaki gercek gozetim agirligi (varsa tahminden once gelir)
+  const sonKg = (uid) => num(son.find((k) => k.urun_id === uid && num(k.gozetim_kg) > 0)?.gozetim_kg) || '';
+  const yeniSatir = (u) => { const o = adOlcu(u); return { urun_id: u?.id || null, ad: '', en: o.en || '', boy: o.boy || '', der: S?.ref?.der || '', kal: S?.ref?.kal || '', goz: o.goz || 1, kgElle: u ? sonKg(u.id) : '', adet: '', fob: u && sonK(u.id) ? num(sonK(u.id).birim_fiyat) : '',
     sifon: u ? (sonSifon(u.id) || vars?.id || 0) : (vars?.id || 0), satis: u?.satis_fiyati ? num(u.satis_fiyati) : '' }; };
   let S = null;
   try { S = JSON.parse(localStorage.getItem(VSIM_KEY) || 'null'); } catch { S = null; }
   if (!S || !Array.isArray(S.satirlar) || !S.ref) S = null;
   S ||= { ref: { en: 40, boy: 50, der: '', kal: '', cer: '', kg: 2.7 }, kur: '', kur2: '', navlun: 4800, sigorta: 100, masraf: 90000, kdv: num(R.kdv ?? 20), satirlar: [yeniSatir(null)], sf: {},
     ev: { gv: num(R.gv ?? 2.7), igv: num(R.igv ?? 25), goz: num(R.gozetim_usd_kg ?? 13) }, si: { gv: num(R.sifon_gv ?? 6.5), igv: num(R.sifon_igv ?? 10), goz: num(R.sifon_gozetim_usd_kg ?? 7) } };
+  // eski kayitlardaki listeden secilmis ama olcusu / agirligi bos kalmis satirlari tamamla (yoksa gozetimsiz hesaplaniyordu)
+  S.satirlar.forEach((s) => { if (!s.urun_id) return; const u = urunler.find((x) => x.id === s.urun_id); const o = adOlcu(u);
+    if (!num(s.en) && o.en) Object.assign(s, { en: o.en, boy: o.boy, goz: s.goz > 1 ? s.goz : o.goz }); if (!num(s.kgElle) && sonKg(s.urun_id)) s.kgElle = sonKg(s.urun_id); });
   if (!num(S.kur)) S.kur = guncelKur('USD') ? Math.round(guncelKur('USD') * 100) / 100 : '';
   const sfVars = (sid) => { const k = sonK(sid); return { fob: k ? num(k.birim_fiyat) : num(R.sifon_fob ?? 3), kg: k?.gozetim_kg ? num(k.gozetim_kg) : num(R.sifon_kg ?? 0.4) }; };
   const kaydet = () => { try { localStorage.setItem(VSIM_KEY, JSON.stringify(S)); } catch {} };
@@ -7563,6 +7575,7 @@ async function viewVergiSim() {
     return Math.round(num(rf.kg) * kutle(x, derVar, kalVar ? kx : null) / kutle({ ...rf, goz: 1 }, derVar, kalVar ? kr : null) * 100) / 100;
   };
   const kgOf = (x) => num(x.kgElle) > 0 ? num(x.kgElle) : kgHesap(x);
+  const kgEt = (x) => (num(x.kgElle) > 0 ? (x.urun_id && num(x.kgElle) === num(sonKg(x.urun_id)) ? 'son ithalat' : 'elle') : kgHesap(x) ? 'hesaplandı' : '');
   const satirAd = (x) => x.urun_id ? uAd(x.urun_id) : (x.ad || `${x.en || '?'}×${x.boy || '?'}${num(x.goz) > 1 ? ` ${x.goz} göz` : ''}`);
   const uAd = (id) => urunler.find((u) => u.id === id)?.ad || '';
   const v = (x) => (x === '' || x === null || x === undefined ? '' : fmtN(x));
@@ -7619,7 +7632,7 @@ async function viewVergiSim() {
       <td class="r" data-l="Derinlik cm">${inp('vs-der', s.der, 60, 'cm')}</td>
       <td class="r" data-l="Kalınlık mm"><input class="input vs-kal" style="width:96px;padding:6px 8px;text-align:right" value="${esc(s.kal || '')}" placeholder="0,55 + 2"></td>
       <td class="r" data-l="Göz">${inp('vs-goz', s.goz, 46, '1')}</td>
-      <td class="r" data-l="Ağırlık kg">${inp('vs-kg', s.kgElle, 70, kgHesap(s) ? fmtN(kgHesap(s)) : 'kg')}<div class="tiny vs-kgt">${s.kgElle ? 'elle' : kgHesap(s) ? 'hesaplandı' : ''}</div></td>
+      <td class="r" data-l="Ağırlık kg">${inp('vs-kg', s.kgElle, 70, kgHesap(s) ? fmtN(kgHesap(s)) : 'kg')}<div class="tiny vs-kgt">${kgEt(s)}</div></td>
       <td class="r" data-l="Adet">${inp('vs-adet', s.adet, 80, 'adet')}</td>
       <td class="r" data-l="FOB $">${inp('vs-fob', s.fob, 80, '$')}</td>
       <td data-l="Sifon"><select class="input vs-s" style="padding:6px 8px;font-size:14px"><option value="0" ${!s.sifon ? 'selected' : ''}>Sifonsuz</option>${sifonlar.map((u) => `<option value="${u.id}" ${u.id === s.sifon ? 'selected' : ''}>${esc(u.ad)}</option>`).join('')}</select></td>
@@ -7630,7 +7643,7 @@ async function viewVergiSim() {
       const oku = () => {
         const n = (c) => parseNum($(c, tr).value) || '';
         Object.assign(s, { en: n('.vs-en'), boy: n('.vs-boy'), der: n('.vs-der'), kal: $('.vs-kal', tr).value.trim(), goz: n('.vs-goz') || 1, kgElle: n('.vs-kg'), adet: n('.vs-adet'), fob: n('.vs-fob'), satis: n('.vs-sat'), sifon: +$('.vs-s', tr).value || 0, ad: $('.vs-ad', tr)?.value || '' });
-        const kh = kgHesap(s); $('.vs-kg', tr).placeholder = kh ? fmtN(kh) : 'kg'; $('.vs-kgt', tr).textContent = s.kgElle ? 'elle' : kh ? 'hesaplandı' : '';
+        const kh = kgHesap(s); $('.vs-kg', tr).placeholder = kh ? fmtN(kh) : 'kg'; $('.vs-kgt', tr).textContent = kgEt(s);
         hesap();
       };
       $$('input', tr).forEach((x) => { x.oninput = oku; });
@@ -10609,7 +10622,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.38';
+const APP_V = '3.39';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
