@@ -6811,7 +6811,7 @@ async function tkCanvas(t, ay) {
   const ix = W - M - iw; let iy = y + 26;
   imz.forEach(([k]) => {
     if (k === 'saygi') { yaz(L.saygi, ix, iy, f22, GRI); iy += 34; }
-    else if (k === 'firma') { yaz(kes(firma.unvan || state.ayarlar?.firma_adi || '', iw, F(700, 22)), ix, iy, F(700, 22), YAZI); }
+    else if (k === 'firma') { const u = firma.unvan || state.ayarlar?.firma_adi || ''; let fz = 22; while (fz > 16 && gen(u, F(700, fz)) > iw) fz--; yaz(kes(u, iw, F(700, fz)), ix, iy, F(700, fz), YAZI); } // uzun unvan kesilmesin: yazi kuculur
     else if (k === 'cizgi') {
       const ust = iy + 22, cy = iy + bosluk; // cizginin y'si; imza cizgiye hafif tasar (dogal gorunum)
       let sx = ix + 20;
@@ -10609,7 +10609,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.34';
+const APP_V = '3.35';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
