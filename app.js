@@ -6816,7 +6816,7 @@ async function tkCanvas(t, ay) {
       const ust = iy + 22, cy = iy + bosluk; // cizginin y'si; imza cizgiye hafif tasar (dogal gorunum)
       let sx = ix + 20;
       if (kaseGorsel) { const sc = Math.min(240 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
-        x.save(); x.globalAlpha = 0.92; x.drawImage(kaseGorsel, ix + 10, cy + 18 - h, w, h); x.restore(); sx = ix + 10 + w * 0.75; }
+        x.save(); x.globalAlpha = 0.92; x.drawImage(kaseGorsel, ix + 10, cy - 6 - h, w, h); x.restore(); sx = ix + 10 + w * 0.75; }
       if (imzaGorsel) { const sc = Math.min(300 / imzaGorsel.width, (bosluk - 15) / imzaGorsel.height); const w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
         x.drawImage(imzaGorsel, Math.min(sx, ix + iw - w), Math.max(ust, cy + 14 - h), w, h); }
       iy = cy; if (G('i_cizgi')) { x.fillStyle = GRI; x.fillRect(ix, iy, iw, 2); } iy += 32;
@@ -10605,7 +10605,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.31';
+const APP_V = '3.32';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
