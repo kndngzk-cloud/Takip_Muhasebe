@@ -18,6 +18,8 @@ const fmt2 = (v) => num(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, m
 const PB = { TRY: '₺', USD: '$', EUR: '€', GBP: '£' };
 const PB_AD = { TRY: 'TL', USD: 'USD $', EUR: 'EUR €', GBP: 'GBP £' };
 const fmtPB = (v, pb) => (!pb || pb === 'TRY' ? fmtTL(v) : num(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + PB[pb]);
+// PayTR taksit: bos ise henuz bilinmiyor (link odemelerinde PayTR islem dokumu gelince dolar) -> "tek cekim" varsayilmaz
+const taksitYaz = (v, bos = '') => (v === null || v === undefined || v === '' ? bos : num(v) > 1 ? `${v} taksit` : 'Tek çekim');
 const tcmbKur = (pb) => num(state?.ayarlar?.doviz_kur?.[pb]) || 0; // TCMB doviz satis, gunde iki kez guncellenir
 const sonKur = (pb) => { let v = ''; try { v = JSON.parse(localStorage.getItem('ssc_kur') || '{}')[pb] || ''; } catch {} return v || tcmbKur(pb) || ''; };
 const guncelKur = (pb) => tcmbKur(pb) || num(sonKur(pb)) || 0; // tahminlerde once guncel TCMB kuru
@@ -958,7 +960,7 @@ async function viewSiparisDetay(id) {
     ${pls.map((p) => platformKart(p)).join('')}
     <div id="fatura-kart"></div>
     ${pts.map((p) => `<div class="card" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>PayTR kart ödemesi</b> <span class="badge b-green">Ödendi</span>
-      <div class="tiny" style="margin-top:4px">${[fmtD(p.islem_tarihi), ptHesap(p.hesap), p.kart_marka, num(p.taksit) > 1 ? p.taksit + ' taksit' : 'tek çekim', p.kesinti_tutari != null ? 'kesinti ' + fmtTL(p.kesinti_tutari) : '', p.net_tutar != null ? 'net ' + fmtTL(p.net_tutar) : '', p.makbuz_no ? 'makbuz #' + p.makbuz_no : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
+      <div class="tiny" style="margin-top:4px">${[fmtD(p.islem_tarihi), ptHesap(p.hesap), p.kart_marka, taksitYaz(p.taksit, 'taksit bekleniyor').toLocaleLowerCase('tr-TR'), p.kesinti_tutari != null ? 'kesinti ' + fmtTL(p.kesinti_tutari) : '', p.net_tutar != null ? 'net ' + fmtTL(p.net_tutar) : '', p.makbuz_no ? 'makbuz #' + p.makbuz_no : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
       <div class="num" style="font-weight:800">${fmtTL(p.islem_tutari)}</div></div>`).join('')}
     <div class="list"><div class="table-wrap"><table class="tbl">
       <thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
@@ -4780,7 +4782,7 @@ function ptDetay(p) {
         ${satir('Ödeme tutarı (müşteriden çekilen)', p.odeme_tutari != null ? fmtTL(p.odeme_tutari) : '')}
         ${satir('PayTR kesintisi', p.kesinti_tutari != null ? `${fmtTL(p.kesinti_tutari)}${p.kesinti_orani != null ? ` (%${fmtN(p.kesinti_orani)})` : ''}` : '')}
         ${satir('Net (hesabınıza geçecek)', p.net_tutar != null ? fmtTL(p.net_tutar) : '')}
-        ${satir('Taksit', num(p.taksit) > 1 ? `${p.taksit} taksit` : 'Tek çekim')}
+        ${satir('Taksit', taksitYaz(p.taksit, '<span class="muted">PayTR işlem dökümü gelince yazılır</span>'))}
         ${satir('Kart', esc([p.kart_marka, p.kart_no].filter(Boolean).join(' · ')))}
         ${satir('Ödeme tipi', esc(p.odeme_tipi || ''))}
         ${satir('Sipariş no', esc(p.siparis_no || ''))}
@@ -4846,7 +4848,7 @@ function makbuzCanvas(p, opt = {}) {
     ['İşlem tarihi', String(p.islem_zamani || h.islem_tarihi || fmtD(p.islem_tarihi))],
     ['Ödeme yöntemi', [p.odeme_tipi || h.odeme_tipi, 'Kredi / banka kartı'].filter(Boolean).join(' · ')],
     ['Kart', [p.kart_marka, p.kart_no].filter(Boolean).join(' · ')],
-    ['Taksit', num(p.taksit) > 1 ? `${p.taksit} taksit` : 'Tek çekim'],
+    ['Taksit', taksitYaz(p.taksit)], // bilinmiyorsa makbuza basilmaz
     ['İşlem tutarı', para(p.islem_tutari)],
     ['Karttan çekilen tutar', p.odeme_tutari != null ? para(p.odeme_tutari) + (num(p.odeme_tutari) - num(p.islem_tutari) > 0.009 ? `  (vade farkı ${para(num(p.odeme_tutari) - num(p.islem_tutari))})` : '') : ''],
     ['Para birimi', pb === 'TRY' ? 'TL' : pb],
@@ -10550,7 +10552,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.22';
+const APP_V = '3.23';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

@@ -35,7 +35,7 @@
     y = 670; c.fillStyle = '#0f1b33'; c.font = F(800, 26); c.fillText('İŞLEM BİLGİLERİ', pad, y); y += 22;
     c.strokeStyle = '#0f1b33'; c.lineWidth = 2; c.beginPath(); c.moveTo(pad, y); c.lineTo(W - pad, y); c.stroke(); y += 44;
     const fark = m.toplam - m.tutar > 0.005;
-    [['İşlem tarihi', zamanYaz(m.zaman)], ['Ödeme yöntemi', 'Kredi / banka kartı (PayTR)'], ['Kart', m.kart || ''], ['Taksit', Number(m.taksit) > 1 ? `${m.taksit} taksit` : 'Tek çekim'],
+    [['İşlem tarihi', zamanYaz(m.zaman)], ['Ödeme yöntemi', 'Kredi / banka kartı (PayTR)'], ['Kart', m.kart || ''], ['Taksit', m.taksit === null || m.taksit === undefined || m.taksit === '' ? '' : Number(m.taksit) > 1 ? `${m.taksit} taksit` : 'Tek çekim'], // taksit henuz bilinmiyorsa (PayTR dokumu gelmeden) satir basilmaz
       ['Cari hesaba işlenen', tl(m.tutar)], ['Karttan çekilen', tl(m.toplam) + (fark ? `  (hizmet bedeli ${tl(m.toplam - m.tutar)} dahil)` : '')], ['PayTR sipariş no', m.siparis || ''], ['Makbuz no', m.no ? String(m.no) : '']]
       .filter(([, v]) => v).forEach(([k, v], i) => {
         if (i % 2 === 0) { c.fillStyle = '#f7f9fc'; c.fillRect(pad - 10, y - 26, W - 2 * pad + 20, 52); }

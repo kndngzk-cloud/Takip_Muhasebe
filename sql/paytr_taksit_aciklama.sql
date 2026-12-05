@@ -1,0 +1,4 @@
+-- PayTR link odemesi: taksit sayisi odeme aninda bilinmez (PayTR bildirimi taksit gondermez), islem dokumu gelince
+-- paytr_link_birlestir tetikleyicisi kayda isler. Ek: taksitli ise cari hareketin aciklamasina da " · N taksit" yazilir.
+-- (Supabase'e uygulandi: paytr_link_birlestir_taksit_aciklama migration'i; tam govde orada)
+-- Makbuzlar artik taksit bilinmiyorken "Tek çekim" yazmaz, Taksit satirini hic basmaz.
