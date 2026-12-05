@@ -1,5 +1,5 @@
 // Kredi karti tahsilat makbuzu (PDF, tarayicida uretilir). Odeme sayfasi (odeme.js) ve bayi portali (bayi.js) ortak kullanir.
-// window.MAKBUZ.indir(makbuz, firma, unvan, dugme) — makbuz: {no, zaman, tutar, toplam, taksit, kart, siparis}
+// window.MAKBUZ.goster(makbuz, firma, unvan) — makbuz: {no, zaman, tutar, toplam, taksit, kart, siparis} (indir = goster)
 (() => {
   const nf = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tl = (n) => `${nf.format(n)} TL`;
@@ -62,16 +62,63 @@
     const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255;
     return new Blob([b], { type: 'application/pdf' });
   };
-  const makbuzIndir = async (m, firma, unvan, btn) => {
-    const eski = btn?.innerHTML; if (btn) { btn.disabled = true; btn.textContent = 'Hazırlanıyor…'; }
-    try {
-      const pdf = canvasPdf(await makbuzCanvas(m, firma, unvan)), ad = `Makbuz-${m.no || 'odeme'}.pdf`;
-      const dosya = new File([pdf], ad, { type: 'application/pdf' });
-      const mobil = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if (mobil && navigator.canShare && navigator.canShare({ files: [dosya] })) { try { await navigator.share({ files: [dosya], title: ad }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      const u = URL.createObjectURL(pdf), a = document.createElement('a'); a.href = u; a.download = ad; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
-    } finally { if (btn) { btn.disabled = false; btn.innerHTML = eski; } }
-  };
-  window.MAKBUZ = { indir: makbuzIndir, zamanYaz };
+  // Makbuz penceresi: makbuz once ekranda hazirlanir (resim olarak gorunur), PDF dosyasi da onceden olusturulur.
+  // iPhone Safari paylas/kaydet penceresini SADECE dokunustan hemen sonra acar; hazirlik (logo, cizim, PDF) uzun surerse
+  // istegi sessizce reddeder. Bu yuzden "Paylaş / Kaydet" dugmesi hazir dosyayla, beklemeden calisir. Ayrica:
+  //  - "PDF'i aç" gercek bir baglantidir (dokunulan sey baglantinin kendisi; her tarayicida acilir / indirilir)
+  //  - resme basili tutarak Fotograflar'a kaydedilebilir
+  //  - her hata pencerede yazilir (sessiz kalmaz) ve sunucuya bildirilir (window.HATA_BILDIR varsa)
+  const E = (t, st = '', html = '') => { const d = document.createElement(t); if (st) d.style.cssText = st; if (html) d.innerHTML = html; return d; };
+  const BTN = 'display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px 14px;border-radius:12px;font:700 16px -apple-system,system-ui,sans-serif;text-decoration:none;cursor:pointer;border:1px solid #d5dbe6;background:#fff;color:#16213a;box-sizing:border-box';
+  const bildir = (yer, e) => { try { window.HATA_BILDIR?.(`makbuz/${yer}`, e); } catch { /* */ } };
+  function makbuzGoster(m, firma, unvan) {
+    const ad = `Makbuz-${m.no || 'odeme'}.pdf`;
+    const ov = E('div', 'position:fixed;inset:0;z-index:10000;background:rgba(10,15,30,.55);display:flex;align-items:flex-end;justify-content:center');
+    const kutu = E('div', 'background:#fff;color:#16213a;width:100%;max-width:560px;max-height:94vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box;font:15px -apple-system,system-ui,sans-serif');
+    const bas = E('div', 'display:flex;align-items:center;gap:10px;margin-bottom:10px', `<b style="flex:1;font-size:18px">Makbuz${m.no ? ` No ${m.no}` : ''}</b>`);
+    const kapat = E('button', 'border:0;background:#eef1f6;border-radius:10px;padding:8px 12px;font:600 15px -apple-system,system-ui,sans-serif;color:#16213a;cursor:pointer', 'Kapat');
+    bas.appendChild(kapat);
+    const govde = E('div', '', '<div style="padding:40px 0;text-align:center;color:#5b6578">Makbuz hazırlanıyor…</div>');
+    kutu.append(bas, govde); ov.appendChild(kutu); document.body.appendChild(ov);
+    let url = null;
+    const kapa = () => { ov.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 1000); };
+    kapat.onclick = kapa; ov.addEventListener('click', (e) => { if (e.target === ov) kapa(); });
+    (async () => {
+      try {
+        const cv = await makbuzCanvas(m, firma, unvan);
+        const pdf = canvasPdf(cv), dosya = new File([pdf], ad, { type: 'application/pdf' });
+        url = URL.createObjectURL(pdf);
+        govde.innerHTML = '';
+        const img = E('img', 'width:100%;display:block;border:1px solid #e3e7ef;border-radius:10px;margin-bottom:12px;-webkit-touch-callout:default');
+        img.alt = 'Makbuz'; img.src = cv.toDataURL('image/png');
+        const dugmeler = E('div', 'display:grid;gap:8px');
+        const paylasVar = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [dosya] }); } catch { return false; } })());
+        const msj = E('div', 'min-height:1em;margin-top:8px;font-size:13.5px;color:#d63a3a;font-weight:600');
+        if (paylasVar) {
+          const pb = E('button', BTN + ';background:#0f9d63;border-color:#0f9d63;color:#fff', '⬆︎ Paylaş / Dosyalara kaydet');
+          pb.onclick = () => {
+            msj.textContent = '';
+            // beklemeden (dokunusun icinde) cagrilir: dosya hazir
+            navigator.share({ files: [dosya], title: ad }).catch((e) => {
+              if (e && e.name === 'AbortError') return;
+              bildir('paylas', e);
+              msj.textContent = 'Paylaşım açılamadı. Aşağıdaki “PDF’i aç” ile açıp kaydedebilirsiniz.';
+            });
+          };
+          dugmeler.appendChild(pb);
+        }
+        const ac = E('a', BTN + (paylasVar ? '' : ';background:#0f9d63;border-color:#0f9d63;color:#fff'), '📄 PDF’i aç');
+        ac.href = url; ac.target = '_blank'; ac.rel = 'noopener';
+        if (!/iPad|iPhone|iPod/.test(navigator.userAgent)) ac.download = ad; // iPhone'da indirme yerine PDF goruntuleyicide acilir (oradan Paylas > Kaydet)
+        dugmeler.appendChild(ac);
+        govde.append(img, dugmeler, msj, E('p', 'margin:10px 2px 0;font-size:12.5px;color:#5b6578', 'Makbuz görseline basılı tutarak Fotoğraflar’a da kaydedebilirsiniz.'));
+      } catch (e) {
+        bildir('hazirla', e);
+        govde.innerHTML = '<div style="padding:24px 4px;color:#d63a3a;font-weight:600">Makbuz hazırlanamadı. Sayfayı yenileyip tekrar deneyin; sorun sürerse firmamıza bildirin.</div>';
+      }
+    })();
+  }
+  // eski cagrilar icin (dugme parametresi artik kullanilmiyor)
+  const makbuzIndir = (m, firma, unvan) => makbuzGoster(m, firma, unvan);
+  window.MAKBUZ = { indir: makbuzIndir, goster: makbuzGoster, zamanYaz };
 })();

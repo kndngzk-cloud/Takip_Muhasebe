@@ -16,6 +16,8 @@
 //  POST {islem:"ekstre", t}                         -> cari hareketleri (R + GR birlesik), birlesik yuruyen bakiye
 //  POST {islem:"odeme", t}                          -> kartla odeme sayfasi (odeme.html) anahtari (odeme GR hesabina duser)
 //  POST {islem:"makbuzlar", t}                     -> portaldan kartla yapilan odemelerin makbuz bilgileri (son 30; PayTR'den donuste makbuz)
+//  POST {islem:"hata", t?, sayfa, kaynak, mesaj, yigin, adres} -> musteri ekranindaki hatayi istemci_hatalari'na yazar (oturum gerekmez;
+//       saatte en fazla 100 kayit). Ayni hata 6 saat icinde ilk kez geliyorsa yoneticiye anlik bildirim gider.
 //  POST {islem:"sifre", t, eski, yeni}               -> { t } (yeni oturum anahtari)
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -93,6 +95,27 @@ Deno.serve(async (req) => {
       const t = await rest("rpc/b2b_giris", { method: "POST", body: JSON.stringify({ p_kullanici: k, p_sifre: s }) });
       if (!t) { await new Promise((r) => setTimeout(r, 1200)); return json({ hata: "Kullanıcı adı ya da şifre hatalı." }, 401); }
       return json({ t });
+    }
+    if (b.islem === "hata") {
+      const kes = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+      const son = await rest(`istemci_hatalari?select=id&zaman=gte.${new Date(Date.now() - 3600e3).toISOString()}&limit=101`);
+      if (son.length > 100) return json({ ok: true });
+      let cari: number | null = null, kul: string | null = null;
+      if (typeof b.t === "string" && /^[a-f0-9]{32}$/.test(b.t)) {
+        const [x] = await rest(`b2b_kullanicilari?select=cari_id,kullanici&token=eq.${b.t}`).catch(() => []);
+        if (x) { cari = x.cari_id; kul = x.kullanici; }
+      }
+      const kayit = { sayfa: kes(b.sayfa, 30), kaynak: kes(b.kaynak, 100), mesaj: kes(b.mesaj, 500), yigin: kes(b.yigin, 2000), adres: kes(b.adres, 300),
+        ua: kes(req.headers.get("user-agent"), 300), cari_id: cari, kullanici: kul };
+      const once = await rest(`istemci_hatalari?select=id&kaynak=eq.${encodeURIComponent(kayit.kaynak)}&mesaj=eq.${encodeURIComponent(kayit.mesaj)}&zaman=gte.${new Date(Date.now() - 6 * 3600e3).toISOString()}&limit=1`).catch(() => [1]);
+      await rest("istemci_hatalari", { method: "POST", body: JSON.stringify(kayit) });
+      if (!once.length) {
+        const cihaz = /iPhone|iPad/.test(kayit.ua) ? "iPhone/iPad" : /Android/.test(kayit.ua) ? "Android" : "bilgisayar";
+        await fetch(`${URL_}/functions/v1/bildirim`, { method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({
+          konu: "b2b_siparis", etiket: `hata-${kayit.kaynak}`, baslik: "⚠️ Müşteri ekranında hata",
+          metin: `${kayit.sayfa === "odeme" ? "Ödeme sayfası" : "Bayi portalı"}${kul ? ` · ${kul}` : ""} (${cihaz}): ${kayit.kaynak} — ${kayit.mesaj}`.slice(0, 300), url: "#/" }) }).catch(() => {});
+      }
+      return json({ ok: true });
     }
     if (typeof b.t !== "string" || !/^[a-f0-9]{32}$/.test(b.t)) return json({ hata: "Oturum bulunamadı. Tekrar giriş yapın." }, 404);
     const [u] = await rest(`b2b_kullanicilari?select=id,cari_id,ad,kullanici,aktif,yetkiler,odeme_link_id&token=eq.${b.t}`);

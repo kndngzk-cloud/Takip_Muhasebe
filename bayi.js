@@ -382,12 +382,15 @@
   let makbuzVeri = null;
   const makbuzGetir = async () => (makbuzVeri = await cagir({ islem: 'makbuzlar' }));
   const fmtZm = (iso) => (window.MAKBUZ ? window.MAKBUZ.zamanYaz(iso) : fmtZ(iso));
-  const makbuzIndir = (m, btn) => window.MAKBUZ?.indir(m, makbuzVeri?.firma || bilgi.firma, makbuzVeri?.unvan || bilgi.cari.unvan, btn);
+  // makbuz.js yuklenmemisse (eski onbellekteki sayfa) burada yuklenir; sessizce hicbir sey olmamasi engellenir
+  const makbuzModul = () => window.MAKBUZ ? Promise.resolve(window.MAKBUZ) : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'makbuz.js?v=' + Date.now(); sc.onload = () => (window.MAKBUZ ? ok(window.MAKBUZ) : no(new Error('makbuz modülü yok'))); sc.onerror = () => no(new Error('makbuz.js yüklenemedi')); document.head.appendChild(sc); });
+  const makbuzIndir = (m) => makbuzModul().then((M) => M.goster(m, makbuzVeri?.firma || bilgi.firma, makbuzVeri?.unvan || bilgi.cari.unvan))
+    .catch((e) => { window.HATA_BILDIR?.('makbuz/modul', e); toast('Makbuz açılamadı. Sayfayı yenileyip tekrar deneyin.', 'err'); });
   const indirIk = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
   function basariGoster(m) {
     modal({ title: 'Ödemeniz alındı', body: `<p style="font-size:16px;margin:0 0 6px">✓ <b>${tl(m.tutar)}</b> cari hesabınıza işlendi.</p><p class="small" style="margin:0">Makbuz No ${esc(m.no ?? '')} · ${esc(fmtZm(m.zaman))}</p>`,
-      foot: `<button class="btn" data-close>Kapat</button><button class="btn green" id="mk-son">${indirIk} Makbuzu indir (PDF)</button>`,
-      onMount: (md) => { $('#mk-son', md.el).onclick = (e) => makbuzIndir(m, e.currentTarget); } });
+      foot: `<button class="btn" data-close>Kapat</button><button class="btn green" id="mk-son">${indirIk} Makbuzu göster / kaydet</button>`,
+      onMount: (md) => { $('#mk-son', md.el).onclick = () => { md.close(); makbuzIndir(m); }; } });
   }
   let odKontrolNo = 0;
   async function odemeKontrol() {
@@ -429,7 +432,7 @@
     $('#o-mk').innerHTML = d.makbuzlar.length ? d.makbuzlar.map((m, i) => `<div class="row" style="cursor:default"><div class="main-col"><div class="t">${tl(m.tutar)}</div>
         <div class="st">${esc(fmtZm(m.zaman))} · Makbuz No ${esc(m.no ?? '')}${Number(m.taksit) > 1 ? ` · ${m.taksit} taksit` : ''}</div></div>
         <div class="end"><button class="btn sm" data-mk="${i}">${indirIk} Makbuz</button></div></div>`).join('') : '<div class="empty">Henüz kartla ödeme yapılmadı.</div>';
-    $$('#o-mk [data-mk]').forEach((x) => (x.onclick = (e) => makbuzIndir(d.makbuzlar[+x.dataset.mk], e.currentTarget)));
+    $$('#o-mk [data-mk]').forEach((x) => (x.onclick = () => makbuzIndir(d.makbuzlar[+x.dataset.mk])));
   }
 
   tOku() ? ana() : giris();
