@@ -6573,7 +6573,8 @@ function tkKirp(im) {
   const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
   o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
 }
-const TK_IMZA0 = 'icons/paraf-4.png'; // varsayilan imza: tukenmez kalem gorunumlu AKD parafi
+const TK_IMZA0 = 'icons/paraf-4.png';
+const TK_HAZIR_IMZA = ['icons/paraf-4.png', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `icons/imza-${n}.png`), 'icons/paraf-1.png', 'icons/paraf-2.png', 'icons/paraf-3.png']; // Antet > Imza > Hazir imzalar // varsayilan imza: tukenmez kalem gorunumlu AKD parafi
 const TK_LOGO0 = { gradde: 'icons/logo-gradde.png', lama: 'icons/logo-lama-craft.png' }; // firmanin kendi logolari (varsayilan)
 const TK_TEMA = { gradde: { ana: '#1d1d1b', vurgu: '#ef7c00' }, lama: { ana: '#182a38', vurgu: '#b2262e' } }; // logo renkleri
 const tkLogoKaynak = (marka, ay) => ay.markalar?.[marka]?.logo || TK_LOGO0[marka] || null;
@@ -6904,7 +6905,7 @@ async function tkAyarForm(onSaved) {
         <b>${ad}</b><div style="height:90px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:10px;margin:8px 0" id="ta-im-${k}"></div>
         <label class="btn sm" style="cursor:pointer">${icon('download')}${dg}<input type="file" accept="image/png,image/jpeg,image/webp,image/heic" data-im="${k}" style="display:none"></label>
         <button type="button" class="btn sm" data-imsil="${k}">${k === 'gorsel' ? 'Varsayılana dön' : 'Kaldır'}</button>
-        ${k === 'gorsel' ? `<div class="tiny" style="margin-top:6px">Hazır paraf: ${[4, 1, 2, 3].map((n) => `<button type="button" class="btn sm" data-paraf="${n}" style="padding:2px 6px;background:#fff"><img src="icons/paraf-${n}.png" style="height:26px;display:block"></button>`).join(' ')}</div>` : ''}</div>`).join('')}</div>
+        ${k === 'gorsel' ? `<div class="tiny" style="margin-top:6px">Hazır imzalar:</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${TK_HAZIR_IMZA.map((y) => `<button type="button" class="btn sm" data-paraf="${y}" title="${y.replace(/^icons\/|\.png$/g, '')}" style="padding:2px 6px;background:#fff"><img src="${y}" style="height:30px;max-width:110px;display:block;object-fit:contain"></button>`).join('')}</div>` : ''}</div>`).join('')}</div>
       <p class="tiny">Beyaz kâğıda mavi ya da siyah kalemle attığınız imzanın fotoğrafını yükleyin; beyaz zemin otomatik silinir, sadece imza kalır. Teklifte “Kağıtta görünecekler” bölümünden açıp kapatabilirsiniz.</p>
       <div class="grid3">${inp('ta-im-ad', 'Ad soyad', im.ad, 'Ahmet Kaan Dengizek')}${inp('ta-im-un', 'Unvan (TR)', im.unvan, 'Kurucu & Genel Müdür')}${inp('ta-im-en', 'Unvan (EN)', im.unvan_en, 'Founder & General Manager')}</div>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ta-ok">Kaydet</button>`,
@@ -6921,7 +6922,7 @@ async function tkAyarForm(onSaved) {
         i.value = '';
       }));
       $$('[data-imsil]', m.el).forEach((b) => (b.onclick = () => { if (ay.imza) delete ay.imza[b.dataset.imsil]; imCiz(b.dataset.imsil); }));
-      $$('[data-paraf]', m.el).forEach((b) => (b.onclick = () => { (ay.imza ||= {}).gorsel = `icons/paraf-${b.dataset.paraf}.png`; imCiz('gorsel'); }));
+      $$('[data-paraf]', m.el).forEach((b) => (b.onclick = () => { (ay.imza ||= {}).gorsel = b.dataset.paraf; imCiz('gorsel'); }));
       $$('[data-lg]', m.el).forEach((i) => (i.onchange = async () => {
         const file = i.files?.[0]; if (!file) return;
         try { (ay.markalar[i.dataset.lg] ||= {}).logo = await tkLogoOku(file); lgCiz(i.dataset.lg); } catch (err) { fail(err); }
@@ -10601,7 +10602,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.27';
+const APP_V = '3.28';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
