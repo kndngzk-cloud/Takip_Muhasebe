@@ -6483,7 +6483,7 @@ const TK_GOSTER = [
   ['Müşteri ve şartlar', [['alici', 'Müşteri kutusu'], ['a_yetkili', 'İlgili kişi'], ['a_adres', 'Müşteri adresi'], ['a_iletisim', 'Müşteri telefon / e-posta'], ['a_vergi', 'Müşteri vergi no'], ['sartlar', 'Şartlar kutusu'], ['giris', 'Giriş cümlesi (Türkçe)']]],
   ['Ürün tablosu', [['sira', 'Sıra no (#)'], ['kod', 'Ürün kodu'], ['gtip', 'GTİP / HS Code (İngilizce)'], ['birim', 'Birim'], ['fiyat', 'Birim fiyat'], ['isk', 'İskonto %'], ['tutar', 'Satır tutarı']]],
   ['Toplamlar', [['top_mik', 'Toplam ürün adedi'], ['ara', 'Ara toplam · iskonto · nakliye'], ['kdv', 'KDV'], ['genel', 'Genel toplam'], ['yazi', 'Yazıyla tutar']]],
-  ['Alt kısım', [['notlar', 'Açıklamalar'], ['banka', 'Banka bilgileri'], ['saygi', '“Saygılarımızla” (Türkçe)'], ['i_firma', 'İmzada firma unvanı'], ['i_cizgi', 'İmza çizgisi'], ['i_ad', 'İmzalayanın adı'], ['i_unvan', 'İmzalayanın unvanı'], ['i_etiket', '“Kaşe / İmza” yazısı'], ['altbilgi', 'Alt bilgi (firma · web · e-posta)'], ['sayfa_no', 'Sayfa numarası']]]
+  ['Alt kısım', [['notlar', 'Açıklamalar'], ['banka', 'Banka bilgileri'], ['saygi', '“Saygılarımızla” (Türkçe)'], ['i_firma', 'İmzada firma unvanı'], ['i_gorsel', 'İmza (ıslak imza görseli)'], ['i_kase', 'Kaşe görseli'], ['i_cizgi', 'İmza çizgisi'], ['i_ad', 'İmzalayanın adı'], ['i_unvan', 'İmzalayanın unvanı'], ['i_etiket', '“Kaşe / İmza” yazısı'], ['altbilgi', 'Alt bilgi (firma · web · e-posta)'], ['sayfa_no', 'Sayfa numarası']]]
 ];
 const tkGorunur = (S, k) => S?.goster?.[k] !== false && !(k === 'kod' && S?.kod_goster === false);
 const TK_BIRIM_EN = { adet: 'pcs', ad: 'pcs', kg: 'kg', metre: 'm', mt: 'm', m: 'm', m2: 'm²', 'm²': 'm²', koli: 'ctn', paket: 'pack', 'takım': 'set', set: 'set', kutu: 'box', litre: 'lt', lt: 'lt', ton: 'ton', 'çift': 'pair', rulo: 'roll', palet: 'pallet' };
@@ -6587,6 +6587,28 @@ const tkLogoOku = (file) => new Promise((res, rej) => {
   fr.onerror = () => rej(fr.error); fr.readAsDataURL(file);
 });
 
+/* imza / kase fotografi: beyaz (acik) zemin seffaf yapilir, kenarlar kirpilir, en fazla 900 px */
+const tkImzaOku = (file) => new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onload = async () => {
+    const im = await tkResim(fr.result); if (!im) return rej(new Error('Görsel okunamadı. PNG ya da JPG yükleyin.'));
+    const c0 = document.createElement('canvas'); c0.width = im.naturalWidth || im.width; c0.height = im.naturalHeight || im.height;
+    const x0 = c0.getContext('2d'); x0.drawImage(im, 0, 0);
+    try {
+      const d = x0.getImageData(0, 0, c0.width, c0.height), p = d.data;
+      for (let i = 0; i < p.length; i += 4) {
+        const l = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+        if (l > 215) p[i + 3] = 0; else if (l > 165) p[i + 3] = Math.round(p[i + 3] * (215 - l) / 50);
+      }
+      x0.putImageData(d, 0, 0);
+    } catch { /* */ }
+    const k = tkKirp(c0), sc = Math.min(1, 900 / Math.max(k.width, k.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(k.width * sc)); c.height = Math.max(1, Math.round(k.height * sc));
+    c.getContext('2d').drawImage(k, 0, 0, c.width, c.height); res(c.toDataURL('image/png'));
+  };
+  fr.onerror = () => rej(fr.error); fr.readAsDataURL(file);
+});
+
 /* ---- A4 cikti (200 dpi): antet, alici + sartlar, kalem tablosu, toplamlar, yazi ile, aciklamalar, banka, imza; her sayfada altbilgi ---- */
 async function tkCanvas(t, ay) {
   const dil = t.dil === 'en' ? 'en' : 'tr', L = TK_L[dil], pb = t.para_birimi || 'TRY', S = t.sartlar || {};
@@ -6596,6 +6618,8 @@ async function tkCanvas(t, ay) {
   const firma = ay.firma || {}, h = tkHesap(t), kal = t.kalemler || [];
   const logo = await tkResim(tkLogoKaynak(t.marka, ay)).then((im) => (im ? tkKirp(im) : null));
   const yaziLogo = !logo; // logo okunamazsa marka adi yazi olarak
+  const imzaGorsel = ay.imza?.gorsel && tkGorunur(S, 'i_gorsel') ? await tkResim(ay.imza.gorsel) : null;
+  const kaseGorsel = ay.imza?.kase && tkGorunur(S, 'i_kase') ? await tkResim(ay.imza.kase) : null;
   const olc = document.createElement('canvas').getContext('2d');
   const gen = (s, f) => { olc.font = f; return olc.measureText(String(s ?? '')).width; };
   const kes = (s, w, f) => { s = String(s ?? ''); olc.font = f; if (olc.measureText(s).width <= w) return s; while (s.length > 1 && olc.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
@@ -6768,7 +6792,8 @@ async function tkCanvas(t, ay) {
   const imz = [];
   if (L.saygi && G('saygi')) imz.push(['saygi', 34]);
   if (G('i_firma')) imz.push(['firma', 0]);
-  if (G('i_cizgi')) imz.push(['cizgi', 132]);
+  const gorselVar = !!(imzaGorsel || kaseGorsel), bosluk = gorselVar ? 160 : 100; // imza / kase varsa cizgi ustunde daha fazla yer
+  if (G('i_cizgi') || gorselVar) imz.push(['cizgi', bosluk + 32]);
   if (im.ad && G('i_ad')) imz.push(['ad', 30]);
   if (imUnvan && G('i_unvan')) imz.push(['unvan', 30]);
   if (G('i_etiket')) imz.push(['etiket', 30]);
@@ -6784,7 +6809,15 @@ async function tkCanvas(t, ay) {
   imz.forEach(([k]) => {
     if (k === 'saygi') { yaz(L.saygi, ix, iy, f22, GRI); iy += 34; }
     else if (k === 'firma') { yaz(kes(firma.unvan || state.ayarlar?.firma_adi || '', iw, F(700, 22)), ix, iy, F(700, 22), YAZI); }
-    else if (k === 'cizgi') { iy += 100; x.fillStyle = GRI; x.fillRect(ix, iy, iw, 2); iy += 32; }
+    else if (k === 'cizgi') {
+      const ust = iy + 22, cy = iy + bosluk; // cizginin y'si; imza cizgiye hafif tasar (dogal gorunum)
+      let sx = ix + 20;
+      if (kaseGorsel) { const sc = Math.min(180 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
+        x.save(); x.globalAlpha = 0.92; x.drawImage(kaseGorsel, ix + 10, cy + 18 - h, w, h); x.restore(); sx = ix + 10 + w * 0.75; }
+      if (imzaGorsel) { const sc = Math.min(300 / imzaGorsel.width, (bosluk - 15) / imzaGorsel.height); const w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
+        x.drawImage(imzaGorsel, Math.min(sx, ix + iw - w), Math.max(ust, cy + 14 - h), w, h); }
+      iy = cy; if (G('i_cizgi')) { x.fillStyle = GRI; x.fillRect(ix, iy, iw, 2); } iy += 32;
+    }
     else if (k === 'ad') { yaz(im.ad, ix, iy, F(600, 22), YAZI); iy += 30; }
     else if (k === 'unvan') { yaz(imUnvan, ix, iy, f22, GRI); iy += 30; }
     else if (k === 'etiket') { yaz(L.imza, ix, iy, F(500, 20), GRI); iy += 30; }
@@ -6866,6 +6899,11 @@ async function tkAyarForm(onSaved) {
       <div class="section-title">Banka hesapları</div><div id="ta-bk"></div>
       <button type="button" class="btn sm" id="ta-bk-ek">${icon('plus')}Hesap ekle</button>
       <div class="section-title">İmza</div>
+      <div class="grid2">${[['gorsel', 'İmza görseli', 'İmza yükle'], ['kase', 'Kaşe görseli (isteğe bağlı)', 'Kaşe yükle']].map(([k, ad, dg]) => `<div class="card" style="padding:10px;margin:0">
+        <b>${ad}</b><div style="height:90px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:10px;margin:8px 0" id="ta-im-${k}"></div>
+        <label class="btn sm" style="cursor:pointer">${icon('download')}${dg}<input type="file" accept="image/png,image/jpeg,image/webp,image/heic" data-im="${k}" style="display:none"></label>
+        <button type="button" class="btn sm" data-imsil="${k}">Kaldır</button></div>`).join('')}</div>
+      <p class="tiny">Beyaz kâğıda mavi ya da siyah kalemle attığınız imzanın fotoğrafını yükleyin; beyaz zemin otomatik silinir, sadece imza kalır. Teklifte “Kağıtta görünecekler” bölümünden açıp kapatabilirsiniz.</p>
       <div class="grid3">${inp('ta-im-ad', 'Ad soyad', im.ad, 'Ahmet Kaan Dengizek')}${inp('ta-im-un', 'Unvan (TR)', im.unvan, 'Kurucu & Genel Müdür')}${inp('ta-im-en', 'Unvan (EN)', im.unvan_en, 'Founder & General Manager')}</div>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ta-ok">Kaydet</button>`,
     onMount: (m) => {
@@ -6873,6 +6911,14 @@ async function tkAyarForm(onSaved) {
       const lgCiz = (k) => { const src = tkLogoKaynak(k, ay); E(`#ta-lg-${k}`).innerHTML = src ? `<img src="${src}" style="max-height:74px;max-width:90%">` : `<b style="font-size:26px;letter-spacing:4px;color:#16213a">${TK_MARKA[k]}</b>`; };
       // not: “Varsayilana don” firmanin kendi GRADDE / LAMA CRAFT logosuna doner
       Object.keys(TK_MARKA).forEach(lgCiz);
+      const imCiz = (k) => { const src = ay.imza?.[k]; E(`#ta-im-${k}`).innerHTML = src ? `<img src="${src}" style="max-height:80px;max-width:90%">` : '<span class="tiny">Yüklenmedi</span>'; };
+      ['gorsel', 'kase'].forEach(imCiz);
+      $$('[data-im]', m.el).forEach((i) => (i.onchange = async () => {
+        const file = i.files?.[0]; if (!file) return;
+        try { (ay.imza ||= {})[i.dataset.im] = await tkImzaOku(file); imCiz(i.dataset.im); } catch (err) { fail(err); }
+        i.value = '';
+      }));
+      $$('[data-imsil]', m.el).forEach((b) => (b.onclick = () => { if (ay.imza) delete ay.imza[b.dataset.imsil]; imCiz(b.dataset.imsil); }));
       $$('[data-lg]', m.el).forEach((i) => (i.onchange = async () => {
         const file = i.files?.[0]; if (!file) return;
         try { (ay.markalar[i.dataset.lg] ||= {}).logo = await tkLogoOku(file); lgCiz(i.dataset.lg); } catch (err) { fail(err); }
@@ -6899,7 +6945,7 @@ async function tkAyarForm(onSaved) {
       E('#ta-ok').onclick = async (e) => {
         const v = (id) => E(id).value.trim();
         ay.firma = { unvan: v('#ta-unvan'), adres: v('#ta-adres'), adres_en: v('#ta-adres-en'), telefon: v('#ta-tel'), eposta: v('#ta-eposta'), web: v('#ta-web'), vergi_dairesi: v('#ta-vd'), vergi_no: v('#ta-vno'), mersis: v('#ta-mersis') };
-        ay.imza = { ad: v('#ta-im-ad'), unvan: v('#ta-im-un'), unvan_en: v('#ta-im-en') };
+        ay.imza = { ...(ay.imza || {}), ad: v('#ta-im-ad'), unvan: v('#ta-im-un'), unvan_en: v('#ta-im-en') };
         ay.bankalar = bk.map((b) => ({ ...b, iban: String(b.iban || '').replace(/\s+/g, ' ').toUpperCase() })).filter((b) => b.banka || b.iban);
         try { await busy(e.currentTarget, () => tkAyarKaydet(ay)); m.close(); toast('Antet bilgileri kaydedildi', 'ok'); onSaved && onSaved(ay); } catch (err) { fail(err); }
       };
@@ -10552,7 +10598,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.23';
+const APP_V = '3.24';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
