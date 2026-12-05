@@ -6795,7 +6795,7 @@ async function tkCanvas(t, ay) {
   const imz = [];
   if (L.saygi && G('saygi')) imz.push(['saygi', 34]);
   if (G('i_firma')) imz.push(['firma', 0]);
-  const gorselVar = !!(imzaGorsel || kaseGorsel), bosluk = gorselVar ? 160 : 100; // imza / kase varsa cizgi ustunde daha fazla yer
+  const gorselVar = !!(imzaGorsel || kaseGorsel), bosluk = kaseGorsel ? 200 : gorselVar ? 160 : 100; // imza / kase varsa cizgi ustunde daha fazla yer
   if (G('i_cizgi') || gorselVar) imz.push(['cizgi', bosluk + 32]);
   if (im.ad && G('i_ad')) imz.push(['ad', 30]);
   if (imUnvan && G('i_unvan')) imz.push(['unvan', 30]);
@@ -6816,10 +6816,10 @@ async function tkCanvas(t, ay) {
       const ust = iy + 22, cy = iy + bosluk; // cizginin y'si; imza cizgiye hafif tasar (dogal gorunum)
       let sx = ix + 20;
       let kaseOrta = null; // kase varsa imza tam ustune, hafif egik oturur (elle atilmis gibi)
-      if (kaseGorsel) { const sc = Math.min(240 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
+      if (kaseGorsel) { const sc = Math.min(360 / kaseGorsel.width, (bosluk - 32) / kaseGorsel.height); const w = kaseGorsel.width * sc, h = kaseGorsel.height * sc;
         x.save(); x.globalAlpha = 0.92; x.drawImage(kaseGorsel, ix + 10, cy - 6 - h, w, h); x.restore(); kaseOrta = [ix + 10 + w / 2, cy - 6 - h / 2, w]; }
       if (imzaGorsel && kaseOrta) {
-        const sc = Math.min((kaseOrta[2] * 1.15) / imzaGorsel.width, (bosluk - 10) / imzaGorsel.height), w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
+        const sc = Math.min(250 / imzaGorsel.width, (bosluk - 10) / imzaGorsel.height), w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
         x.save(); x.translate(kaseOrta[0] + w * 0.08, kaseOrta[1] + h * 0.12); x.rotate(-7 * Math.PI / 180); x.drawImage(imzaGorsel, -w / 2, -h / 2, w, h); x.restore();
       } else if (imzaGorsel) { const sc = Math.min(300 / imzaGorsel.width, (bosluk - 15) / imzaGorsel.height); const w = imzaGorsel.width * sc, h = imzaGorsel.height * sc;
         x.drawImage(imzaGorsel, Math.min(sx, ix + iw - w), Math.max(ust, cy + 14 - h), w, h); }
@@ -10609,7 +10609,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.36';
+const APP_V = '3.37';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
