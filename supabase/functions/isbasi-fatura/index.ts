@@ -1,11 +1,15 @@
 // Logo Isbasi: programdaki siparisten e-Fatura / e-Arsiv fatura keser.
 // Uygulamadan (yonetici) cagrilir. Eylemler:
 //   { eylem: "test" }                     -> Isbasi'na giris yapmayi dener
-//   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar
+//   { eylem: "onizle", siparis_id: 123 }  -> Isbasi'na gidecek fatura govdesini hazirlar, GONDERMEZ (kesmeden once kontrol)
+//   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar.
+//        Isbasi entegrasyon faturasini olusturdugu anda kendisi imzalayip GIB'e iletir (eGovernmentInvoice.isSended, "İMZALANDI").
+//   { eylem: "durum", fatura_id: 6 }      -> faturanin Isbasi'ndaki imza / GIB durumunu okuyup kayda yazar
 //   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
 //        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)
 //        Sonuc faturanin kendi satirina yazilir (gib_durum: Gönderildi / Hata). Gonderilmis fatura tekrar gonderilmez.
-// Otomatik gonderim: entegrasyonlar 'İşbaşı' satirinda aktif=true ise CANLI ortamda kesilen fatura hemen GIB'e gonderilir.
+//        Once Isbasi'ndaki duruma bakar; zaten gonderilmisse tekrar gondermez (yedek yol; normalde Isbasi kendisi gonderir).
+// Otomatik gonderim: entegrasyonlar 'İşbaşı' satirinda aktif=true ise CANLI ortamda kesilen ve Isbasi'nin gondermedigi fatura GIB'e gonderilir.
 // Ayarlar entegrasyonlar.platform='İşbaşı' satirinda: api_key, kullanici, sifre, sunucu, kargo_vkn, site
 // Isbasi musterinin TCKN/VKN'sine bakip mukellefse e-Fatura, degilse e-Arsiv keser (API kagit faturaya izin vermez).
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -94,6 +98,13 @@ async function gibGonder(fid: number, a: Record<string, string>, govdeEl: unknow
   if (!f?.isbasi_id || f.durum !== "Kesildi") return { ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" };
   if (f.gib_durum === "Gönderildi") return { ok: true, zaten: true };
   const o = o0 || await giris(a);
+  // Isbasi faturayi olustururken genellikle kendisi imzalayip gonderir: once durumuna bak, gitmisse tekrar gonderme
+  const d0 = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(f.isbasi_id)}`).catch(() => null);
+  if (d0?.ok && d0.j?.data?.eGovernmentInvoice?.isSended === true) {
+    const g = gibDurumu(d0.j.data);
+    await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: g.gib_durum, gib_hata: null, gib_zaman: g.gib_zaman }) }).catch(() => {});
+    return { ok: true, zaten: true };
+  }
   const govde = govdeEl && typeof govdeEl === "object" ? govdeEl : (f.istek || {});
   let r: Awaited<ReturnType<typeof isbasi>>;
   try {
@@ -106,7 +117,24 @@ async function gibGonder(fid: number, a: Record<string, string>, govdeEl: unknow
   return { ok: r.ok, hata, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) };
 }
 
-async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null, otoGib = false) {
+// Isbasi'ndaki fatura kaydindan imza / GIB durumu
+function gibDurumu(data: any) {
+  const eg = data?.eGovernmentInvoice || {};
+  const gitti = eg.isSended === true;
+  return { gib_durum: gitti ? "Gönderildi" : "Bekliyor", gib_hata: gitti ? null : (eg.description || eg.rejectNote || null), gib_zaman: new Date().toISOString(), gib_aciklama: eg.description || null, eposta: eg.email || data?.firm?.emailAddress || null };
+}
+async function durumOku(fid: number, a: Record<string, string>) {
+  const [f] = await rest(`isbasi_faturalar?select=id,isbasi_id,durum&id=eq.${fid}`);
+  if (!f?.isbasi_id || f.durum !== "Kesildi") return { ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" };
+  const o = await giris(a);
+  const d = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(f.isbasi_id)}`);
+  if (!d.ok) return { ok: false, hata: String(d.j?.message || `HTTP ${d.status}`) };
+  const g = gibDurumu(d.j?.data);
+  await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: g.gib_durum, gib_hata: g.gib_hata, gib_zaman: g.gib_zaman }) });
+  return { ok: true, ...g };
+}
+
+async function govdeHazirla(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null) {
   const ortam = String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli";
   const [s] = await rest(`siparisler?select=*&id=eq.${siparisId}`);
   if (!s) throw new Error("Sipariş bulunamadı");
@@ -138,10 +166,12 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
   const il = ilBul(sehir);
   if (il >= 0) sehir = ILLER[il];
   if (!adres || !sehir) throw new Error(`${ad}: fatura için adres ve şehir gerekli${site ? "" : " (cari kartına ekleyin)"}`);
+  // e-posta: Isbasi musteri kartinda "emailAddress" alanini okur ("email" yok sayiliyordu); e-Arsiv'de ayrica eGovernmentInvoice.email
+  const eposta = String((site ? p.eposta : c?.eposta) || "").trim();
   const customer: Record<string, unknown> = {
     code: "", isPerson: sahis, name: ad, tcknVkn: vkn, taxOffice: String((site ? fa.vergi_dairesi : "") || ""),
     country: "Türkiye", city: sehir, district: ilceBul(adres, sehir), postalCode: posta(adres, il), address: adres,
-    email: String((site ? p.eposta : c?.eposta) || ""), phone: String((site ? fa.telefon || p.telefon : c?.telefon) || ""),
+    email: eposta, emailAddress: eposta, phone: String((site ? fa.telefon || p.telefon : c?.telefon) || ""),
     ...(sahis ? bolAd(ad) : {})
   };
 
@@ -183,14 +213,19 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
       eArchivePaymentType: odTip,
       eArchivePaymentDate: odemeT,
       ...(odTip === 0 ? { eArchivePaymentAgent: String(a.odeme_araci || "PayTR") } : {}),
-      website: String(a.site || `www.${p.platform}`)
+      website: String(a.site || `www.${p.platform}`),
+      ...(eposta ? { email: eposta } : {})
     };
     body.shipmentAgentItem = { firmType: 1, identifier: kargoVkn, title: String(a.kargo_ad || (/aras/i.test(p.kargo_firma || "") ? "ARAS KARGO YURT İÇİ YURT DIŞI TAŞIMACILIK A.Ş." : p.kargo_firma) || "Kargo").trim() };
   }
 
   // teshis: istege ek alanlar (sadece yonetici/token ile, deneme icin)
   if (ek && typeof ek === "object") for (const [k, v] of Object.entries(ek)) body[k] = v && typeof v === "object" && !Array.isArray(v) && body[k] && typeof body[k] === "object" ? { ...(body[k] as Record<string, unknown>), ...v } : v;
-  const toplam = r2(num(s.genel_toplam));
+  return { body, ortam, site, toplam: r2(num(s.genel_toplam)) };
+}
+
+async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null, otoGib = false) {
+  const { body, ortam, site, toplam } = await govdeHazirla(siparisId, a, ek);
   const o = await giris(a);
   const r = await isbasi(o, "/api/v1.0/invoices/integrationInvoices", { method: "POST", body: JSON.stringify(body) });
   const isbasiId = r.ok ? ara(r.j?.data ?? r.j, ["invoiceId", "id"]) : null;
@@ -201,12 +236,15 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
   // fatura numarasi ve ETTN: kesilen faturayi sorgula
   if (r.ok && isbasiId) {
     const d = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(isbasiId)}`).catch(() => null);
-    if (d?.ok) { kayit.fatura_no = ara(d.j?.data, ["number", "invoiceNumber", "einvoiceNumber", "documentNumber"]); kayit.ettn = ara(d.j?.data, ["guid", "uuid", "ettn"]); }
+    if (d?.ok) {
+      kayit.fatura_no = ara(d.j?.data, ["number", "invoiceNumber", "einvoiceNumber", "documentNumber"]); kayit.ettn = ara(d.j?.data, ["guid", "uuid", "ettn"]);
+      const g = gibDurumu(d.j?.data); kayit.gib_durum = g.gib_durum; kayit.gib_hata = g.gib_hata; kayit.gib_zaman = g.gib_zaman;
+    }
   }
   const [yaz] = await rest("isbasi_faturalar", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(kayit) });
   // canlida ve otomatik gonderim aciksa: hemen imzala / GIB'e gonder (hata olursa fatura kesilmis kalir, karttan tekrar denenir)
   let gib: Record<string, unknown> | null = null;
-  if (r.ok && ortam === "canli" && otoGib) gib = await gibGonder(yaz.id, a, null, o).catch((err) => ({ ok: false, hata: err instanceof Error ? err.message : String(err) }));
+  if (r.ok && ortam === "canli" && otoGib && yaz.gib_durum !== "Gönderildi") gib = await gibGonder(yaz.id, a, null, o).catch((err) => ({ ok: false, hata: err instanceof Error ? err.message : String(err) }));
   return { ok: r.ok, fatura: { id: yaz.id, durum: yaz.durum, fatura_no: yaz.fatura_no, ettn: yaz.ettn, hata: yaz.hata, ortam }, gib };
 }
 
@@ -224,6 +262,18 @@ Deno.serve(async (req) => {
         await durumYaz("Tamam · giriş başarılı", { giris: { zaman: new Date().toISOString(), base: o.base, tenant: !!o.tenant, alanlar: o.ham } });
         return json({ ok: true, mesaj: `İşbaşı girişi başarılı${String(a.sunucu || TEST_SUNUCU).includes("-test.") ? " (test ortamı)" : ""}` });
       } catch (err) { const m = err instanceof Error ? err.message : String(err); await durumYaz(`Hata: ${m}`); return json({ ok: false, hata: m }); }
+    }
+    if (body.eylem === "onizle") {
+      const id = Number(body.siparis_id); if (!id) return json({ hata: "siparis_id gerekli" }, 400);
+      try {
+        const onceki = await rest(`isbasi_faturalar?select=id&siparis_id=eq.${id}&durum=eq.Kesildi&ortam=eq.${String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli"}`);
+        if (onceki.length) return json({ ok: false, hata: "Bu siparişin faturası zaten kesilmiş" });
+        const h = await govdeHazirla(id, a, null); return json({ ok: true, govde: h.body, ortam: h.ortam, tur: h.site ? "e-Arşiv internet" : "e-Fatura / e-Arşiv", toplam: h.toplam });
+      } catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
+    }
+    if (body.eylem === "durum") {
+      try { return json(await durumOku(Number(body.fatura_id) || 0, a)); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
     }
     if (body.eylem === "gib_gonder") {
       try { return json(await gibGonder(Number(body.fatura_id) || 0, a, body.govde)); }
