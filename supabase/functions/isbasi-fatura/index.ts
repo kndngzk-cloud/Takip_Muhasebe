@@ -3,7 +3,8 @@
 //   { eylem: "test" }                     -> Isbasi'na giris yapmayi dener
 //   { eylem: "onizle", siparis_id: 123 }  -> Isbasi'na gidecek fatura govdesini hazirlar, GONDERMEZ (kesmeden once kontrol)
 //   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar.
-//        Isbasi entegrasyon faturasini olusturdugu anda kendisi imzalayip GIB'e iletir (eGovernmentInvoice.isSended, "İMZALANDI").
+//        Isbasi faturayi olusturur ama IMZALAMAZ; imza / GIB gonderimi Isbasi'nda elle yapilir (07.12.2026, INT2026000000001).
+//        Durum Isbasi'ndaki kayittan okunur: eGovernmentInvoice.isSended / description ("İMZALANDI").
 //   { eylem: "durum", fatura_id: 6 }      -> faturanin Isbasi'ndaki imza / GIB durumunu okuyup kayda yazar
 //   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
 //        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)

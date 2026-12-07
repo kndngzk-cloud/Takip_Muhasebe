@@ -1077,7 +1077,7 @@ async function faturaKart(s, pls) {
     toast(r.ok ? (r.gib_durum === 'Gönderildi' ? 'Fatura imzalanmış, GİB’e iletilmiş' : `İşbaşı: ${r.gib_aciklama || 'imza bekliyor'}`) : `Durum okunamadı: ${isbasiHata(String(r.hata || ''))}`, r.ok ? 'ok' : 'err');
     faturaKart(s, pls);
   }).catch(fail));
-  // kesmeden once: once onizleme, onaylaninca kes (Isbasi faturayi olusturdugu anda imzalayip GIB'e iletir)
+  // kesmeden once: once onizleme, onaylaninca kes. Imza / GIB gonderimi Isbasi'nda elle yapilir; durum karttan okunur
   $('#b-fatura')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const r = await cagir({ eylem: 'onizle', siparis_id: s.id });
     if (!r.ok) return toast(`Fatura hazırlanamadı: ${r.hata || 'bilinmeyen hata'}`, 'err');
@@ -1116,7 +1116,7 @@ function faturaOnizle(v, s, opt = {}) {
   const once = !!opt.onay;
   modal({
     title: once ? 'Fatura önizleme · kesilmeden önce' : `Fatura önizleme · ${v.fatura_no || ''}`, wide: true,
-    body: `${v.ortam === 'test' ? '<p class="small" style="color:var(--orange);margin-top:0">TEST ortamı; fatura GİB’e gitmez.</p>' : once ? '<p class="small" style="margin-top:0;color:var(--red)"><b>Kontrol edin:</b> onayladığınızda İşbaşı faturayı oluşturur ve aynı anda imzalayıp GİB’e iletir. Sonradan düzeltmek için iptal / iade faturası gerekir.</p>' : ''}
+    body: `${v.ortam === 'test' ? '<p class="small" style="color:var(--orange);margin-top:0">TEST ortamı; fatura GİB’e gitmez.</p>' : once ? '<p class="small" style="margin-top:0;color:var(--red)"><b>Kontrol edin:</b> onayladığınızda fatura İşbaşı’nda oluşturulur ve numara alır. İmzalayıp GİB’e göndermek için İşbaşı’na girmeniz gerekir; göndermeden önce orada da kontrol edebilirsiniz.</p>' : ''}
       ${fark ? `<p class="small" style="color:var(--red);margin-top:0"><b>Dikkat:</b> faturanın toplamı (${fmtTL(genel)}) siparişin toplamından (${fmtTL(s.genel_toplam)}) farklı.</p>` : ''}
       ${!eposta ? '<p class="small" style="color:var(--orange);margin-top:0">Müşterinin e-posta adresi yok; fatura e-postayla iletilemez. Önce siparişe / cari kartına e-posta ekleyin.</p>' : ''}
       <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;overflow-wrap:anywhere">
