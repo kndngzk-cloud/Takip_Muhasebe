@@ -3826,7 +3826,7 @@ async function viewAyarlar() {
     <div class="card">
       <h2>İthalat vergi varsayılanları</h2>
       <p class="small muted" style="margin-top:0">Gümrük vergisi oranları ve gözetim bilgisi her ürünün kartında girilir. Ürün kartında KDV ya da gözetim $/kg boş bırakılırsa bu değerler kullanılır.</p>
-      <div class="grid2">${[['kdv', 'İthalat KDV %'], ['gozetim_usd_kg', 'Gözetim değeri $/kg']].map(([k, l]) => `<div class="field"><label>${l}</label><input class="input s-it" data-k="${k}" inputmode="decimal" value="${a.ithalat?.[k] !== undefined ? fmtN(a.ithalat[k]) : ''}" ${ad ? '' : 'disabled'}></div>`).join('')}</div>
+      <div class="grid2">${[['kdv', 'İthalat KDV %'], ['gozetim_usd_kg', 'Gözetim değeri $/kg'], ['damga', 'Beyanname damga vergisi ₺']].map(([k, l]) => `<div class="field"><label>${l}</label><input class="input s-it" data-k="${k}" inputmode="decimal" value="${a.ithalat?.[k] !== undefined ? fmtN(a.ithalat[k]) : ''}" ${ad ? '' : 'disabled'}></div>`).join('')}</div>
       ${ad ? '<button class="btn primary" id="s-it-ok">Varsayılanları kaydet</button>' : ''}
     </div>
     ${ad ? `<div class="card" id="ent-kart"><h2>Pazaryeri / ödeme entegrasyonları</h2><div class="loading" style="padding:14px"><div class="spinner"></div></div></div>` : ''}
@@ -5620,10 +5620,12 @@ async function viewCinDetay(id) {
   const nsT = (kat) => { const ps = plan.filter((p) => p.kategori === kat); if (!ps.length || !vk0?.kur) return null; return ps.reduce((a, p) => a + (p.para_birimi === c.para_birimi ? num(p.tutar_hesap) : p.para_birimi === 'TRY' ? num(p.tutar_hesap) / vk0.kur : num(p.tutar_hesap) * (num(p.kur) || guncelKur(p.para_birimi) || vk0.kur) / vk0.kur), 0); };
   const navFark = vd0 && [['Navlun', 'navlun'], ['Sigorta', 'sigorta']].some(([kat, f]) => { const t = nsT(kat); return t !== null && Math.abs(t - num(vd0[f])) > 0.01; });
   const ekFark = vd0 && (vd0.kdv_ek_elle === null || vd0.kdv_ek_elle === undefined) && Math.abs(num(vd0.kdv_ek_tl) - kdvMatrahPlan(plan, vk0.kur)) > 0.5;
+  // damga vergisi eklenmeden once hesaplanmis (odenmemis) vergiler: damga eklensin
+  const dmgFark = vd0 && (vd0.damga_tl === null || vd0.damga_tl === undefined);
   const oKey = vk0 ? `${id}:${vk0.tcmb}:${Math.round(kdvMatrahPlan(plan, vk0.kur))}:${Math.round((nsT('Navlun') || 0) + (nsT('Sigorta') || 0))}` : '';
-  if (vk0 && !vk0.sabit && (kurFark || ekFark || navFark) && !state.ui.vergiKur?.[oKey]) {
+  if (vk0 && !vk0.sabit && (kurFark || ekFark || navFark || dmgFark) && !state.ui.vergiKur?.[oKey]) {
     (state.ui.vergiKur ||= {})[oKey] = true;
-    try { if (await vergiOtomatik(+id)) { toast(kurFark ? `Gümrük vergisi güncel TCMB kuruyla (${fmtK(vk0.tcmb)}) yeniden hesaplandı` : navFark ? 'Navlun / sigorta değiştiği için gümrük vergisi yeniden hesaplandı' : 'İthalat KDV’si liman / ardiye masraflarıyla yeniden hesaplandı', 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi kur', e); }
+    try { if (await vergiOtomatik(+id)) { toast(kurFark ? `Gümrük vergisi güncel TCMB kuruyla (${fmtK(vk0.tcmb)}) yeniden hesaplandı` : navFark ? 'Navlun / sigorta değiştiği için gümrük vergisi yeniden hesaplandı' : dmgFark ? 'Damga vergisi gümrük vergisine eklendi' : 'İthalat KDV’si liman / ardiye masraflarıyla yeniden hesaplandı', 'ok'); return viewCinDetay(id); } } catch (e) { console.warn('vergi kur', e); }
   }
   const vergiEski = vergiEski0;
   // adet ozeti ve sifon (dahil) kontrolu
@@ -7370,6 +7372,20 @@ function kdvEkDagit(rs, ekTL, kur) {
 }
 const vergiEkTL = (vd, plan, kur) => (vd && vd.kdv_ek_elle !== null && vd.kdv_ek_elle !== undefined ? num(vd.kdv_ek_elle) : kdvMatrahPlan(plan, kur));
 
+/* Beyanname damga vergisi: beyanname basina sabit tutar (TL). Gumruk vergisiyle birlikte odenir ve maliyete girer;
+   ithalat KDV matrahina da eklenir (beyannamede oyle). Kalemlere gumruk kiymeti oraninda dagitilir. Varsayilan: Ayarlar > Ithalat'taki tutar, yoksa son JK beyannamesindeki tutar. */
+const DAMGA_VARS = 1605.80;
+const damgaVars = (vd, R) => (vd && vd.damga_tl !== null && vd.damga_tl !== undefined ? num(vd.damga_tl) : num(R?.damga ?? DAMGA_VARS));
+function damgaDagit(rs, tl, kur) {
+  const top = rs.reduce((a, { r }) => a + r.kiymet * r.Q, 0);
+  rs.forEach(({ r }) => {
+    r.damgaB = top > 0 ? num(tl) * r.kiymet / top : 0; // adet basi TL
+    if (kur > 0) r.kdv += (r.damgaB / kur) * r.kdvO; // KDV matrahina girer (indirilebilir)
+    r.birimVergiTL += r.damgaB;
+    r.vergiTL = Math.round(r.birimVergiTL * r.Q * 100) / 100;
+  });
+}
+
 /* gumruk vergisi kuru: vergi odenene / siparis teslim alinana kadar guncel TCMB kuru (kur degistikce vergi otomatik yenilenir);
    vergi odendikten ya da teslimden sonra son hesapta kullanilan kur sabit kalir */
 function vergiKuru(c, kal, plan) {
@@ -7413,6 +7429,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
       </div>
       <div class="grid3">
         <div class="field"><label>KDV matrahına eklenen masraflar (₺)</label><input class="input" id="vh-ke" inputmode="decimal" value="${ekV ? fmtN(Math.round(ekV * 100) / 100) : ''}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik. Planda: ${fmtTL(ekPlan)}${vd0?.kdv_ek_elle !== null && vd0?.kdv_ek_elle !== undefined ? ' · elle girildi' : ''}. İç nakliye girmez. KDV’si indirilebilir, maliyete eklenmez.</div></div>
+        <div class="field"><label>Damga vergisi (₺)</label><input class="input" id="vh-dv" inputmode="decimal" value="${fmtN(damgaVars(vd0, R))}"><div class="hint">Beyanname başına sabit tutar; gümrük vergisiyle birlikte ödenir ve maliyete eklenir. Beyannamedeki tutarı girin. Varsayılan Ayarlar › İthalat’tan.</div></div>
       </div>
       ${!plan.some((p) => ['Navlun', 'Sigorta'].includes(p.kategori)) ? `<label class="check" style="margin-top:-4px"><input type="checkbox" id="vh-nsk" checked> Navlun ve sigortayı bu siparişe masraf olarak da ekle (ürün maliyetine değere göre dağıtılır)</label>` : ''}
       <div class="section-title" style="margin:6px 0 8px">Ürünlerin gümrük bilgileri <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· oranlar ürün kartına, ağırlık bu siparişe kaydedilir</span></div>
@@ -7446,9 +7463,10 @@ async function vergiHesapla(c, kal, plan, kur0) {
         ctx.ekCif = beyanEkCif(kal, ctx);
         const rs = kal.map((k) => ({ k, r: vergiKalem({ ...k, urunler: { ...k.urunler, gumruk: { ...(k.urunler?.gumruk || {}), ...gMap[k.id] } } }, ctx) }));
         const ekTL = Math.max(0, parseNum(E('#vh-ke').value) || 0); kdvEkDagit(rs, ekTL, ctx.kur);
+        const dv = Math.max(0, parseNum(E('#vh-dv').value) || 0); damgaDagit(rs, dv, ctx.kur);
         const T = (f) => rs.reduce((a, { r }) => a + f(r) * r.Q, 0);
         const gv = T((r) => r.gv) * ctx.kur, igv = T((r) => r.igv) * ctx.kur, kdv = T((r) => r.kdv) * ctx.kur, ind = T((r) => r.indirilemez) * ctx.kur, kdvEk = T((r) => r.kdvEk) * ctx.kur;
-        son = { ctx, rs, gv, igv, kdv, ind, gMap, ekTL, kdvEk, ekElle: Math.abs(ekTL - ekPlan) > 0.005 ? ekTL : null };
+        son = { ctx, rs, gv, igv, kdv, ind, dv, gMap, ekTL, kdvEk, ekElle: Math.abs(ekTL - ekPlan) > 0.005 ? ekTL : null };
         const eksik = rs.filter(({ r }) => r.eksik).map(({ k, r }) => `${k.urunler?.ad} (${r.eksik})`);
         E('#vh-out').innerHTML = `
           ${eksik.length ? `<p class="small" style="color:var(--orange)">Eksik gümrük bilgisi: ${eksik.map(esc).join(', ')}. Vergi eksik çıkar; ürün kartındaki “İthalat / gümrük bilgileri”nden girin.</p>` : ''}
@@ -7460,15 +7478,16 @@ async function vergiHesapla(c, kal, plan, kur0) {
           <div class="totals" style="margin-top:10px">
             <div class="tr"><span class="muted">Gümrük vergisi (GV)</span><span>${fmtTL(gv)}</span></div>
             <div class="tr"><span class="muted">İlave gümrük vergisi (İGV)</span><span>${fmtTL(igv)}</span></div>
+            ${dv ? `<div class="tr"><span class="muted">Damga vergisi</span><span>${fmtTL(dv)}</span></div>` : ''}
             <div class="tr"><span class="muted">İthalat KDV toplamı</span><span>${fmtTL(kdv)}</span></div>
             <div class="tr"><span class="muted">· indirilebilir</span><span>${fmtTL(kdv - ind)}</span></div>
             ${kdvEk ? `<div class="tr"><span class="muted">&nbsp;&nbsp;(${fmtTL(ekTL)} liman / ardiye masrafının KDV’si ${fmtTL(kdvEk)} dahil)</span><span></span></div>` : ''}
             <div class="tr"><span class="muted">· indirilemeyen (maliyete)</span><span>${fmtTL(ind)}</span></div>
-            <div class="tr big"><span>Ödenecek vergi toplamı</span><span>${fmtTL(gv + igv + kdv)}</span></div>
-            <div class="tr"><span class="muted">Ürün maliyetine eklenen</span><span><b>${fmtTL(gv + igv + ind)}</b></span></div>
+            <div class="tr big"><span>Ödenecek vergi toplamı</span><span>${fmtTL(gv + igv + dv + kdv)}</span></div>
+            <div class="tr"><span class="muted">Ürün maliyetine eklenen</span><span><b>${fmtTL(gv + igv + dv + ind)}</b></span></div>
           </div>`;
       };
-      ['#vh-k', '#vh-n', '#vh-s', '#vh-kdv', '#vh-ke'].forEach((s) => { E(s).oninput = hesap; });
+      ['#vh-k', '#vh-n', '#vh-s', '#vh-kdv', '#vh-ke', '#vh-dv'].forEach((s) => { E(s).oninput = hesap; });
       $$('.vh-urun input', m.el).forEach((i) => { i.oninput = hesap; });
       $$('.vh-urun select', m.el).forEach((i) => { i.onchange = hesap; });
       E('#vh-tk').onchange = hesap;
@@ -7477,12 +7496,12 @@ async function vergiHesapla(c, kal, plan, kur0) {
         if (!son) return toast('Gümrük kurunu girin', 'err');
         const tetik = E('#vh-tk').value;
         if (tetik === 'Tarih' && !E('#vh-d').value) return toast('Vergi ödeme tarihini seçin', 'err');
-        const { ctx, rs, gv, igv, kdv, ind, ekTL, kdvEk, ekElle } = son;
+        const { ctx, rs, gv, igv, kdv, ind, dv, ekTL, kdvEk, ekElle } = son;
         const r2 = (x) => Math.round(x * 100) / 100;
         const ortak = { yon: 'Ödeme', cin_siparis_id: c.id, tetik, gun_sonra: tetik === 'Tarih' ? 0 : (parseInt(E('#vh-g').value, 10) || 0), vade_tarihi: tetik === 'Tarih' ? E('#vh-d').value : null,
           yuzde: null, para_birimi: 'TRY', kur: null, maliyete_dahil: false, dagitim: 'Değer', kaynak: 'vergi' };
         const satirlar = [
-          { ...ortak, kategori: 'Gümrük vergisi', tutar: r2(gv + igv), aciklama: `GV ${fmtTL(gv)} + İGV ${fmtTL(igv)} · kur ${fmtN(ctx.kur)}` },
+          { ...ortak, kategori: 'Gümrük vergisi', tutar: r2(gv + igv + dv), aciklama: `GV ${fmtTL(gv)} + İGV ${fmtTL(igv)}${dv ? ` + damga ${fmtTL(dv)}` : ''} · kur ${fmtN(ctx.kur)}` },
           { ...ortak, kategori: 'İthalat KDV', tutar: r2(kdv), aciklama: `İndirilebilir ${fmtTL(kdv - ind)} · indirilemeyen ${fmtTL(ind)} (maliyete işlendi)${kdvEk ? ` · matraha ${fmtTL(ekTL)} masraf eklendi` : ''}` }
         ];
         try {
@@ -7494,7 +7513,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
               if (JSON.stringify(eskiG) !== JSON.stringify(yeni)) await api.update('urunler', `id=eq.${k.urun_id}`, { gumruk: yeni });
             }
             for (const { k, r } of rs) {
-              await api.update('cin_kalemler', `id=eq.${k.id}`, { ...(r.gozVar ? { gozetim_kg: r.kg || null } : {}), vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null,  kur: ctx.kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today() } });
+              await api.update('cin_kalemler', `id=eq.${k.id}`, { ...(r.gozVar ? { gozetim_kg: r.kg || null } : {}), vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null,  kur: ctx.kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, damga_tl: dv, tarih: today() } });
             }
             if (E('#vh-nsk')?.checked) {
               const ek = [['Navlun', ctx.navlun], ['Sigorta', ctx.sigorta]].filter(([, v]) => v > 0)
@@ -7999,13 +8018,14 @@ async function vergiOtomatik(cid) {
   ctx.ekCif = beyanEkCif(kal, ctx);
   const rs = kal.map((k) => ({ k, r: vergiKalem(k, ctx) }));
   const ekTL = vergiEkTL(onceki, plan, kur), ekElle = onceki.kdv_ek_elle ?? null; kdvEkDagit(rs, ekTL, kur);
+  const dv = damgaVars(onceki, R); damgaDagit(rs, dv, kur);
   const T = (f) => rs.reduce((a, { r }) => a + f(r) * r.Q, 0);
   const gv = T((r) => r.gv) * kur, igv = T((r) => r.igv) * kur, kdv = T((r) => r.kdv) * kur, ind = T((r) => r.indirilemez) * kur, kdvEk = T((r) => r.kdvEk) * kur;
   for (const { k, r } of rs) {
-    await api.update('cin_kalemler', `id=eq.${k.id}`, { vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null, kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, tarih: today(), otomatik: true } });
+    await api.update('cin_kalemler', `id=eq.${k.id}`, { vergi_tl: r.vergiTL, vergi_detay: { adet: r.Q, gozetim_kg: r.kg || null, kur, navlun: ctx.navlun, sigorta: ctx.sigorta, kdv: ctx.kdv, cif: r.cif, gozetim: r.gozetim, kiymet: r.kiymet, gv: r.gv, igv: r.igv, kdv_tutar: r.kdv, indirilemez: r.indirilemez, kdv_ek: r.kdvEk, beyan_dahil: !!r.beyanDahil, kdv_ek_tl: ekTL, kdv_ek_elle: ekElle, damga_tl: dv, tarih: today(), otomatik: true } });
   }
   const r2 = (x) => Math.round(x * 100) / 100;
-  const yeni = { 'Gümrük vergisi': { tutar: r2(gv + igv), aciklama: `GV ${fmtTL(gv)} + İGV ${fmtTL(igv)} · kur ${fmtN(kur)}` },
+  const yeni = { 'Gümrük vergisi': { tutar: r2(gv + igv + dv), aciklama: `GV ${fmtTL(gv)} + İGV ${fmtTL(igv)}${dv ? ` + damga ${fmtTL(dv)}` : ''} · kur ${fmtN(kur)}` },
     'İthalat KDV': { tutar: r2(kdv), aciklama: `İndirilebilir ${fmtTL(kdv - ind)} · indirilemeyen ${fmtTL(ind)} (maliyete işlendi)${kdvEk ? ` · matraha ${fmtTL(ekTL)} masraf eklendi` : ''}` } };
   for (const p of eski) if (yeni[p.kategori]) await api.update('odeme_plani', `id=eq.${p.id}`, yeni[p.kategori]);
   return true;
