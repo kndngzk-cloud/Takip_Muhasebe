@@ -1049,7 +1049,7 @@ async function faturaKart(s, pls) {
   if (s.fatura_tipi !== 'R' || s.durum === 'İptal' || FATURA_HARIC.includes(pl)) return;
   const sq = renderSeq;
   let fat = [];
-  try { fat = await api.get('isbasi_faturalar', `select=id,ortam,durum,fatura_no,ettn,tur,tutar,hata,olusturma&siparis_id=eq.${s.id}&order=id.desc`); } catch { return; }
+  try { fat = await api.get('isbasi_faturalar', `select=id,ortam,durum,fatura_no,ettn,tur,tutar,hata,olusturma,gib_durum,gib_hata,gib_zaman&siparis_id=eq.${s.id}&durum=neq.Teshis&order=id.desc`); } catch { return; }
   if (sq !== renderSeq || !$('#fatura-kart')) return;
   const kes = fat.find((f) => f.durum === 'Kesildi'), son = fat[0];
   const zaman = (f) => `${fmtD(String(f.olusturma).slice(0, 10))} ${String(new Date(f.olusturma).toTimeString()).slice(0, 5)}`;
@@ -1057,16 +1057,27 @@ async function faturaKart(s, pls) {
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
       <div><b>Fatura (Logo İşbaşı)</b> ${kes ? `<span class="badge b-green">Kesildi${kes.ortam === 'test' ? ' · TEST' : ''}</span>` : son?.durum === 'Hata' ? '<span class="badge b-red">Kesilemedi</span>' : '<span class="badge">Kesilmedi</span>'}
         <div class="tiny" style="margin-top:4px">${kes ? esc([kes.fatura_no ? 'No ' + kes.fatura_no : null, kes.tur, kes.ettn ? 'ETTN ' + kes.ettn : null, zaman(kes)].filter(Boolean).join(' · '))
-          : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div></div>
-      ${kes && kes.ortam !== 'test' ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}
+          : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div>
+        ${kes && kes.ortam !== 'test' ? `<div class="tiny" style="margin-top:4px">${kes.gib_durum === 'Gönderildi' ? `<span style="color:var(--green)">✓ İmzalandı, GİB’e gönderildi · ${zaman({ olusturma: kes.gib_zaman })}</span>` : kes.gib_durum === 'Hata' ? `<span style="color:var(--red)">GİB’e gönderilemedi: ${esc(kes.gib_hata || '')}</span> · ${zaman({ olusturma: kes.gib_zaman })}` : '<span style="color:var(--orange)">GİB’e gönderilmedi (İşbaşı’nda imza bekliyor)</span>'}</div>` : ''}</div>
+      ${kes && kes.ortam !== 'test' ? (kes.gib_durum === 'Gönderildi' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`) : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}
     </div></div>`;
+  $('#b-gib')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (!await confirmBox(`${kes.fatura_no || 'Fatura'} GİB’e gönderilsin mi?`, `Fatura İşbaşı’nda imzalanıp GİB’e gönderilecek. Gönderildikten sonra geri alınamaz; düzeltme için iptal / iade faturası gerekir. İşbaşı’nda kendiniz gönderdiyseniz burada tekrar göndermeyin.`, 'Gönder')) return;
+    btn.disabled = true; btn.textContent = 'Gönderiliyor…';
+    try {
+      const r = await (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eylem: 'gib_gonder', fatura_id: kes.id }) })).json();
+      toast(r.ok ? 'Fatura GİB’e gönderildi' : `GİB’e gönderilemedi: ${r.hata || 'bilinmeyen hata'}`, r.ok ? 'ok' : 'err');
+    } catch (err) { fail(err); }
+    faturaKart(s, pls);
+  });
   $('#b-fatura')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget; // await'ten sonra e.currentTarget bos kalir; bekleme gostergesi icin once al
     if (!await confirmBox(`Fiş ${s.fis_no} için fatura kesilsin mi?`, `<b>${esc(pls[0]?.musteri || s.cari_unvan)}</b> adına ${fmtTL(s.genel_toplam)} (KDV dahil) fatura İşbaşı’nda oluşturulacak.${kes ? '' : ' Test ortamındaysanız GİB’e gitmez.'}`, 'Fatura kes')) return;
     btn.disabled = true; btn.textContent = 'Kesiliyor… (1 dk sürebilir)';
     (async () => {
       const r = await (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eylem: 'kes', siparis_id: s.id }) })).json();
-      if (r.ok) toast(`Fatura kesildi${r.fatura?.fatura_no ? ': ' + r.fatura.fatura_no : ''}${r.fatura?.ortam === 'test' ? ' (test)' : ''}`, 'ok');
+      if (r.ok) toast(`Fatura kesildi${r.fatura?.fatura_no ? ': ' + r.fatura.fatura_no : ''}${r.fatura?.ortam === 'test' ? ' (test)' : ''}${r.gib ? (r.gib.ok ? ' · GİB’e gönderildi' : ` · GİB’e gönderilemedi: ${r.gib.hata || ''}`) : ''}`, r.gib && !r.gib.ok ? 'err' : 'ok');
       else { const h = String(r.hata || r.fatura?.hata || 'bilinmeyen hata'); toast(`Fatura kesilemedi: ${/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h}`, 'err'); }
       faturaKart(s, pls);
     })().catch((err) => { btn.disabled = false; btn.textContent = 'Tekrar dene'; fail(err); });
@@ -3950,6 +3961,7 @@ async function entegrasyonKart() {
     ${sira.map((pl) => { const e = ent.find((x) => x.platform === pl) || {}; const f = ENT_ALAN[pl]; return `<div class="ent" data-pl="${pl}" style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${ENT_AD[pl] || pl}</b>${pl === 'İşbaşı' ? `<span class="badge ${dolu[pl]?.has('api_key') ? (String(e.son_yanit?.giris?.base || '-test.').includes('-test.') ? 'b-orange' : 'b-green') : ''}">${dolu[pl]?.has('api_key') ? (String(e.son_yanit?.giris?.base || '-test.').includes('-test.') ? 'TEST ortamı' : 'CANLI · faturalar GİB’e gider') : 'bilgiler bekleniyor'}</span>` : f && !SADECE_SIPARIS.includes(pl) ? `<label class="check" style="margin:0"><input type="checkbox" class="ent-ak" ${e.aktif ? 'checked' : ''}> Otomatik çalışsın</label>` : SADECE_SIPARIS.includes(pl) ? `<span class="badge ${dolu[pl]?.size ? 'b-green' : ''}">${dolu[pl]?.size ? 'siparişler otomatik çekiliyor' : 'yetki kodu bekleniyor'}</span>` : '<span class="badge">yakında</span>'}</div>
       ${f ? `<p class="tiny" style="margin:6px 0 10px">${ENT_NOT[pl]}</p>
+        ${pl === 'İşbaşı' ? `<label class="check" style="margin:0 0 10px"><input type="checkbox" class="ent-ak" ${e.aktif ? 'checked' : ''}> Canlıda kesilen faturayı otomatik imzala ve GİB’e gönder</label>` : ''}
         <div class="grid3">${f.map(([k, l]) => `<div class="field"><label>${l}</label><input class="input ent-in" data-k="${k}" type="${ENT_ACIK.includes(k) ? 'text' : 'password'}" autocomplete="off" placeholder="${dolu[pl]?.has(k) ? 'kayıtlı ✓ (değiştirmek için yazın)' : 'girin'}"></div>`).join('')}</div>
         <div class="btn-row" style="margin-top:4px"><button class="btn sm primary ent-kay">Kaydet</button>${pl === 'İşbaşı' ? '<button class="btn sm ent-dene">Bağlantıyı dene</button>' : !SADECE_SIPARIS.includes(pl) ? '<button class="btn sm ent-cal">Şimdi çalıştır</button>' : ''}</div>
         <div class="tiny ent-dur" style="margin-top:8px">${SADECE_SIPARIS.includes(pl) ? (() => { const sy = e.son_yanit?.siparis; if (!sy) return dolu[pl]?.size ? 'İlk çekim 2 dakika içinde yapılır.' : 'Henüz çalışmadı'; const hata = /hata/i.test(sy.durum || ''); return `Son sipariş çekimi: ${fmtD(String(sy.zaman).slice(0, 10))} ${String(new Date(sy.zaman).toTimeString()).slice(0, 5)} · <span style="color:${hata ? 'var(--red)' : 'var(--green)'}">${esc(sy.durum || '')}</span>`; })() : e.son_calisma ? `Son çalışma: ${fmtD(String(e.son_calisma).slice(0, 10))} ${String(new Date(e.son_calisma).toTimeString()).slice(0, 5)} · <span style="color:${String(e.son_durum || '').startsWith('Hata') ? 'var(--red)' : 'var(--green)'}">${esc(e.son_durum || '')}</span>` : 'Henüz çalışmadı'}</div>`
@@ -3962,6 +3974,7 @@ async function entegrasyonKart() {
       const r = await api.rpc('entegrasyon_kaydet', { p_platform: pl, p_aktif: $('.ent-ak', box)?.checked ?? false, p_ayar: ayar });
       return r || {};
     };
+    if (pl === 'İşbaşı') $('.ent-ak', box).onchange = (e) => kaydet().then(() => toast(e.target.checked ? 'Canlıda kesilen faturalar otomatik GİB’e gönderilecek' : 'Otomatik GİB gönderimi kapatıldı', 'ok')).catch((err) => { e.target.checked = !e.target.checked; fail(err); });
     $('.ent-kay', box).onclick = (e) => busy(e.currentTarget, async () => { const r = await kaydet(); const eks = ENT_ALAN[pl].filter(([k]) => !r[k]).map(([, l]) => l); toast(eks.length ? `Kaydedildi; eksik: ${eks.join(', ')}` : `${ENT_AD[pl] || pl} bilgileri kaydedildi`, eks.length ? 'err' : 'ok'); entegrasyonKart(); }).catch(fail);
     if ($('.ent-dene', box)) $('.ent-dene', box).onclick = (e) => busy(e.currentTarget, async () => {
       if ($$('.ent-in', box).some((i) => i.value.trim())) await kaydet();

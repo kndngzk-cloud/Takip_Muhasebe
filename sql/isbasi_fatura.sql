@@ -28,3 +28,6 @@ create policy okuma on public.isbasi_faturalar for select to authenticated using
 alter table public.entegrasyonlar drop constraint entegrasyonlar_platform_check;
 alter table public.entegrasyonlar add constraint entegrasyonlar_platform_check check (platform = any (array['PayTR','PayTR 2','Trendyol','Hepsiburada','Koçtaş','N11','gradde.com.tr','eviyeshop.com','İşbaşı']));
 insert into public.entegrasyonlar (platform, aktif, ayar) values ('İşbaşı', false, '{}'::jsonb) on conflict do nothing;
+
+-- Uygulandi (07.12.2026): GIB'e gonderim durumu. Otomatik gonderim entegrasyonlar('İşbaşı').aktif ile acilir.
+alter table public.isbasi_faturalar add column if not exists gib_durum text, add column if not exists gib_hata text, add column if not exists gib_zaman timestamptz;

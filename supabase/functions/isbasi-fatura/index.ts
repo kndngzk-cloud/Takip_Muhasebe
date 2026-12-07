@@ -4,6 +4,8 @@
 //   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar
 //   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
 //        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)
+//        Sonuc faturanin kendi satirina yazilir (gib_durum: Gönderildi / Hata). Gonderilmis fatura tekrar gonderilmez.
+// Otomatik gonderim: entegrasyonlar 'İşbaşı' satirinda aktif=true ise CANLI ortamda kesilen fatura hemen GIB'e gonderilir.
 // Ayarlar entegrasyonlar.platform='İşbaşı' satirinda: api_key, kullanici, sifre, sunucu, kargo_vkn, site
 // Isbasi musterinin TCKN/VKN'sine bakip mukellefse e-Fatura, degilse e-Arsiv keser (API kagit faturaya izin vermez).
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -86,7 +88,25 @@ const gunT = (d: Date) => `${tarihSaat(d).slice(0, 10)}T00:00:00`;
 // Logo destek (02.12.2026): e-Arsiv odeme tarihi sadece gun olarak gonderilmeli: "eArchivePaymentDate": "2024-12-26"
 const gun = (d: Date) => tarihSaat(d).slice(0, 10);
 
-async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null) {
+// Isbasi'nda olusmus faturayi imzalatip GIB'e gonderir; sonucu faturanin satirina yazar
+async function gibGonder(fid: number, a: Record<string, string>, govdeEl: unknown = null, o0: Oturum | null = null) {
+  const [f] = await rest(`isbasi_faturalar?select=id,siparis_id,isbasi_id,ortam,durum,gib_durum,istek&id=eq.${fid}`);
+  if (!f?.isbasi_id || f.durum !== "Kesildi") return { ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" };
+  if (f.gib_durum === "Gönderildi") return { ok: true, zaten: true };
+  const o = o0 || await giris(a);
+  const govde = govdeEl && typeof govdeEl === "object" ? govdeEl : (f.istek || {});
+  let r: Awaited<ReturnType<typeof isbasi>>;
+  try {
+    r = await isbasi(o, `/api/v1.0/einvoices/eInvoiceWithJson?invoiceId=${encodeURIComponent(f.isbasi_id)}`, {
+      method: "POST", body: JSON.stringify(govde), headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email } });
+  } catch (err) { r = { ok: false, status: 0, j: null, t: err instanceof Error ? err.message : String(err) }; }
+  const hata = r.ok ? null : String(r.j?.message || r.t || `HTTP ${r.status}`).slice(0, 500);
+  await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: r.ok ? "Gönderildi" : "Hata", gib_hata: hata, gib_zaman: new Date().toISOString() }) }).catch(() => {});
+  await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
+  return { ok: r.ok, hata, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) };
+}
+
+async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null, otoGib = false) {
   const ortam = String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli";
   const [s] = await rest(`siparisler?select=*&id=eq.${siparisId}`);
   if (!s) throw new Error("Sipariş bulunamadı");
@@ -184,7 +204,10 @@ async function faturaKes(siparisId: number, a: Record<string, string>, ek: Recor
     if (d?.ok) { kayit.fatura_no = ara(d.j?.data, ["number", "invoiceNumber", "einvoiceNumber", "documentNumber"]); kayit.ettn = ara(d.j?.data, ["guid", "uuid", "ettn"]); }
   }
   const [yaz] = await rest("isbasi_faturalar", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(kayit) });
-  return { ok: r.ok, fatura: { id: yaz.id, durum: yaz.durum, fatura_no: yaz.fatura_no, ettn: yaz.ettn, hata: yaz.hata, ortam } };
+  // canlida ve otomatik gonderim aciksa: hemen imzala / GIB'e gonder (hata olursa fatura kesilmis kalir, karttan tekrar denenir)
+  let gib: Record<string, unknown> | null = null;
+  if (r.ok && ortam === "canli" && otoGib) gib = await gibGonder(yaz.id, a, null, o).catch((err) => ({ ok: false, hata: err instanceof Error ? err.message : String(err) }));
+  return { ok: r.ok, fatura: { id: yaz.id, durum: yaz.durum, fatura_no: yaz.fatura_no, ettn: yaz.ettn, hata: yaz.hata, ortam }, gib };
 }
 
 Deno.serve(async (req) => {
@@ -192,7 +215,7 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     if (!(await yetkili(req, body))) return json({ hata: "Yetkisiz" }, 401);
-    const [e] = await rest(`entegrasyonlar?select=ayar,son_yanit&platform=eq.${encodeURIComponent("İşbaşı")}`);
+    const [e] = await rest(`entegrasyonlar?select=ayar,aktif,son_yanit&platform=eq.${encodeURIComponent("İşbaşı")}`);
     const a = (e?.ayar || {}) as Record<string, string>;
     const durumYaz = (durum: string, ek: Record<string, unknown> = {}) => rest(`entegrasyonlar?platform=eq.${encodeURIComponent("İşbaşı")}`, { method: "PATCH", body: JSON.stringify({ son_calisma: new Date().toISOString(), son_durum: durum, son_yanit: { ...(e?.son_yanit || {}), ...ek } }) }).catch(() => {});
     if (body.eylem === "test") {
@@ -203,15 +226,8 @@ Deno.serve(async (req) => {
       } catch (err) { const m = err instanceof Error ? err.message : String(err); await durumYaz(`Hata: ${m}`); return json({ ok: false, hata: m }); }
     }
     if (body.eylem === "gib_gonder") {
-      const [f] = await rest(`isbasi_faturalar?select=id,siparis_id,isbasi_id,ortam,istek&id=eq.${Number(body.fatura_id) || 0}`);
-      if (!f?.isbasi_id) return json({ ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" });
-      const o = await giris(a);
-      const govde = body.govde && typeof body.govde === "object" ? body.govde : (f.istek || {});
-      const r = await isbasi(o, `/api/v1.0/einvoices/eInvoiceWithJson?invoiceId=${encodeURIComponent(f.isbasi_id)}`, {
-        method: "POST", body: JSON.stringify(govde),
-        headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email } });
-      await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
-      return json({ ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) });
+      try { return json(await gibGonder(Number(body.fatura_id) || 0, a, body.govde)); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
     }
     // teshis: Isbasi API'sine Logo orneklerindeki basliklarla istek (yalniz yonetici / token)
     if (body.eylem === "istek") {
@@ -224,7 +240,7 @@ Deno.serve(async (req) => {
     }
     if (body.eylem === "kes") {
       const id = Number(body.siparis_id); if (!id) return json({ hata: "siparis_id gerekli" }, 400);
-      try { const r = await faturaKes(id, a, body.ek && typeof body.ek === "object" ? body.ek : null); return json(r); }
+      try { const r = await faturaKes(id, a, body.ek && typeof body.ek === "object" ? body.ek : null, !!e?.aktif); return json(r); }
       catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
     }
     return json({ hata: "Bilinmeyen eylem" }, 400);
