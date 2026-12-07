@@ -1056,14 +1056,14 @@ async function faturaKart(s, pls) {
   const canli = kes && kes.ortam !== 'test';
   const gibSatir = !canli ? '' : kes.gib_durum === 'Gönderildi' ? `<span style="color:var(--green)">✓ İşbaşı’nda imzalandı, GİB’e iletildi</span>`
     : kes.gib_durum === 'Hata' ? `<span style="color:var(--red)">GİB’e iletilemedi: ${esc(kes.gib_hata || '')}</span>`
-    : kes.gib_durum === 'Bekliyor' ? `<span style="color:var(--orange)">İşbaşı’nda imza bekliyor${kes.gib_hata ? ' · ' + esc(kes.gib_hata) : ''}</span>` : '<span class="muted">İmza / GİB durumu henüz okunmadı</span>';
+    : kes.gib_durum === 'Bekliyor' ? `<span style="color:var(--orange)">${kes.gib_hata === 'GİB sonucu bekleniyor' ? 'İmzaya gönderildi, GİB sonucu bekleniyor' : `İşbaşı’nda imza bekliyor${kes.gib_hata ? ' · ' + esc(kes.gib_hata) : ''}`}</span>` : '<span class="muted">İmza / GİB durumu henüz okunmadı</span>';
   el.innerHTML = `<div class="card" style="border-left:4px solid ${kes ? 'var(--green)' : 'var(--brand)'}">
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
       <div><b>Fatura (Logo İşbaşı)</b> ${kes ? `<span class="badge b-green">Kesildi${kes.ortam === 'test' ? ' · TEST' : ''}</span>` : son?.durum === 'Hata' ? '<span class="badge b-red">Kesilemedi</span>' : '<span class="badge">Kesilmedi</span>'}
         <div class="tiny" style="margin-top:4px">${kes ? esc([kes.fatura_no ? 'No ' + kes.fatura_no : null, kes.tur, kes.ettn ? 'ETTN ' + kes.ettn : null, zaman(kes.olusturma)].filter(Boolean).join(' · '))
           : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son.olusturma)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div>
         ${canli ? `<div class="tiny" style="margin-top:4px">${gibSatir}</div><div class="tiny" style="margin-top:2px">${kes.eposta ? `Müşteri e-postası: ${esc(kes.eposta)}` : '<span style="color:var(--orange)">Faturada müşteri e-postası yok</span>'}</div>` : ''}</div>
-      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button><button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
+      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button>${kes.gib_hata === 'GİB sonucu bekleniyor' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`}` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
     </div></div>`;
   const cagir = async (govde) => (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })).json();
   const isbasiHata = (h) => (/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h);
@@ -1082,7 +1082,7 @@ async function faturaKart(s, pls) {
         btn.disabled = true; btn.textContent = 'Gönderiliyor…';
         try {
           const r = await cagir({ eylem: 'gib_gonder', fatura_id: kes.id });
-          toast(r.ok ? (r.zaten ? 'Bu fatura İşbaşı’nda zaten imzalanıp gönderilmiş' : 'Fatura imzalanıp GİB’e gönderildi') : `GİB’e gönderilemedi: ${isbasiHata(String(r.hata || 'bilinmeyen hata'))}`, r.ok ? 'ok' : 'err');
+          toast(r.ok ? (r.zaten ? 'Bu fatura İşbaşı’nda zaten imzalanıp gönderilmiş' : r.bekliyor ? 'İmzaya gönderildi; GİB sonucu bekleniyor, birazdan “Durumu yenile”ye basın' : 'Fatura imzalanıp GİB’e gönderildi') : `GİB’e gönderilemedi: ${isbasiHata(String(r.hata || 'bilinmeyen hata'))}`, r.ok ? 'ok' : 'err');
         } catch (err) { fail(err); }
         faturaKart(s, pls);
         return true;

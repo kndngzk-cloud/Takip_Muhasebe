@@ -112,10 +112,23 @@ async function gibGonder(fid: number, a: Record<string, string>, govdeEl: unknow
     r = await isbasi(o, `/api/v1.0/einvoices/eInvoiceWithJson?invoiceId=${encodeURIComponent(f.isbasi_id)}`, {
       method: "POST", body: JSON.stringify(govde), headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email } });
   } catch (err) { r = { ok: false, status: 0, j: null, t: err instanceof Error ? err.message : String(err) }; }
-  const hata = r.ok ? null : String(r.j?.message || r.t || `HTTP ${r.status}`).slice(0, 500);
-  await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: r.ok ? "Gönderildi" : "Hata", gib_hata: hata, gib_zaman: new Date().toISOString() }) }).catch(() => {});
+  let hata = r.ok ? null : String(r.j?.message || r.t || `HTTP ${r.status}`).slice(0, 500);
   await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
-  return { ok: r.ok, hata, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) };
+  // Isbasi gonderimi kabul edip imza / GIB sonucunu beklerken "Sonuç bekliyor" (HTTP 400) doner; bu bir hata degil (07.12.2026, INT2026000000002:
+  // bu yanittan ~10 sn sonra fatura "gönderildi" oldu). Birkac kez durumuna bakilir.
+  const bekliyor = !r.ok && /sonu[çc] bekliyor/i.test(hata || "");
+  let gitti = r.ok;
+  if (r.ok || bekliyor) {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      const d = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(f.isbasi_id)}`).catch(() => null);
+      if (d?.ok && d.j?.data?.eGovernmentInvoice?.isSended === true) { gitti = true; break; }
+    }
+    if (bekliyor) hata = gitti ? null : "GİB sonucu bekleniyor";
+  }
+  const durum = gitti ? "Gönderildi" : bekliyor || r.ok ? "Bekliyor" : "Hata";
+  await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: durum, gib_hata: gitti ? null : hata, gib_zaman: new Date().toISOString() }) }).catch(() => {});
+  return { ok: gitti || bekliyor || r.ok, gib_durum: durum, bekliyor: !gitti && (bekliyor || r.ok), hata: gitti ? null : hata, status: r.status, yanit: r.j ?? r.t.slice(0, 1000) };
 }
 
 // Isbasi'ndaki fatura kaydindan imza / GIB durumu
