@@ -1063,7 +1063,7 @@ async function faturaKart(s, pls) {
         <div class="tiny" style="margin-top:4px">${kes ? esc([kes.fatura_no ? 'No ' + kes.fatura_no : null, kes.tur, kes.ettn ? 'ETTN ' + kes.ettn : null, zaman(kes.olusturma)].filter(Boolean).join(' · '))
           : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son.olusturma)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div>
         ${canli ? `<div class="tiny" style="margin-top:4px">${gibSatir}</div><div class="tiny" style="margin-top:2px">${kes.eposta ? `Müşteri e-postası: ${esc(kes.eposta)}` : '<span style="color:var(--orange)">Faturada müşteri e-postası yok</span>'}</div>` : ''}</div>
-      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli && kes.gib_durum !== 'Gönderildi' ? '<button class="btn sm" id="b-durum">Durumu yenile</button>' : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
+      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button><button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
     </div></div>`;
   const cagir = async (govde) => (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })).json();
   const isbasiHata = (h) => (/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h);
@@ -1071,6 +1071,23 @@ async function faturaKart(s, pls) {
   $('#b-onizle')?.addEventListener('click', () => (async () => {
     const [f] = await api.get('isbasi_faturalar', `select=istek,fatura_no,ettn,tur,ortam,olusturma&id=eq.${kes.id}`);
     faturaOnizle({ ...f, b: f?.istek || {} }, s);
+  })().catch(fail));
+  // imzaya / GIB'e gonder: once onizleme, sonra onay (gib_gonder once Isbasi'ndaki duruma bakar, gitmisse tekrar gondermez)
+  $('#b-gib')?.addEventListener('click', () => (async () => {
+    const [f] = await api.get('isbasi_faturalar', `select=istek,fatura_no,ettn,tur,ortam,olusturma&id=eq.${kes.id}`);
+    faturaOnizle({ ...f, b: f?.istek || {} }, s, {
+      mod: 'gonder', onayYazi: 'İmzala, GİB’e gönder',
+      onay: async (btn) => {
+        if (!await confirmBox(`${kes.fatura_no || 'Fatura'} GİB’e gönderilsin mi?`, 'Fatura İşbaşı’nda imzalanıp GİB’e gönderilecek. Gönderildikten sonra geri alınamaz.', 'Gönder')) return false;
+        btn.disabled = true; btn.textContent = 'Gönderiliyor…';
+        try {
+          const r = await cagir({ eylem: 'gib_gonder', fatura_id: kes.id });
+          toast(r.ok ? (r.zaten ? 'Bu fatura İşbaşı’nda zaten imzalanıp gönderilmiş' : 'Fatura imzalanıp GİB’e gönderildi') : `GİB’e gönderilemedi: ${isbasiHata(String(r.hata || 'bilinmeyen hata'))}`, r.ok ? 'ok' : 'err');
+        } catch (err) { fail(err); }
+        faturaKart(s, pls);
+        return true;
+      }
+    });
   })().catch(fail));
   $('#b-durum')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const r = await cagir({ eylem: 'durum', fatura_id: kes.id });
@@ -1113,10 +1130,10 @@ function faturaOnizle(v, s, opt = {}) {
   const ODT = ['Kredi / banka kartı', 'EFT / havale', 'Kapıda ödeme', 'Ödeme aracı', 'Diğer'];
   const satir = (l, x) => (x === null || x === undefined || x === '' ? '' : `<tr><td class="muted" style="padding:3px 12px 3px 0;white-space:nowrap;vertical-align:top">${l}</td><td style="padding:3px 0">${x}</td></tr>`);
   const t0 = String(b.invoiceDate || '').replace('T', ' '), tarih = t0 ? `${fmtD(t0.slice(0, 10))} ${t0.slice(11, 16)}` : v.olusturma ? fmtD(String(v.olusturma).slice(0, 10)) : '';
-  const once = !!opt.onay;
+  const once = !!opt.onay && opt.mod !== 'gonder'; // kesilmeden once; 'gonder' modunda kesilmis fatura imzaya gider
   modal({
     title: once ? 'Fatura önizleme · kesilmeden önce' : `Fatura önizleme · ${v.fatura_no || ''}`, wide: true,
-    body: `${v.ortam === 'test' ? '<p class="small" style="color:var(--orange);margin-top:0">TEST ortamı; fatura GİB’e gitmez.</p>' : once ? '<p class="small" style="margin-top:0;color:var(--red)"><b>Kontrol edin:</b> onayladığınızda fatura İşbaşı’nda oluşturulur ve numara alır. İmzalayıp GİB’e göndermek için İşbaşı’na girmeniz gerekir; göndermeden önce orada da kontrol edebilirsiniz.</p>' : ''}
+    body: `${v.ortam === 'test' ? '<p class="small" style="color:var(--orange);margin-top:0">TEST ortamı; fatura GİB’e gitmez.</p>' : opt.mod === 'gonder' ? '<p class="small" style="margin-top:0;color:var(--red)"><b>Kontrol edin:</b> “İmzala, GİB’e gönder” faturayı İşbaşı’nda imzalatıp GİB’e iletir; geri alınamaz, düzeltme için iptal / iade faturası gerekir. İşbaşı’nda zaten gönderilmişse program tekrar göndermez.</p>' : once ? '<p class="small" style="margin-top:0;color:var(--red)"><b>Kontrol edin:</b> onayladığınızda fatura İşbaşı’nda oluşturulur ve numara alır. İmzalayıp GİB’e göndermek için İşbaşı’na girmeniz gerekir; göndermeden önce orada da kontrol edebilirsiniz.</p>' : ''}
       ${fark ? `<p class="small" style="color:var(--red);margin-top:0"><b>Dikkat:</b> faturanın toplamı (${fmtTL(genel)}) siparişin toplamından (${fmtTL(s.genel_toplam)}) farklı.</p>` : ''}
       ${!eposta ? '<p class="small" style="color:var(--orange);margin-top:0">Müşterinin e-posta adresi yok; fatura e-postayla iletilemez. Önce siparişe / cari kartına e-posta ekleyin.</p>' : ''}
       <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;overflow-wrap:anywhere">
@@ -1139,7 +1156,7 @@ function faturaOnizle(v, s, opt = {}) {
       ${b.description ? `<p class="small" style="margin:10px 0 0"><span class="muted">Açıklama:</span> ${esc(b.description)}</p>` : ''}
       ${eg ? `<div class="tiny muted" style="margin-top:14px">İNTERNET SATIŞI BİLGİLERİ</div><table style="font-size:14px;margin-top:4px">${satir('Web sitesi', esc(eg.website || ''))}${satir('Ödeme şekli', esc(ODT[eg.eArchivePaymentType] ?? String(eg.eArchivePaymentType ?? '')))}${satir('Ödeme aracı', esc(eg.eArchivePaymentAgent || ''))}${satir('Ödeme tarihi', esc(eg.eArchivePaymentDate ? fmtD(eg.eArchivePaymentDate) : ''))}${satir('Gönderim tarihi', esc(b.sendingDate ? fmtD(String(b.sendingDate).slice(0, 10)) : ''))}${satir('Taşıyıcı', esc([kg?.title, kg?.identifier ? 'VKN ' + kg.identifier : ''].filter(Boolean).join(' · ')))}</table>` : ''}
       <p class="tiny" style="margin:14px 0 0">Bu görünüm programın İşbaşı’na gönderdiği bilgilerden hazırlanır; resmî fatura görseli İşbaşı’nda oluşur.</p>`,
-    foot: `<button class="btn" data-close>${once ? 'Vazgeç' : 'Kapat'}</button>${once ? `<button class="btn primary" id="fo-onay">${esc(opt.onayYazi || 'Onayla')}</button>` : ''}`,
+    foot: `<button class="btn" data-close>${opt.onay ? 'Vazgeç' : 'Kapat'}</button>${opt.onay ? `<button class="btn primary" id="fo-onay">${esc(opt.onayYazi || 'Onayla')}</button>` : ''}`,
     onMount: (m) => { $('#fo-onay', m.el)?.addEventListener('click', async (e) => { if (await opt.onay(e.currentTarget)) m.close(); }); }
   });
 }
