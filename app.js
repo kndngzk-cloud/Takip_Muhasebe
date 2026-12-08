@@ -1043,6 +1043,34 @@ async function viewSiparisDetay(id) {
 
 /* Logo Isbasi e-Fatura / e-Arsiv: R siparislerde (pazaryeri siparisleri haric) faturayi kesen kart */
 const FATURA_HARIC = ['Hepsiburada', 'Trendyol', 'Koçtaş', 'N11'];
+// Kesilmis faturanin PDF'i: Isbasi'ndan indirilir (GIB'e gidip imzalandiktan sonra), musteriye WhatsApp / e-posta ile baglanti gonderilir.
+// Isbasi API'si faturayi e-postayla gondermez (Logo destek, 08.12.2026).
+async function faturaPdf(fid, btn) {
+  const t0 = btn?.innerHTML; if (btn) { btn.disabled = true; btn.innerHTML = 'PDF alınıyor…'; }
+  let r;
+  try { r = await (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eylem: 'pdf', fatura_id: fid }) })).json(); }
+  catch (e) { return fail(e); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = t0; } }
+  if (!r?.ok) return modal({ title: 'Fatura PDF’i', body: `<p style="margin:0">${esc(r?.hata || 'PDF alınamadı')}</p>`, foot: '<button class="btn" data-close>Tamam</button>' });
+  const tel = String(r.telefon || '').replace(/\D/g, '').replace(/^0/, '').replace(/^(5\d{9})$/, '90$1');
+  const metin = `Sayın ${r.unvan || 'müşterimiz'}, ${r.fatura_no ? `${r.fatura_no} numaralı ` : ''}faturanız: ${r.url}\n\n${state.ayarlar?.firma_adi || 'GRADDE'}`;
+  const wa = `https://wa.me/${tel.length >= 11 ? tel : ''}?text=${encodeURIComponent(metin)}`;
+  const mail = `mailto:${encodeURIComponent(r.eposta || '')}?subject=${encodeURIComponent(`Faturanız${r.fatura_no ? ' ' + r.fatura_no : ''}`)}&body=${encodeURIComponent(metin)}`;
+  modal({
+    title: `Fatura ${r.fatura_no || ''}`.trim(),
+    body: `<p class="small" style="margin:0 0 12px">${esc(r.unvan || '')}${r.eposta ? ` · ${esc(r.eposta)}` : ''}${r.telefon ? ` · ${esc(r.telefon)}` : ''}</p>
+      <div style="display:grid;gap:8px">
+        <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">📄 PDF’i aç</a>
+        <a class="btn green" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp ile gönder${tel.length >= 11 ? '' : ' (kişiyi seçersiniz)'}</a>
+        <a class="btn" href="${esc(mail)}">E-posta ile gönder${r.eposta ? '' : ' (adres yok)'}</a>
+        <button class="btn" id="fp-kop">Bağlantıyı kopyala</button>
+      </div>
+      <p class="tiny" style="margin:10px 2px 0">Bağlantı 30 gün geçerlidir; süresi dolarsa buradan yeniden alınır. İşbaşı faturayı e-postayla göndermediği için müşteriye bu bağlantıyı siz gönderirsiniz.</p>`,
+    foot: '<button class="btn" data-close>Kapat</button>',
+    onMount: (m) => { $('#fp-kop', m.el).onclick = async () => { try { await navigator.clipboard.writeText(r.url); toast('Bağlantı kopyalandı', 'ok'); } catch { prompt('Bağlantı:', r.url); } }; }
+  });
+}
+
 async function faturaKart(s, pls) {
   const el = $('#fatura-kart'); if (!el) return;
   const pl = pls[0]?.platform;
@@ -1063,10 +1091,11 @@ async function faturaKart(s, pls) {
         <div class="tiny" style="margin-top:4px">${kes ? esc([kes.fatura_no ? 'No ' + kes.fatura_no : null, kes.tur, kes.ettn ? 'ETTN ' + kes.ettn : null, zaman(kes.olusturma)].filter(Boolean).join(' · '))
           : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son.olusturma)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div>
         ${canli ? `<div class="tiny" style="margin-top:4px">${gibSatir}</div><div class="tiny" style="margin-top:2px">${kes.eposta ? `Müşteri e-postası: ${esc(kes.eposta)}` : '<span style="color:var(--orange)">Faturada müşteri e-postası yok</span>'}</div>` : ''}</div>
-      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button>${kes.gib_hata === 'GİB sonucu bekleniyor' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`}` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
+      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli ? `<button class="btn sm ${kes.gib_durum === 'Gönderildi' ? 'green' : ''}" id="b-pdf">PDF / müşteriye gönder</button>` : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button>${kes.gib_hata === 'GİB sonucu bekleniyor' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`}` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
     </div></div>`;
   const cagir = async (govde) => (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })).json();
   const isbasiHata = (h) => (/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h);
+  $('#b-pdf')?.addEventListener('click', (e) => faturaPdf(kes.id, e.currentTarget));
   // kesilmis fatura: Isbasi'na gonderilen bilgilerden onizleme
   $('#b-onizle')?.addEventListener('click', () => (async () => {
     const [f] = await api.get('isbasi_faturalar', `select=istek,fatura_no,ettn,tur,ortam,olusturma&id=eq.${kes.id}`);
@@ -4322,7 +4351,7 @@ async function viewFaturalar() {
       top = L.reduce((a, f) => a + num(f.tutar), 0);
       satir = L.map((f) => { const x = S[f.siparis_id] || {}; const d = new Date(f.olusturma); return { ay: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, tutar: num(f.tutar), html: `<div class="row" data-go="#/siparis/${f.siparis_id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
         <div class="st"><b class="num">${esc(f.fatura_no || 'numara bekleniyor')}</b> · ${fmtD(String(f.olusturma).slice(0, 10))} ${String(new Date(f.olusturma).toTimeString()).slice(0, 5)} · ${esc(f.tur || '')} · <span class="num">Fiş ${x.fis_no ?? '?'}</span></div>
-        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div></div></div>` }; });
+        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div><button class="btn sm" data-pdf="${f.id}" style="margin-top:4px">PDF</button></div></div>` }; });
     } else {
       const L = (ui.f === 'Hatalı' ? Object.values(sonHata).map((f) => ({ ...(S[f.siparis_id] || { id: f.siparis_id }), _h: f })) : bekleyen.map((x) => ({ ...x, _h: sonHata[x.id] })))
         .filter((x) => x.fis_no !== undefined || x._h).filter((x) => !q || norm(`${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q));
@@ -4339,6 +4368,7 @@ async function viewFaturalar() {
     $('#ft-l').innerHTML = satir.length ? Object.keys(aylar).sort().reverse().map((k) => `<div class="section-title" style="margin-top:14px"><span>${ayAd(k)}</span><span class="tiny" style="text-transform:none;letter-spacing:0">${aylar[k].length} ${ui.f === 'Kesilen' ? 'fatura' : 'sipariş'} · <b class="num">${fmtTL(aylar[k].reduce((a, r) => a + r.tutar, 0))}</b></span></div>
       <div class="list">${aylar[k].map((r) => r.html).join('')}</div>`).join('') : `<div class="list"><div class="empty">${ui.f === 'Kesilen' ? `Kesilmiş fatura yok` : 'Kayıt yok'}</div></div>`;
     bindRows($('#ft-l'));
+    $$('#ft-l [data-pdf]').forEach((x) => (x.onclick = (e) => { e.stopPropagation(); faturaPdf(+x.dataset.pdf, x); }));
   };
   $('#view').innerHTML = `${siparisTabs('fat')}
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Müşteri, fatura no, fiş no ara…" value="${esc(ui.q)}"></div></div>
@@ -10955,7 +10985,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.53';
+const APP_V = '3.54';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
