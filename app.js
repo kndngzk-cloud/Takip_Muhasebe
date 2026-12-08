@@ -1376,7 +1376,7 @@ function ekstreCanvas(c, rows, devir, bas, bit, tip) {
   let y = 210;
   x.fillStyle = '#5b6578'; x.font = F(600, 24); x.fillText('SAYIN', pad, y);
   x.fillStyle = '#16213a'; x.font = F(800, 36); x.fillText(kes(c.unvan, W - 2 * pad), pad, y + 44);
-  x.fillStyle = '#5b6578'; x.font = F(500, 26); x.fillText([c.kod, c.sehir, c.vergi_no ? 'VKN/TC ' + c.vergi_no : ''].filter(Boolean).join('  ·  '), pad, y + 90);
+  x.fillStyle = '#5b6578'; x.font = F(500, 26); x.fillText([c.kod, c.sehir, c.vergi_dairesi ? c.vergi_dairesi + ' V.D.' : '', c.vergi_no ? 'VKN/TC ' + c.vergi_no : ''].filter(Boolean).join('  ·  '), pad, y + 90);
   y = 370;
   const C = { tarih: pad, ac: pad + 170, borc: 820, alacak: 1000, bak: W - pad };
   { let b0 = devir; const bk = [fmtTL(b0)]; let tb0 = 0, ta0 = 0; rows.forEach((h) => { b0 += num(h.borc) - num(h.alacak); tb0 += num(h.borc); ta0 += num(h.alacak); bk.push(fmtTL(b0)); });
@@ -2588,7 +2588,7 @@ async function viewCariDetay(id) {
   $('#view').innerHTML = `
     <div class="card">
       <div class="st small muted" style="margin-bottom:10px">${esc(c.kod)} · ${c.tip === 'Perakende' ? '<span class="badge">Perakende</span>' : c.tip === 'Tedarikçi' ? '<span class="badge b-purple">Tedarikçi</span>' : '<span class="badge b-blue">Toptan</span>'}
-        ${c.sehir ? '· ' + esc(c.sehir) : ''} ${c.telefon ? `· <a href="tel:${esc(c.telefon)}">${esc(c.telefon)}</a>` : ''} ${c.yetkili ? '· ' + esc(c.yetkili) : ''}</div>
+        ${c.sehir ? '· ' + esc(c.sehir) : ''} ${c.telefon ? `· <a href="tel:${esc(c.telefon)}">${esc(c.telefon)}</a>` : ''} ${c.yetkili ? '· ' + esc(c.yetkili) : ''}${c.vergi_dairesi || c.vergi_no ? ` · ${[c.vergi_dairesi && esc(c.vergi_dairesi) + ' V.D.', c.vergi_no && esc(c.vergi_no)].filter(Boolean).join(' ')}` : ''}</div>
       <div class="stats">
         <div class="stat"><div class="l">R bakiye</div><div class="v ${balCls(c.bakiye_r)}">${fmtTL(c.bakiye_r)}</div></div>
         <div class="stat"><div class="l">GR bakiye</div><div class="v ${balCls(c.bakiye_gr)}">${fmtTL(c.bakiye_gr)}</div></div>
@@ -2794,7 +2794,7 @@ function cariHareketDuzenle(h, c) {
 }
 
 function cariForm(c = null, preset = null, onSaved = null) {
-  const d = c || { unvan: preset?.unvan || '', tip: preset?.tip || 'Toptan', yetkili: '', telefon: '', eposta: '', sehir: '', adres: '', vergi_no: '', notlar: '', aktif: true };
+  const d = c || { unvan: preset?.unvan || '', tip: preset?.tip || 'Toptan', yetkili: '', telefon: '', eposta: '', sehir: '', adres: '', vergi_no: '', vergi_dairesi: '', notlar: '', aktif: true };
   modal({
     title: c ? 'Cariyi düzenle' : 'Yeni cari',
     body: `
@@ -2806,9 +2806,10 @@ function cariForm(c = null, preset = null, onSaved = null) {
       <div class="grid2"><div class="field"><label>Şehir</label><input class="input" id="c-seh" value="${esc(d.sehir || '')}"></div>
         <div class="field"><label>E-posta</label><input class="input" id="c-ep" type="email" value="${esc(d.eposta || '')}"></div></div>
       <div class="field"><label>Adres</label><input class="input" id="c-adr" value="${esc(d.adres || '')}"></div>
-      <div class="grid2"><div class="field"><label>Vergi no / TCKN</label><input class="input" id="c-vn" value="${esc(d.vergi_no || '')}"></div>
-        <div class="field"><label>Risk limiti (₺)</label><input class="input" id="c-risk" inputmode="decimal" placeholder="Limit yok" value="${d.risk_limiti !== null && d.risk_limiti !== undefined && d.risk_limiti !== '' ? fmtN(d.risk_limiti) : ''}">
-          <div class="hint">Açık borç (bakiye + sevk bekleyen siparişler) bunu aşarsa uyarı verilir</div></div></div>
+      <div class="grid2"><div class="field"><label>Vergi dairesi</label><input class="input" id="c-vd" value="${esc(d.vergi_dairesi || '')}" placeholder="Şahıslarda boş bırakılabilir"></div>
+        <div class="field"><label>Vergi no / TCKN</label><input class="input" id="c-vn" inputmode="numeric" value="${esc(d.vergi_no || '')}"></div></div>
+      <div class="grid2"><div class="field"><label>Risk limiti (₺)</label><input class="input" id="c-risk" inputmode="decimal" placeholder="Limit yok" value="${d.risk_limiti !== null && d.risk_limiti !== undefined && d.risk_limiti !== '' ? fmtN(d.risk_limiti) : ''}">
+          <div class="hint">Açık borç (bakiye + sevk bekleyen siparişler) bunu aşarsa uyarı verilir</div></div><div></div></div>
       ${notAlan('c-not', 'cariler', c?.id)}
       ${c ? `<label class="check"><input type="checkbox" id="c-akt" ${d.aktif ? 'checked' : ''}> Aktif</label>` : ''}`,
     foot: `${c && isAdmin() ? `<button class="btn red" id="c-sil" style="margin-right:auto">${icon('trash')} Sil</button>` : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="c-ok">Kaydet</button>`,
@@ -2819,7 +2820,7 @@ function cariForm(c = null, preset = null, onSaved = null) {
       st(); $('#c-tip', m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { tip = b.dataset.v; st(); } };
       $('#c-ok', m.el).onclick = async (e) => {
         const v = (s) => $(s, m.el).value.trim() || null;
-        const row = { unvan: $('#c-un', m.el).value.trim(), tip, yetkili: v('#c-yet'), telefon: v('#c-tel'), sehir: v('#c-seh'), eposta: v('#c-ep'), adres: v('#c-adr'), vergi_no: v('#c-vn') };
+        const row = { unvan: $('#c-un', m.el).value.trim(), tip, yetkili: v('#c-yet'), telefon: v('#c-tel'), sehir: v('#c-seh'), eposta: v('#c-ep'), adres: v('#c-adr'), vergi_no: v('#c-vn'), vergi_dairesi: v('#c-vd') };
         const rk = $('#c-risk', m.el).value.trim(); row.risk_limiti = rk ? parseNum(rk) : null;
         if (row.risk_limiti !== null && !(row.risk_limiti >= 0)) return toast('Risk limitini kontrol edin', 'err');
         if (c) row.aktif = $('#c-akt', m.el).checked;
@@ -4981,7 +4982,7 @@ function makbuzCanvas(p, opt = {}) {
   c.fillStyle = '#16213a'; c.font = F(800, 38);
   c.fillText(kes(p.durum === 'Perakende' ? 'Perakende müşteri' : p.cari_unvan || '', W - 2 * pad), pad, y + 46);
   const cr = opt.cari;
-  const alt = [p.cari_kod, cr?.vergi_no ? `VKN/TC ${cr.vergi_no}` : '', cr?.telefon, [cr?.adres, cr?.sehir].filter(Boolean).join(' ')].filter(Boolean).join('  ·  ');
+  const alt = [p.cari_kod, cr?.vergi_dairesi ? `${cr.vergi_dairesi} V.D.` : '', cr?.vergi_no ? `VKN/TC ${cr.vergi_no}` : '', cr?.telefon, [cr?.adres, cr?.sehir].filter(Boolean).join(' ')].filter(Boolean).join('  ·  ');
   if (alt) { c.fillStyle = '#5b6578'; c.font = F(500, 24); c.fillText(kes(alt, W - 2 * pad), pad, y + 90); }
   y = 380;
   c.fillStyle = '#f1f4f9'; c.fillRect(pad - 10, y - 50, W - 2 * pad + 20, 150);
@@ -5054,7 +5055,7 @@ function canvasPdf(cv, pw = 595.28) {
 
 async function makbuzGoster(p) {
   await cache.ayarlar();
-  const cari = p.cari_id ? (await api.get('cariler', `select=kod,unvan,vergi_no,telefon,adres,sehir&id=eq.${p.cari_id}`).catch(() => []))[0] : null;
+  const cari = p.cari_id ? (await api.get('cariler', `select=kod,unvan,vergi_no,vergi_dairesi,telefon,adres,sehir&id=eq.${p.cari_id}`).catch(() => []))[0] : null;
   const ad = `Makbuz-${p.makbuz_no}.pdf`;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -5082,7 +5083,7 @@ async function makbuzGoster(p) {
 async function yedekAl() {
   const T = [
     ['Urunler', 'v_stok', 'select=kod,ad,kategori,birim,satis_fiyati,min_stok,toplam_giris,toplam_cikis,real_stok,bekleyen_siparis,sevk_sonrasi_stok,son_alis_fiyati,durum,aktif&order=kod'],
-    ['Cariler', 'v_cariler', 'select=kod,unvan,tip,yetkili,telefon,eposta,sehir,adres,vergi_no,bakiye_r,bakiye_gr,bakiye,aktif,notlar&order=kod'],
+    ['Cariler', 'v_cariler', 'select=kod,unvan,tip,yetkili,telefon,eposta,sehir,adres,vergi_dairesi,vergi_no,bakiye_r,bakiye_gr,bakiye,aktif,notlar&order=kod'],
     ['Siparisler', 'v_siparisler', 'select=fis_no,tarih,cari_kod,cari_unvan,fatura_tipi,para_birimi,kur,maliyet_yontemi,gonderim_sekli,sevk_sehri,durum,sevk_tarihi,kdv_orani,ara_toplam,kdv_tutari,genel_toplam,aciklama&order=fis_no'],
     ['Siparis Kalemleri', 'siparis_kalemleri', 'select=siparisler(fis_no),urunler(kod,ad),miktar,birim_fiyat,doviz_fiyat,tutar&order=id'],
     ['Stok Hareketleri', 'stok_hareketleri', 'select=tarih,urunler(kod,ad),tur,islem,fatura_tipi,kdv_orani,para_birimi,kur,doviz_maliyet,miktar,birim_maliyet,tedarikci,belge_no,aciklama,siparisler(fis_no)&order=tarih,id'],
@@ -6709,7 +6710,7 @@ async function tkYeniNo(dil) {
   const son = r.reduce((a, x) => Math.max(a, parseInt(String(x.no).slice(pre.length), 10) || 0), 0);
   return pre + String(son + 1).padStart(3, '0');
 }
-const tkAlici = (c) => ({ unvan: c.unvan || '', yetkili: c.yetkili || '', adres: c.adres || '', sehir: c.sehir || '', telefon: c.telefon || '', eposta: c.eposta || '', vergi: c.vergi_no || '' });
+const tkAlici = (c) => ({ unvan: c.unvan || '', yetkili: c.yetkili || '', adres: c.adres || '', sehir: c.sehir || '', telefon: c.telefon || '', eposta: c.eposta || '', vergi: [c.vergi_dairesi && `${c.vergi_dairesi} V.D.`, c.vergi_no].filter(Boolean).join(' · ') });
 
 /* logolar: yuklenen (data URL) ya da varsayilan; bos kenarlar kirpilir */
 const tkResim = (src) => new Promise((res) => { if (!src) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
@@ -11011,7 +11012,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.57';
+const APP_V = '3.58';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

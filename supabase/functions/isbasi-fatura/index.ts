@@ -304,7 +304,7 @@ async function govdeHazirla(siparisId: number, a: Record<string, string>, ek: Re
   // e-posta: Isbasi musteri kartinda "emailAddress" alanini okur ("email" yok sayiliyordu); e-Arsiv'de ayrica eGovernmentInvoice.email
   const eposta = String((site ? p.eposta : c?.eposta) || "").trim();
   const customer: Record<string, unknown> = {
-    code: "", isPerson: sahis, name: ad, tcknVkn: vkn, taxOffice: String((site ? fa.vergi_dairesi : "") || ""),
+    code: "", isPerson: sahis, name: ad, tcknVkn: vkn, taxOffice: String((site ? fa.vergi_dairesi : c?.vergi_dairesi) || ""), // cari kartindaki vergi dairesi (08.12.2026'dan beri)
     country: "Türkiye", city: sehir, district: ilceBul(adres, sehir), postalCode: posta(adres, il), address: adres,
     email: eposta, emailAddress: eposta, phone: String((site ? fa.telefon || p.telefon : c?.telefon) || ""),
     ...(sahis ? bolAd(ad) : {})
