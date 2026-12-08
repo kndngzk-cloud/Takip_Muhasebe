@@ -2588,7 +2588,7 @@ async function viewCariDetay(id) {
   $('#view').innerHTML = `
     <div class="card">
       <div class="st small muted" style="margin-bottom:10px">${esc(c.kod)} · ${c.tip === 'Perakende' ? '<span class="badge">Perakende</span>' : c.tip === 'Tedarikçi' ? '<span class="badge b-purple">Tedarikçi</span>' : '<span class="badge b-blue">Toptan</span>'}
-        ${c.sehir ? '· ' + esc(c.sehir) : ''} ${c.telefon ? `· <a href="tel:${esc(c.telefon)}">${esc(c.telefon)}</a>` : ''} ${c.yetkili ? '· ' + esc(c.yetkili) : ''}${c.vergi_dairesi || c.vergi_no ? ` · ${[c.vergi_dairesi && esc(c.vergi_dairesi) + ' V.D.', c.vergi_no && esc(c.vergi_no)].filter(Boolean).join(' ')}` : ''}</div>
+        ${c.sehir ? '· ' + (c.ilce ? esc(c.ilce) + '/' : '') + esc(c.sehir) : ''} ${c.telefon ? `· <a href="tel:${esc(c.telefon)}">${esc(c.telefon)}</a>` : ''} ${c.yetkili ? '· ' + esc(c.yetkili) : ''}${c.vergi_dairesi || c.vergi_no ? ` · ${[c.vergi_dairesi && esc(c.vergi_dairesi) + ' V.D.', c.vergi_no && esc(c.vergi_no)].filter(Boolean).join(' ')}` : ''}</div>
       <div class="stats">
         <div class="stat"><div class="l">R bakiye</div><div class="v ${balCls(c.bakiye_r)}">${fmtTL(c.bakiye_r)}</div></div>
         <div class="stat"><div class="l">GR bakiye</div><div class="v ${balCls(c.bakiye_gr)}">${fmtTL(c.bakiye_gr)}</div></div>
@@ -2794,7 +2794,7 @@ function cariHareketDuzenle(h, c) {
 }
 
 function cariForm(c = null, preset = null, onSaved = null) {
-  const d = c || { unvan: preset?.unvan || '', tip: preset?.tip || 'Toptan', yetkili: '', telefon: '', eposta: '', sehir: '', adres: '', vergi_no: '', vergi_dairesi: '', notlar: '', aktif: true };
+  const d = c || { unvan: preset?.unvan || '', tip: preset?.tip || 'Toptan', yetkili: '', telefon: '', eposta: '', sehir: '', adres: '', vergi_no: '', vergi_dairesi: '', ilce: '', notlar: '', aktif: true };
   modal({
     title: c ? 'Cariyi düzenle' : 'Yeni cari',
     body: `
@@ -2804,7 +2804,8 @@ function cariForm(c = null, preset = null, onSaved = null) {
       <div class="grid2"><div class="field"><label>Yetkili</label><input class="input" id="c-yet" value="${esc(d.yetkili || '')}"></div>
         <div class="field"><label>Telefon</label><input class="input" id="c-tel" type="tel" value="${esc(d.telefon || '')}"></div></div>
       <div class="grid2"><div class="field"><label>Şehir</label><input class="input" id="c-seh" value="${esc(d.sehir || '')}"></div>
-        <div class="field"><label>E-posta</label><input class="input" id="c-ep" type="email" value="${esc(d.eposta || '')}"></div></div>
+        <div class="field"><label>İlçe</label><input class="input" id="c-ilce" value="${esc(d.ilce || '')}" placeholder="Faturada gerekli"></div></div>
+      <div class="field"><label>E-posta</label><input class="input" id="c-ep" type="email" value="${esc(d.eposta || '')}"></div>
       <div class="field"><label>Adres</label><input class="input" id="c-adr" value="${esc(d.adres || '')}"></div>
       <div class="grid2"><div class="field"><label>Vergi dairesi</label><input class="input" id="c-vd" value="${esc(d.vergi_dairesi || '')}" placeholder="Şahıslarda boş bırakılabilir"></div>
         <div class="field"><label>Vergi no / TCKN</label><input class="input" id="c-vn" inputmode="numeric" value="${esc(d.vergi_no || '')}"></div></div>
@@ -2820,7 +2821,7 @@ function cariForm(c = null, preset = null, onSaved = null) {
       st(); $('#c-tip', m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { tip = b.dataset.v; st(); } };
       $('#c-ok', m.el).onclick = async (e) => {
         const v = (s) => $(s, m.el).value.trim() || null;
-        const row = { unvan: $('#c-un', m.el).value.trim(), tip, yetkili: v('#c-yet'), telefon: v('#c-tel'), sehir: v('#c-seh'), eposta: v('#c-ep'), adres: v('#c-adr'), vergi_no: v('#c-vn'), vergi_dairesi: v('#c-vd') };
+        const row = { unvan: $('#c-un', m.el).value.trim(), tip, yetkili: v('#c-yet'), telefon: v('#c-tel'), sehir: v('#c-seh'), eposta: v('#c-ep'), adres: v('#c-adr'), vergi_no: v('#c-vn'), vergi_dairesi: v('#c-vd'), ilce: v('#c-ilce') };
         const rk = $('#c-risk', m.el).value.trim(); row.risk_limiti = rk ? parseNum(rk) : null;
         if (row.risk_limiti !== null && !(row.risk_limiti >= 0)) return toast('Risk limitini kontrol edin', 'err');
         if (c) row.aktif = $('#c-akt', m.el).checked;
@@ -11012,7 +11013,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.58';
+const APP_V = '3.59';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

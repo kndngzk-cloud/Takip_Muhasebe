@@ -82,6 +82,7 @@ async function isbasi(o: Oturum, yol: string, init: RequestInit = {}) {
 
 // il plaka sirasi: posta kodu bilinmiyorsa il merkezinin genel kodu (plaka + "000") gonderilir
 const ILLER = "Adana,Adıyaman,Afyonkarahisar,Ağrı,Amasya,Ankara,Antalya,Artvin,Aydın,Balıkesir,Bilecik,Bingöl,Bitlis,Bolu,Burdur,Bursa,Çanakkale,Çankırı,Çorum,Denizli,Diyarbakır,Edirne,Elazığ,Erzincan,Erzurum,Eskişehir,Gaziantep,Giresun,Gümüşhane,Hakkari,Hatay,Isparta,Mersin,İstanbul,İzmir,Kars,Kastamonu,Kayseri,Kırklareli,Kırşehir,Kocaeli,Konya,Kütahya,Malatya,Manisa,Kahramanmaraş,Mardin,Muğla,Muş,Nevşehir,Niğde,Ordu,Rize,Sakarya,Samsun,Siirt,Sinop,Sivas,Tekirdağ,Tokat,Trabzon,Tunceli,Şanlıurfa,Uşak,Van,Yozgat,Zonguldak,Aksaray,Bayburt,Karaman,Kırıkkale,Batman,Şırnak,Bartın,Ardahan,Iğdır,Yalova,Karabük,Kilis,Osmaniye,Düzce".split(",");
+const BUYUKSEHIR = "Adana,Ankara,Antalya,Aydın,Balıkesir,Bursa,Denizli,Diyarbakır,Erzurum,Eskişehir,Gaziantep,Hatay,İstanbul,İzmir,Kahramanmaraş,Kayseri,Kocaeli,Konya,Malatya,Manisa,Mardin,Mersin,Muğla,Ordu,Sakarya,Samsun,Şanlıurfa,Tekirdağ,Trabzon,Van".split(",");
 const kucuk = (v: string) => v.toLocaleLowerCase("tr-TR").replace(/[^a-zçğıöşü0-9]/g, "");
 const ilBul = (v: string) => { const k = kucuk(v); if (!k) return -1; let i = ILLER.findIndex((x) => kucuk(x) === k); if (i < 0) i = ILLER.findIndex((x) => k.endsWith(kucuk(x))); return i; };
 // adresten ilce: "…, Yüregir/Adana" ya da "… Selçuklu Konya" bicimleri
@@ -301,11 +302,14 @@ async function govdeHazirla(siparisId: number, a: Record<string, string>, ek: Re
   const il = ilBul(sehir);
   if (il >= 0) sehir = ILLER[il];
   if (!adres || !sehir) throw new Error(`${ad}: fatura için adres ve şehir gerekli${site ? "" : " (cari kartına ekleyin)"}`);
+  // ilce: cari kartindaki ilce alani; yoksa adresten tahmin. Buyuksehirlerde "Merkez" ilce yok, Isbasi reddeder (08.12.2026, Izmir)
+  const ilce = String((!site && c?.ilce) || "").trim() || ilceBul(adres, sehir);
+  if (kucuk(ilce) === "merkez" && BUYUKSEHIR.includes(sehir)) throw new Error(`${ad}: ${sehir} için ilçe gerekli (büyükşehirde "Merkez" ilçe yok). ${site ? "Sipariş adresine" : "Cari kartındaki İlçe alanına"} ilçeyi yazıp tekrar deneyin.`);
   // e-posta: Isbasi musteri kartinda "emailAddress" alanini okur ("email" yok sayiliyordu); e-Arsiv'de ayrica eGovernmentInvoice.email
   const eposta = String((site ? p.eposta : c?.eposta) || "").trim();
   const customer: Record<string, unknown> = {
     code: "", isPerson: sahis, name: ad, tcknVkn: vkn, taxOffice: String((site ? fa.vergi_dairesi : c?.vergi_dairesi) || ""), // cari kartindaki vergi dairesi (08.12.2026'dan beri)
-    country: "Türkiye", city: sehir, district: ilceBul(adres, sehir), postalCode: posta(adres, il), address: adres,
+    country: "Türkiye", city: sehir, district: ilce, postalCode: posta(adres, il), address: adres,
     email: eposta, emailAddress: eposta, phone: String((site ? fa.telefon || p.telefon : c?.telefon) || ""),
     ...(sahis ? bolAd(ad) : {})
   };
