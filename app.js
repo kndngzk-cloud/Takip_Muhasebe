@@ -2966,7 +2966,7 @@ async function odemeLinkleri(c) {
   const linkSatir = (l) => {
     const od = odemeler.filter((o) => o.link_id === l.id), top = od.reduce((a, o) => a + num(o.tutar), 0);
     const tel = waTel(c.telefon);
-    return `<div class="row" style="align-items:flex-start;gap:10px">
+    return `<div class="row ol-satir" style="align-items:flex-start;gap:10px">
       <div class="main-col">
         ${l.ad ? `<div class="t" style="margin-bottom:4px"><b>${esc(l.ad)}</b></div>` : ''}
         <div class="t">${tipBadge(l.fatura_tipi)} ${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
@@ -11009,7 +11009,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.55';
+const APP_V = '3.56';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

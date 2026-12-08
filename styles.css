@@ -1079,3 +1079,9 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 .tk-gos { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
 .tk-gos summary { cursor: pointer; }
 .tk-gos-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+/* satir icinde dugme grubu (or. odeme linkleri, bayi portali kullanicilari): dugmelerin en az genisligi (130px) yazi sutununu
+   sifira sikistirip metni harf harf alt alta diziyordu. Dar ekranda dugmeler yazinin altina iner, yazi hep okunur kalir. */
+.row:has(> .btn-row) { flex-wrap: wrap; }
+.row:has(> .btn-row) > .main-col { flex: 1 1 240px; min-width: 0; }
+.row > .btn-row .btn { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 640px) { .row:has(> .btn-row) > .btn-row { flex-basis: 100%; justify-content: flex-start !important; } .row > .btn-row .btn { flex: 1 1 auto; } }
