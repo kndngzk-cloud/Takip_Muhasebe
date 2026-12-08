@@ -9,7 +9,7 @@
 //   { eylem: "pdf", fatura_id: 6 }        -> GIB'e gidip imzalanmis faturanin PDF'ini Isbasi'ndan indirir, 'faturalar' deposuna yazar,
 //        30 gun gecerli imzali baglanti doner ({ ok, url, ad, eposta, telefon }). Logo destek (08.12.2026): PDF, GIB gonderimi
 //        "imzalandi / basariyla tamamlandi" olduktan sonra alinabilir; API e-posta GONDERMEZ (musteriye baglanti programdan gider).
-//        PDF yolu Logo'nun herkese acik belgelerinde yok: bilinen aday yollar ve (aciksa) swagger taranir, her deneme Teshis satirina yazilir.
+//        Yol (Logo gelistirici belgesi): GET /api/v1.0/einvoices/DocumentDatawithuuid?uuid={ETTN}&fileFormat=PDF -> data.content base64 PDF.
 //   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
 //        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)
 //        Sonuc faturanin kendi satirina yazilir (gib_durum: Gönderildi / Hata). Gonderilmis fatura tekrar gonderilmez.
@@ -177,49 +177,27 @@ async function pdfAl(fid: number, a: Record<string, string>) {
   const g = d?.ok ? gibDurumu(d.j?.data) : null;
   if (g) await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ gib_durum: g.gib_durum, gib_hata: g.gib_hata, gib_zaman: g.gib_zaman }) }).catch(() => {});
   if (g && g.gib_durum !== "Gönderildi") return { ok: false, bekle: true, hata: `Fatura henüz GİB'e gönderilip imzalanmadı${g.gib_aciklama ? ` (${g.gib_aciklama})` : ""}. PDF, imzalandıktan sonra alınabilir.` };
-  const id = encodeURIComponent(f.isbasi_id), ettn = encodeURIComponent(f.ettn || "");
-  const adaylar = [
-    `/api/v1.0/einvoices/pdf?invoiceId=${id}`, `/api/v1.0/einvoices/getPdf?invoiceId=${id}`, `/api/v1.0/einvoices/eInvoicePdf?invoiceId=${id}`,
-    `/api/v1.0/einvoices/download?invoiceId=${id}`, `/api/v1.0/einvoices/${id}/pdf`, `/api/v1.0/einvoices/pdf/${id}`,
-    `/api/v1.0/invoices/${id}/pdf`, `/api/v1.0/invoices/pdf/${id}`, `/api/v1.0/invoices/pdf?invoiceId=${id}`, `/api/v1.0/invoices/${id}/print`,
-    `/api/v1.0/invoices/print?invoiceId=${id}`, `/api/v1.0/einvoices/preview?invoiceId=${id}`, `/api/v1.0/einvoices/html?invoiceId=${id}`,
-    ...(f.ettn ? [`/api/v1.0/einvoices/pdf?uuid=${ettn}`, `/api/v1.0/einvoices/pdf?ettn=${ettn}`] : []),
-  ];
-  const H0 = { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, lang: "tr-TR", UserId: o.userId, UserEmail: o.email, UserName: o.email, DeviceType: "WEB", Accept: "application/pdf, application/json, */*" };
-  const denemeler: Record<string, unknown>[] = [];
-  let bulunan: { bytes: Uint8Array; yol: string } | null = null;
-  const dene = async (yol: string) => {
-    try {
-      const r = await fetch(`${o.base}${yol}`, { signal: AbortSignal.timeout(20000), headers: H0 });
-      const ct = r.headers.get("content-type") || "", b = new Uint8Array(await r.arrayBuffer());
-      const kayit: Record<string, unknown> = { yol, status: r.status, ct, boyut: b.length };
-      if (r.ok && pdfMi(b)) { if (!bulunan) bulunan = { bytes: b, yol }; kayit.pdf = true; }
-      else if (r.ok && /json/i.test(ct)) {
-        let j: unknown = null; try { j = JSON.parse(new TextDecoder().decode(b)); } catch { /* */ }
-        const x = jsonPdfBul(j);
-        if (x?.b64) { const pb = b64Bytes(x.b64); if (pdfMi(pb) && !bulunan) { bulunan = { bytes: pb, yol }; kayit.pdf = "base64"; } }
-        else if (x?.url) { kayit.url = x.url.slice(0, 200); const u = await fetch(x.url, { signal: AbortSignal.timeout(20000), headers: /isbasi|logo/i.test(x.url) ? H0 : {} }).catch(() => null); const ub = u ? new Uint8Array(await u.arrayBuffer()) : new Uint8Array(); if (pdfMi(ub) && !bulunan) { bulunan = { bytes: ub, yol }; kayit.pdf = "url"; } }
-        else kayit.ozet = new TextDecoder().decode(b.slice(0, 300));
-      } else kayit.ozet = new TextDecoder().decode(b.slice(0, 200));
-      denemeler.push(kayit);
-    } catch (e) { denemeler.push({ yol, hata: String(e).slice(0, 120) }); }
-  };
-  // swagger aciksa PDF / yazdirma yollarini listeler (bir dahaki surume dogru yol yazilsin diye)
-  const swagger = async () => {
-    for (const sy of ["/swagger/v1/swagger.json", "/swagger/docs/v1", "/swagger/v1.0/swagger.json", "/api/swagger/v1/swagger.json"]) {
-      try {
-        const r = await fetch(`${o.base}${sy}`, { signal: AbortSignal.timeout(15000), headers: H0 }); if (!r.ok) { denemeler.push({ swagger: sy, status: r.status }); continue; }
-        const j = await r.json().catch(() => null); const yollar = Object.keys(j?.paths || {});
-        denemeler.push({ swagger: sy, toplam: yollar.length, pdf_yollari: yollar.filter((y) => /pdf|print|html|preview|download|document|view|mail/i.test(y)).slice(0, 60) });
-        return;
-      } catch (e) { denemeler.push({ swagger: sy, hata: String(e).slice(0, 80) }); }
-    }
-  };
-  await Promise.all([...adaylar.map(dene), swagger()]);
-  await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `PDF ara · fatura ${f.isbasi_id}${bulunan ? ` · bulundu ${(bulunan as { yol: string }).yol}` : " · bulunamadı"}`.slice(0, 200), yanit: { denemeler } }) }).catch(() => {});
-  if (!bulunan) return { ok: false, hata: "Faturanın PDF'i İşbaşı'ndan alınamadı. Denemeler kaydedildi; PDF yolu düzeltilecek. Şimdilik PDF'i İşbaşı ekranından indirebilirsiniz." };
+  // Logo belgesi (Satis Faturasi PDF Goruntuleme): GET /api/v1.0/einvoices/DocumentDatawithuuid?uuid={ETTN}&fileFormat=PDF
+  // basliklar: accept: text/plain, Content-Type: application/json-patch+json; yanit JSON: data.content = base64 PDF
+  const ettn = f.ettn || ara(d?.j?.data, ["guid", "uuid", "ettn"]);
+  if (!ettn) return { ok: false, hata: "Faturanın ETTN'si bulunamadı; PDF ETTN ile alınır" };
+  if (!f.ettn) await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ ettn }) }).catch(() => {});
+  const yolPdf = `/api/v1.0/einvoices/DocumentDatawithuuid?uuid=${encodeURIComponent(ettn)}&fileFormat=PDF`;
+  let bytes: Uint8Array | null = null, kayit: Record<string, unknown> = { yol: yolPdf };
+  try {
+    const r = await fetch(`${o.base}${yolPdf}`, { signal: AbortSignal.timeout(SURE), headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, lang: "tr-TR", accept: "text/plain", "Content-Type": "application/json-patch+json" } });
+    const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
+    kayit = { ...kayit, status: r.status, ct: r.headers.get("content-type"), code: j?.code, message: j?.message, isError: j?.isError, ad: j?.data?.name, tip: j?.data?.type, boyut: String(j?.data?.content || "").length };
+    const b64 = typeof j?.data?.content === "string" ? j.data.content : jsonPdfBul(j)?.b64;
+    if (b64) { const pb = b64Bytes(b64); if (pdfMi(pb)) bytes = pb; }
+  } catch (e) { kayit.hata = String(e).slice(0, 200); }
+  if (!bytes) {
+    await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `PDF al · fatura ${f.isbasi_id} · alınamadı`, yanit: kayit }) }).catch(() => {});
+    return { ok: false, hata: `Faturanın PDF'i İşbaşı'ndan alınamadı${kayit.message ? `: ${kayit.message}` : kayit.status ? ` (HTTP ${kayit.status})` : ""}` };
+  }
+  const bulunan = { bytes, yol: yolPdf };
   const yol = `${f.ortam}/${f.id}-${String(f.fatura_no || f.isbasi_id).replace(/[^\w-]/g, "")}.pdf`;
-  const up = await fetch(`${URL_}/storage/v1/object/faturalar/${yol}`, { method: "POST", headers: { ...PDF_SH(), "Content-Type": "application/pdf", "x-upsert": "true" }, body: (bulunan as { bytes: Uint8Array }).bytes });
+  const up = await fetch(`${URL_}/storage/v1/object/faturalar/${yol}`, { method: "POST", headers: { ...PDF_SH(), "Content-Type": "application/pdf", "x-upsert": "true" }, body: bulunan.bytes });
   if (!up.ok) return { ok: false, hata: `PDF kaydedilemedi (${up.status})` };
   await rest(`isbasi_faturalar?id=eq.${f.id}`, { method: "PATCH", body: JSON.stringify({ pdf_yol: yol }) });
   return { ok: true, url: await pdfImzaliUrl(yol), ad, fatura_no: f.fatura_no, ...(await iletisim()) };
