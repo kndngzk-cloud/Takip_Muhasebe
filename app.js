@@ -4309,7 +4309,9 @@ async function viewFaturalar() {
     const q = norm(ui.q);
     const F = fat.filter((f) => f.ortam === ui.ortam);
     const kesildi = new Set(F.filter((f) => f.durum === 'Kesildi').map((f) => f.siparis_id));
-    const sonHata = {}; F.forEach((f) => { if (f.durum === 'Hata' && !kesildi.has(f.siparis_id) && !sonHata[f.siparis_id]) sonHata[f.siparis_id] = f; });
+    // herhangi bir ortamda (canli ya da test) kesilmis siparisin eski hatalari gosterilmez (or. testte hata verip canlida kesilen)
+    const kesildiHepsi = new Set(fat.filter((f) => f.durum === 'Kesildi').map((f) => f.siparis_id));
+    const sonHata = {}; F.forEach((f) => { if (f.durum === 'Hata' && !kesildiHepsi.has(f.siparis_id) && !sonHata[f.siparis_id]) sonHata[f.siparis_id] = f; });
     const bekleyen = sip.filter((x) => !kesildi.has(x.id) && !FATURA_HARIC.includes(x.platform) && (!ui.bas || x.tarih >= ui.bas));
     const say = { Kesilen: F.filter((f) => f.durum === 'Kesildi').length, 'Kesilmeyen': bekleyen.length, 'Hatalı': Object.keys(sonHata).length };
     $('#ft-c').innerHTML = `${Object.keys(say).map((k) => `<button class="chip ${ui.f === k ? 'on' : ''}" data-f="${k}">${k} <span class="tiny" style="margin-left:4px">${say[k]}</span></button>`).join('')}
@@ -10950,7 +10952,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.43';
+const APP_V = '3.51';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
