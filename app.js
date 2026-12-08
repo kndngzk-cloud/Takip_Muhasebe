@@ -4292,7 +4292,7 @@ function platformKartBagla(root, yenile) {
   }));
 }
 
-const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ['#/sorular', 'soru', 'Müşteri soruları'], ...(isAdmin() ? [['#/faturalar', 'fat', 'Faturalar']] : [])].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
+const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ...(isAdmin() ? [['#/faturalar', 'fat', 'Faturalar']] : []), ['#/sorular', 'soru', 'Müşteri soruları']].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
 
 /* Kesilen faturalar (Logo Isbasi) ve faturasi kesilmemis R siparisler */
 async function viewFaturalar() {
@@ -4320,20 +4320,24 @@ async function viewFaturalar() {
     if (ui.f === 'Kesilen') {
       const L = F.filter((f) => f.durum === 'Kesildi').filter((f) => { const x = S[f.siparis_id] || {}; return !q || norm(`${f.fatura_no || ''} ${f.ettn || ''} ${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q); });
       top = L.reduce((a, f) => a + num(f.tutar), 0);
-      satir = L.map((f) => { const x = S[f.siparis_id] || {}; return `<div class="row" data-go="#/siparis/${f.siparis_id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
+      satir = L.map((f) => { const x = S[f.siparis_id] || {}; const d = new Date(f.olusturma); return { ay: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, tutar: num(f.tutar), html: `<div class="row" data-go="#/siparis/${f.siparis_id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
         <div class="st"><b class="num">${esc(f.fatura_no || 'numara bekleniyor')}</b> · ${fmtD(String(f.olusturma).slice(0, 10))} ${String(new Date(f.olusturma).toTimeString()).slice(0, 5)} · ${esc(f.tur || '')} · <span class="num">Fiş ${x.fis_no ?? '?'}</span></div>
-        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div></div></div>`; });
+        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div></div></div>` }; });
     } else {
       const L = (ui.f === 'Hatalı' ? Object.values(sonHata).map((f) => ({ ...(S[f.siparis_id] || { id: f.siparis_id }), _h: f })) : bekleyen.map((x) => ({ ...x, _h: sonHata[x.id] })))
         .filter((x) => x.fis_no !== undefined || x._h).filter((x) => !q || norm(`${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q));
       top = L.reduce((a, x) => a + num(x.genel_toplam ?? x._h?.tutar), 0);
-      satir = L.map((x) => `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
+      satir = L.map((x) => ({ ay: String(x.tarih || x._h?.olusturma || '').slice(0, 7), tutar: num(x.genel_toplam ?? x._h?.tutar), html: `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
         <div class="st"><span class="num">Fiş ${x.fis_no ?? '?'}</span> · ${x.tarih ? fmtD(x.tarih) : ''} ${x.durum ? durumBadge(x.durum) : ''}</div>
         ${x._h ? `<div class="tiny" style="color:var(--red)">Kesilemedi (${fmtD(String(x._h.olusturma).slice(0, 10))}): ${esc(String(x._h.hata || '').slice(0, 160))}</div>` : ''}</div>
-        <div class="end"><div class="amt">${fmtTL(x.genel_toplam ?? x._h?.tutar)}</div><div class="tiny">aç ve kes ›</div></div></div>`);
+        <div class="end"><div class="amt">${fmtTL(x.genel_toplam ?? x._h?.tutar)}</div><div class="tiny">aç ve kes ›</div></div></div>` }));
     }
     $('#ft-sum').innerHTML = `${satir.length} kayıt · toplam <b>${fmtTL(top)}</b> (KDV dahil)${ui.f === 'Kesilmeyen' ? ' · R (faturalı), iptal edilmemiş; pazaryeri siparişleri (Hepsiburada, Trendyol, Koçtaş, N11) hariç' : ''}`;
-    $('#ft-l').innerHTML = satir.length ? satir.join('') : `<div class="empty">${ui.f === 'Kesilen' ? `Kesilmiş fatura yok` : 'Kayıt yok'}</div>`;
+    // ay ay gruplanir (en yeni ay ustte); her ayin basliginda kayit sayisi ve toplam
+    const aylar = {}; satir.forEach((r) => (aylar[r.ay || '?'] ||= []).push(r));
+    const ayAd = (k) => { const [y, m] = k.split('-'); return y && m ? new Date(+y, +m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }) : 'Tarihsiz'; };
+    $('#ft-l').innerHTML = satir.length ? Object.keys(aylar).sort().reverse().map((k) => `<div class="section-title" style="margin-top:14px"><span>${ayAd(k)}</span><span class="tiny" style="text-transform:none;letter-spacing:0">${aylar[k].length} ${ui.f === 'Kesilen' ? 'fatura' : 'sipariş'} · <b class="num">${fmtTL(aylar[k].reduce((a, r) => a + r.tutar, 0))}</b></span></div>
+      <div class="list">${aylar[k].map((r) => r.html).join('')}</div>`).join('') : `<div class="list"><div class="empty">${ui.f === 'Kesilen' ? `Kesilmiş fatura yok` : 'Kayıt yok'}</div></div>`;
     bindRows($('#ft-l'));
   };
   $('#view').innerHTML = `${siparisTabs('fat')}
@@ -4341,7 +4345,7 @@ async function viewFaturalar() {
     <div class="chips" id="ft-c"></div>
     <div class="field" id="ft-bas" style="max-width:260px;margin:0 4px 8px"><label>Bu tarihten itibaren</label><input class="input" type="date" id="ft-bt" value="${esc(ui.bas)}"></div>
     <div id="ft-sum" class="tiny" style="margin:0 4px 8px"></div>
-    <div class="list" id="ft-l"></div>
+    <div id="ft-l"></div>
     <p class="tiny" style="margin:10px 4px">Fatura, siparişin sayfasındaki “Fatura (Logo İşbaşı)” kartından kesilir. Kesilmeyenler listesi, programdan fatura kesilmeye başlanan tarihten itibaren gösterilir; tarihi değiştirebilirsiniz.</p>`;
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
   $('#ft-bt').onchange = (e) => { ui.bas = e.target.value; draw(); };
@@ -10951,7 +10955,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.52';
+const APP_V = '3.53';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
