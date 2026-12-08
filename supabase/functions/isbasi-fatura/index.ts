@@ -10,6 +10,10 @@
 //        30 gun gecerli imzali baglanti doner ({ ok, url, ad, eposta, telefon }). Logo destek (08.12.2026): PDF, GIB gonderimi
 //        "imzalandi / basariyla tamamlandi" olduktan sonra alinabilir; API e-posta GONDERMEZ (musteriye baglanti programdan gider).
 //        Yol (Logo gelistirici belgesi): GET /api/v1.0/einvoices/DocumentDatawithuuid?uuid={ETTN}&fileFormat=PDF -> data.content base64 PDF.
+//   { eylem: "eposta", fatura_id: 6, adres? } -> imzalanmis faturanin PDF'ini Brevo ile musteriye e-postalar (ek olarak); sonuc eposta_* alanlarina
+//   { eylem: "eposta_test" }              -> Brevo ayarini dener: gonderen adrese deneme e-postasi
+//   { eylem: "oto_eposta" }               -> (cron, 5 dk) Brevo 'aktif' ise: son 3 gunde CANLI kesilmis, imzalanmis ve henuz e-postalanmamis faturalari gonderir
+//        Brevo ayarlari entegrasyonlar.platform='Brevo': api_key, gonderen_eposta (Brevo'da dogrulanmis), gonderen_ad
 //   { eylem: "gib_gonder", fatura_id: 6, govde?: {...} } -> Isbasi'nda olusmus faturayi GIB'e gonderir
 //        (Logo: POST /api/v1.0/einvoices/eInvoiceWithJson?invoiceId=..., UserId / UserEmail / UserName basliklariyla)
 //        Sonuc faturanin kendi satirina yazilir (gib_durum: Gönderildi / Hata). Gonderilmis fatura tekrar gonderilmez.
@@ -203,6 +207,57 @@ async function pdfAl(fid: number, a: Record<string, string>) {
   return { ok: true, url: await pdfImzaliUrl(yol), ad, fatura_no: f.fatura_no, ...(await iletisim()) };
 }
 
+// ---- Fatura e-postasi (Brevo) ----
+async function brevoAyar() {
+  const [b] = await rest(`entegrasyonlar?select=ayar,aktif&platform=eq.Brevo`).catch(() => []);
+  const a = (b?.ayar || {}) as Record<string, string>;
+  return { aktif: !!b?.aktif, key: String(a.api_key || "").trim(), eposta: String(a.gonderen_eposta || "").trim(), ad: String(a.gonderen_ad || "").trim() };
+}
+const epostaOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+const htmlEsc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+async function brevoGonder(b: Awaited<ReturnType<typeof brevoAyar>>, mesaj: Record<string, unknown>) {
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", signal: AbortSignal.timeout(30000),
+    headers: { "api-key": b.key, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender: { email: b.eposta, name: b.ad || "GRADDE" }, ...mesaj }) });
+  const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
+  return { ok: r.ok, status: r.status, id: j?.messageId || null, hata: r.ok ? null : String(j?.message || t || `HTTP ${r.status}`).slice(0, 300) };
+}
+async function faturaEposta(fid: number, a: Record<string, string>, adresEl = "") {
+  const b = await brevoAyar();
+  if (!b.key || !epostaOk(b.eposta)) return { ok: false, hata: "E-posta gönderimi kurulmamış: Ayarlar → Brevo (API anahtarı ve gönderen e-posta)" };
+  const p = await pdfAl(fid, a);
+  if (!p.ok) return p; // imzalanmamis ya da PDF alinamadi
+  const adres = String(adresEl || p.eposta || "").trim();
+  const [f] = await rest(`isbasi_faturalar?select=id,fatura_no,pdf_yol,tutar&id=eq.${fid}`);
+  if (!epostaOk(adres)) {
+    await rest(`isbasi_faturalar?id=eq.${fid}`, { method: "PATCH", body: JSON.stringify({ eposta_durum: "Adres yok", eposta_zaman: new Date().toISOString(), eposta_hata: "Müşterinin e-posta adresi yok" }) }).catch(() => {});
+    return { ok: false, adres_yok: true, hata: "Müşterinin e-posta adresi yok; cari kartına ekleyip tekrar gönderin" };
+  }
+  const dl = await fetch(`${URL_}/storage/v1/object/faturalar/${f.pdf_yol}`, { headers: PDF_SH() });
+  if (!dl.ok) return { ok: false, hata: `PDF okunamadı (${dl.status})` };
+  const by = new Uint8Array(await dl.arrayBuffer()); let bin = ""; for (let i = 0; i < by.length; i += 0x8000) bin += String.fromCharCode(...by.subarray(i, i + 0x8000));
+  const [ay] = await rest("ayarlar?select=firma_adi&id=eq.1").catch(() => []);
+  const firma = String(ay?.firma_adi || b.ad || "GRADDE").trim();
+  const no = f.fatura_no || "";
+  const r = await brevoGonder(b, {
+    to: [{ email: adres, name: p.unvan || adres }],
+    subject: `${firma} · Faturanız${no ? ` ${no}` : ""}`,
+    htmlContent: `<p>Sayın ${htmlEsc(p.unvan || "Müşterimiz")},</p><p>${no ? `<b>${htmlEsc(no)}</b> numaralı ` : ""}faturanız ektedir.</p><p>Bizi tercih ettiğiniz için teşekkür ederiz.<br>${htmlEsc(firma)}</p>`,
+    attachment: [{ name: `Fatura-${no || fid}.pdf`, content: btoa(bin) }],
+  });
+  await rest(`isbasi_faturalar?id=eq.${fid}`, { method: "PATCH", body: JSON.stringify({ eposta_durum: r.ok ? "Gönderildi" : "Hata", eposta_adres: adres, eposta_zaman: new Date().toISOString(), eposta_hata: r.ok ? null : r.hata }) }).catch(() => {});
+  return r.ok ? { ok: true, adres } : { ok: false, hata: `E-posta gönderilemedi: ${r.hata}` };
+}
+// cron: imzalanmis ve henuz gonderilmemis (son 3 gun) canli faturalar; Brevo 'Otomatik' acik olmali
+async function otoEposta(a: Record<string, string>) {
+  const b = await brevoAyar();
+  if (!b.aktif || !b.key) return { ok: true, atlandi: "otomatik kapalı" };
+  const L = await rest(`isbasi_faturalar?select=id&ortam=eq.canli&durum=eq.Kesildi&eposta_durum=is.null&olusturma=gte.${new Date(Date.now() - 3 * 86400e3).toISOString()}&order=id.asc&limit=5`);
+  const sonuc: Record<string, unknown>[] = [];
+  for (const x of L) { try { const r = await faturaEposta(x.id, a); sonuc.push({ id: x.id, ok: r.ok, ...(r.ok ? {} : { hata: (r as any).hata, bekle: (r as any).bekle }) }); } catch (e) { sonuc.push({ id: x.id, hata: String(e).slice(0, 150) }); } }
+  return { ok: true, sonuc };
+}
+
 async function durumOku(fid: number, a: Record<string, string>) {
   const [f] = await rest(`isbasi_faturalar?select=id,isbasi_id,durum&id=eq.${fid}`);
   if (!f?.isbasi_id || f.durum !== "Kesildi") return { ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" };
@@ -357,6 +412,20 @@ Deno.serve(async (req) => {
     }
     if (body.eylem === "pdf") {
       try { return json(await pdfAl(Number(body.fatura_id) || 0, a)); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
+    }
+    if (body.eylem === "eposta") {
+      try { return json(await faturaEposta(Number(body.fatura_id) || 0, a, String(body.adres || ""))); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
+    }
+    if (body.eylem === "eposta_test") {
+      const b = await brevoAyar();
+      if (!b.key || !epostaOk(b.eposta)) return json({ ok: false, hata: "Brevo API anahtarı ve gönderen e-posta girilmeli" });
+      const r = await brevoGonder(b, { to: [{ email: b.eposta }], subject: "Deneme · fatura e-postası", htmlContent: "<p>Programdan fatura e-postası gönderimi çalışıyor.</p>" });
+      return json(r.ok ? { ok: true, mesaj: `Deneme e-postası ${b.eposta} adresine gönderildi` } : { ok: false, hata: r.hata });
+    }
+    if (body.eylem === "oto_eposta") {
+      try { return json(await otoEposta(a)); }
       catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
     }
     if (body.eylem === "gib_gonder") {
