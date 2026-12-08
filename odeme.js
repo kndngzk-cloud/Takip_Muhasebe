@@ -70,6 +70,9 @@
     const borc = b.bakiye !== null && b.bakiye !== undefined ? Number(b.bakiye) : null;
     const bek = Number(b.bekleyen?.toplam) || 0;
     const musteri = b.komisyon === 'Müşteri' && b.secenek?.length;
+    // Cariden: musteri yazdigi tutari oder; cari hesabina secilen secenegin hizmet bedeli dusulmus tutar islenir
+    const cariden = b.komisyon === 'Cariden' && b.secenek?.length;
+    const secli = musteri || cariden;
     $('#icerik').innerHTML = `
       <div id="sonuc"></div>
       <div class="bolum">
@@ -86,8 +89,8 @@
         <div class="tutar"><input id="tutar" inputmode="decimal" autocomplete="off" placeholder="0,00"><span>TL</span></div>
         ${(borc !== null && borc > 0.005) || bek > 0.005 ? `<div class="hizli">${borc !== null && borc > 0.005 ? `<button type="button" data-hz="${borc}">Bakiyenin tamamı · ${tl(borc)}</button>` : ''}${bek > 0.005 ? `<button type="button" data-hz="${bek}">Sevk bekleyen · ${tl(bek)}</button>` : ''}${bek > 0.005 && borc > 0.005 ? `<button type="button" data-hz="${Math.round((borc + bek) * 100) / 100}">Bakiye + sevk bekleyen · ${tl(borc + bek)}</button>` : ''}</div>` : ''}
       </div>
-      ${musteri ? `<div class="bolum"><label class="b">Ödeme seçeneği</label><div class="secenekler" id="sec"></div>
-        <div class="bilgi" style="margin-top:10px">${tik}<span>Seçtiğiniz seçeneğin hizmet bedeli tutara eklenir; cari hesabınıza yazdığınız tutar işlenir.${b.secenek.length > 1 ? ' Ödeme sayfasında da aynı taksit sayısını seçin.' : ''}</span></div></div>`
+      ${secli ? `<div class="bolum"><label class="b">Ödeme seçeneği</label><div class="secenekler" id="sec"></div>
+        <div class="bilgi" style="margin-top:10px">${tik}<span>${cariden ? 'Kartınızdan yazdığınız tutar çekilir; seçtiğiniz seçeneğin hizmet bedeli düşülerek kalan tutar cari hesabınıza işlenir.' : 'Seçtiğiniz seçeneğin hizmet bedeli tutara eklenir; cari hesabınıza yazdığınız tutar işlenir.'}${b.secenek.length > 1 ? ' Ödeme sayfasında da aynı taksit sayısını seçin.' : ''}</span></div></div>`
         : `<div class="bolum"><div class="bilgi">${tik}<span>${b.max_taksit > 1 ? `Kartınız uygunsa ödeme sayfasında <b>${b.max_taksit} taksite kadar vade farksız</b> ödeyebilirsiniz.` : 'Ödeme tek çekim olarak alınır, ek ücret yoktur.'}</span></div></div>`}
       <div class="bolum">
         <div class="ozet" id="ozet"></div>
@@ -100,28 +103,32 @@
     $$('.gecmis [data-mk]').forEach((x) => (x.onclick = (e) => makbuzIndir(b.odemeler[+x.dataset.mk], b.firma, b.unvan, e.currentTarget)));
     const bekOd = bekOku(); if (bekOd) durumIzle(bekOd, b.firma, b.unvan, $('#sonuc'));
     const inp = $('#tutar'), btn = $('#ode'), hata = $('#hata');
-    let secili = musteri ? b.secenek[0].taksit : null;
+    let secili = secli ? b.secenek[0].taksit : null;
     const hesap = () => {
       const t = Math.round(sayi(inp.value) * 100) / 100;
-      const s = musteri ? b.secenek.find((x) => x.taksit === secili) : null;
+      const s = secli ? b.secenek.find((x) => x.taksit === secili) : null;
+      if (cariden) { const cari = s && t > 0 ? Math.floor(t * (1 - s.oran / 100) * 100) / 100 : t; return { t, s, odenecek: t, cari }; }
       const odenecek = s && t > 0 ? Math.ceil((t / (1 - s.oran / 100)) * 100) / 100 : t;
-      return { t, s, odenecek };
+      return { t, s, odenecek, cari: t };
     };
     const ciz = () => {
-      const { t, s, odenecek } = hesap();
-      if (musteri) {
+      const { t, s, odenecek, cari } = hesap();
+      if (secli) {
         $('#sec').innerHTML = b.secenek.map((x) => {
-          const o = t > 0 ? Math.ceil((t / (1 - x.oran / 100)) * 100) / 100 : 0;
+          const o = t > 0 ? (cariden ? t : Math.ceil((t / (1 - x.oran / 100)) * 100) / 100) : 0;
           return `<label class="secenek"><input type="radio" name="sec" value="${x.taksit}" ${x.taksit === secili ? 'checked' : ''}>
             <span class="a"><b>${x.taksit === 1 ? 'Tek çekim' : `${x.taksit} taksit`}</b><small>${t > 0 ? (x.taksit > 1 ? `${x.taksit} × ${tl(o / x.taksit)}` : 'Peşin') : `Hizmet bedeli %${nf.format(x.oran)}`}</small></span>
-            <span class="t">${t > 0 ? tl(o) : ''}</span></label>`;
+            <span class="t">${t > 0 ? (cariden ? `<small style="display:block;font-weight:500">hesaba</small>${tl(Math.floor(t * (1 - x.oran / 100) * 100) / 100)}` : tl(o)) : ''}</span></label>`;
         }).join('');
       }
       const ok = isFinite(t) && t >= 1;
-      $('#ozet').innerHTML = ok ? `
+      $('#ozet').innerHTML = !ok ? '' : cariden ? `
+        <div><span class="sil">Kartınızdan çekilecek</span><span>${tl(t)}</span></div>
+        ${s ? `<div><span class="sil">Hizmet bedeli %${nf.format(s.oran)} (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>−${tl(t - cari)}</span></div>` : ''}
+        <div class="top"><span>Cari hesabınıza işlenecek</span><span>${tl(cari)}</span></div>` : `
         <div><span class="sil">Cari hesabınıza işlenecek</span><span>${tl(t)}</span></div>
         ${s ? `<div><span class="sil">Hizmet bedeli (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>${tl(odenecek - t)}</span></div>` : ''}
-        <div class="top"><span>Kartınızdan çekilecek</span><span>${tl(odenecek)}</span></div>` : '';
+        <div class="top"><span>Kartınızdan çekilecek</span><span>${tl(odenecek)}</span></div>`;
       $('#ode-y').textContent = ok ? `${tl(odenecek)} güvenle öde` : 'Güvenle öde';
     };
     $('#sec')?.addEventListener('change', (e) => { if (e.target.name === 'sec') { secili = +e.target.value; ciz(); } });

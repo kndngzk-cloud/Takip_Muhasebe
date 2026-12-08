@@ -4,6 +4,8 @@
 // Komisyon: link "Firma" ise musteri yazdigi tutari oder (taksitler pesin fiyatina, komisyon firmadan).
 // "Müşteri" ise musteri taksit sayisini bizim sayfada secer; tutar o taksitin komisyonuyla brutlenir
 // (odenecek = tutar / (1 - oran)), cariye yine musterinin yazdigi tutar duser.
+// "Cariden" ise musteri yazdigi tutari oder (komisyonu firma oder) ama cariye secilen taksitin komisyonu dusulmus tutar
+// tahsilat olarak yazilir (tutar * (1 - oran)); tahsilat aciklamasina not duser (paytr_link_odendi).
 //  POST JSON {islem:"durum", t, cb}      -> o odeme denemesinin durumu (odendiyse makbuz bilgisiyle)
 //  POST JSON {islem:"makbuz_pdf", t, no, pdf} -> makbuz PDF'i kaydedilir, 30 gunluk indirme baglantisi doner (sadece bu linkin makbuzu)
 //  POST form (PayTR bildirimi)           -> hash dogrulanir, basariliysa tahsilat cariye duser, "OK" doner
@@ -133,9 +135,9 @@ Deno.serve(async (req) => {
     const firma = (ay?.firma_adi || "").trim();
     const ol = (ay?.odeme_link || {}) as Record<string, any>;
     const oran = (k: number) => { const v = Number(ol.oranlar?.[String(k)]); return isFinite(v) && v >= 0 && v < 50 ? v : null; };
-    const musteri = l.komisyon === "Müşteri";
-    // musteri oduyorsa secilebilecek taksitler (orani tanimli olanlar)
-    const secenek = musteri ? Array.from({ length: l.max_taksit }, (_, i) => i + 1).filter((k) => oran(k) !== null).map((k) => ({ taksit: k, oran: oran(k) })) : [];
+    const musteri = l.komisyon === "Müşteri", cariden = l.komisyon === "Cariden";
+    // musteri oduyorsa / cariden dusulecekse secilebilecek taksitler (orani tanimli olanlar)
+    const secenek = musteri || cariden ? Array.from({ length: l.max_taksit }, (_, i) => i + 1).filter((k) => oran(k) !== null).map((k) => ({ taksit: k, oran: oran(k) })) : [];
 
     if (body.islem === "bilgi") {
       // bayi portali linki: musteri tek cari gorur, bakiye ve bekleyen siparisler R + GR birlesik (odeme yine linkin hesabina, GR'ye duser)
@@ -153,7 +155,7 @@ Deno.serve(async (req) => {
         const liste = (sip as Record<string, any>[]).map((x) => ({ fis: x.fis_no ?? null, tarih: x.tarih, tutar: Math.round((net.get(x.id) || 0) * 100) / 100 }));
         bekleyen = { toplam: Math.round(liste.reduce((t, x) => t + x.tutar, 0) * 100) / 100, siparisler: liste };
       }
-      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : "Firma", secenek,
+      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : cariden ? "Cariden" : "Firma", secenek,
         iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" } });
     }
 
@@ -179,8 +181,15 @@ Deno.serve(async (req) => {
       // kotu niyetli cok sayida link acilmasin: link basina saatte 15 deneme
       const son = await rest(`odeme_link_odemeleri?select=id&link_id=eq.${l.id}&olusturma=gte.${new Date(Date.now() - 3600e3).toISOString()}`);
       if (son.length >= 15) return json({ hata: "Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin." }, 429);
-      let taksit: number | null = null, odenecek = tutar, maxTk = l.max_taksit;
-      if (musteri) {
+      let taksit: number | null = null, odenecek = tutar, maxTk = l.max_taksit, cariTutar = tutar;
+      if (cariden) {
+        // musteri yazdigi tutari oder; cariye komisyonu dusulmus tutar yazilir
+        taksit = Math.round(Number(body.taksit) || 1);
+        const s = secenek.find((x) => x.taksit === taksit);
+        if (!s) return json({ hata: "Lütfen geçerli bir ödeme seçeneği seçin." }, 400);
+        cariTutar = Math.floor(tutar * (1 - s.oran! / 100) * 100) / 100;
+        maxTk = taksit;
+      } else if (musteri) {
         taksit = Math.round(Number(body.taksit) || 1);
         const s = secenek.find((x) => x.taksit === taksit);
         if (!s) return json({ hata: "Lütfen geçerli bir ödeme seçeneği seçin." }, 400);
@@ -189,7 +198,7 @@ Deno.serve(async (req) => {
       }
       const a = await magaza();
       const callback_id = rastgele();
-      const [od] = await rest("odeme_link_odemeleri", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ link_id: l.id, callback_id, tutar, odenecek, taksit, hizmet_bedeli: Math.round((odenecek - tutar) * 100) / 100 }) });
+      const [od] = await rest("odeme_link_odemeleri", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ link_id: l.id, callback_id, tutar: cariTutar, odenecek, taksit, hizmet_bedeli: Math.round((odenecek - cariTutar) * 100) / 100 }) });
       let name = `${firma || "Cari"} cari hesap ödemesi`.replace(/\s+/g, " ").slice(0, 190);
       if (name.length < 4) name = "Cari hesap ödemesi";
       // "collection" (cari tahsilat) linki: PayTR sayfasinda adet secimi ve teslimat adresi formu cikmaz, tutar degistirilemez

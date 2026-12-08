@@ -2969,7 +2969,7 @@ async function odemeLinkleri(c) {
     return `<div class="row ol-satir" style="align-items:flex-start;gap:10px">
       <div class="main-col">
         ${l.ad ? `<div class="t" style="margin-bottom:4px"><b>${esc(l.ad)}</b></div>` : ''}
-        <div class="t">${tipBadge(l.fatura_tipi)} ${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
+        <div class="t">${tipBadge(l.fatura_tipi)} ${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : l.komisyon === 'Cariden' ? 'b-purple' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : l.komisyon === 'Cariden' ? 'bizden, cariden düşülür' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
         <div class="st">${fmtD(l.olusturma)} oluşturuldu${l.bakiye_goster ? ' · bakiye görünür' : ' · bakiye gizli'}${od.length ? ` · <b>${od.length} ödeme, ${fmtTL(top)}</b>` : ' · henüz ödeme yok'}</div>
         ${l.aciklama ? `<div class="tiny">${esc(l.aciklama)}</div>` : ''}
       </div>
@@ -2993,7 +2993,7 @@ async function odemeLinkleri(c) {
             <div class="hint">R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)}</div></div>
           <div class="field"><label>En fazla taksit</label><select class="input" id="ol-tk">${Array.from({ length: 12 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n === 1 ? 'Tek çekim' : `${n} taksite kadar`}</option>`).join('')}</select></div>
         </div>
-        <div class="field"><label>Komisyonu kim öder?</label><div class="seg" id="ol-km"><button type="button" data-v="Firma" class="on">Biz öderiz</button><button type="button" data-v="Müşteri">Müşteri öder</button></div>
+        <div class="field"><label>Komisyonu kim öder?</label><div class="seg" id="ol-km"><button type="button" data-v="Firma" class="on">Biz öderiz</button><button type="button" data-v="Cariden">Biz öderiz, cariden düş</button><button type="button" data-v="Müşteri">Müşteri öder</button></div>
           <div class="hint" id="ol-kh"></div></div>
         <label class="check" style="margin:2px 0 10px"><input type="checkbox" id="ol-bk" checked> <span>Ödeme sayfasında seçilen hesabın bakiyesi görünsün</span></label>
         <div class="field"><label>Müşteriye not <span class="tiny" style="font-weight:500">isteğe bağlı, ödeme sayfasında görünür</span></label><textarea class="input" id="ol-ac" rows="2" placeholder="örn. Kasım ayı faturalarınız için"></textarea></div>
@@ -3012,6 +3012,8 @@ async function odemeLinkleri(c) {
         const o = Array.from({ length: n }, (_, i) => i + 1).map((k) => `${k === 1 ? 'tek' : k}: %${fmtN(oranlar()[k] ?? '?')}`).join(' · ');
         $('#ol-kh', m.el).innerHTML = km === 'Müşteri'
           ? `Müşteri ödeme sayfasında taksit sayısını seçer, o seçeneğin komisyonu tutara eklenir; cariye müşterinin yazdığı tutar düşer, net tutar size kalır. Oranlar: ${o}`
+          : km === 'Cariden'
+          ? `Müşteri yazdığı tutarı öder (örn. 30.000 TL karttan çekilir), PayTR komisyonunu siz ödersiniz; ama cariye seçilen taksitin komisyonu düşülmüş tutar tahsilat olarak yazılır ve tahsilata “komisyon cariden düşüldü” notu eklenir. Oranlar: ${o}`
           : 'Müşteri yazdığı tutarı öder, taksitler vade farksızdır; PayTR komisyonu sizden kesilir.';
       };
       $('#ol-km', m.el).addEventListener('click', () => setTimeout(kh)); $('#ol-tk', m.el).onchange = kh; kh();
@@ -11009,7 +11011,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.56';
+const APP_V = '3.57';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
