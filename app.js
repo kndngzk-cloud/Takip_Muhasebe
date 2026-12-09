@@ -813,6 +813,18 @@ async function viewHome() {
 /* ------------------------------------------------------------------ */
 const durumBadge = (d) => `<span class="badge ${d === 'Beklemede' ? 'b-orange' : d === 'Sevk Edildi' ? 'b-green' : 'b-red'}">${esc(d)}</span>`;
 const tipBadge = (t) => `<span class="badge ${t === 'R' ? 'b-blue' : 'b-purple'}">${esc(t)}</span>`;
+/* LAMA / GRADDE hesap gruplari: grubu urun belirler (siparis kalemi), elle girilen cari hareketlerde secilir */
+const GRUPLAR = ['GRADDE', 'LAMA'];
+const grpCls = (g) => (g === 'LAMA' ? 'b-orange' : g === 'KARMA' ? 'b-purple' : 'b-green');
+const grpBadge = (g) => (g ? `<span class="badge ${grpCls(g)}">${esc(g)}</span>` : '');
+/* hesap grubu secici (seg); deger el.dataset.v'de, grupSec(el) ile okunur */
+const grupSecHtml = (id, v = 'GRADDE', etiket = 'Hesap grubu') => `<div class="field"><label>${etiket}</label><div class="seg" id="${id}" data-v="${esc(v)}">${GRUPLAR.map((g) => `<button type="button" data-v="${g}" class="${g === v ? 'on' : ''}">${g}</button>`).join('')}</div></div>`;
+const grupBind = (el, onChange) => { if (!el) return; el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; el.dataset.v = b.dataset.v; $$('button', el).forEach((x) => x.classList.toggle('on', x === b)); onChange?.(b.dataset.v); }; };
+const grupSec = (el) => (el?.dataset.v && GRUPLAR.includes(el.dataset.v) ? el.dataset.v : 'GRADDE');
+const grupAyarla = (el, v) => { if (!el) return; el.dataset.v = v; $$('button', el).forEach((x) => x.classList.toggle('on', x.dataset.v === v)); };
+/* tahsilatta onerilen grup: borcu olan grup (ikisi de borcluysa buyugu) */
+const grupBakTxt = (c) => (c ? `Bakiye: R <b>${fmtTL(c.bakiye_r)}</b> · GR <b>${fmtTL(c.bakiye_gr)}</b>${Math.abs(num(c.bakiye_lama)) > 0.005 ? ` · GRADDE <b>${fmtTL(c.bakiye_gradde)}</b> · <span style="color:var(--orange)">LAMA <b>${fmtTL(c.bakiye_lama)}</b></span>` : ''}` : '');
+const grupOner = (c) => (c && num(c.bakiye_lama) > 0.005 && num(c.bakiye_lama) > num(c.bakiye_gradde) ? 'LAMA' : 'GRADDE');
 /* Son kargoya verilis tarihi rozeti: gectiyse kirmizi, bugunse turuncu */
 function sonKargoBadge(t, kisa = false) {
   if (!t) return '';
@@ -965,7 +977,7 @@ async function viewSiparisDetay(id) {
       <div class="num" style="font-weight:800">${fmtTL(p.islem_tutari)}</div></div>`).join('')}
     <div class="list"><div class="table-wrap"><table class="tbl">
       <thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
-      <tbody>${kal.map((k) => `<tr><td><a href="#/urun/${k.urun_id}">${esc(k.urunler?.ad)}</a><div class="tiny">${esc(k.urunler?.kod)}</div></td><td class="r">${fmtN(k.miktar)} ${esc(k.urunler?.birim || '')}</td><td class="r">${fmtTL(k.birim_fiyat)}${k.doviz_fiyat !== null && k.doviz_fiyat !== undefined && s.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(k.doviz_fiyat, s.para_birimi)}</div>` : ''}</td><td class="r">${fmtTL(k.tutar)}${k.doviz_fiyat !== null && k.doviz_fiyat !== undefined && s.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(num(k.doviz_fiyat) * num(k.miktar), s.para_birimi)}</div>` : ''}</td></tr>`).join('')}</tbody>
+      <tbody>${kal.map((k) => `<tr><td><a href="#/urun/${k.urun_id}">${esc(k.urunler?.ad)}</a><div class="tiny">${esc(k.urunler?.kod)}${kal.some((x) => x.hesap_grubu === 'LAMA') ? ' ' + grpBadge(k.hesap_grubu) : ''}</div></td><td class="r">${fmtN(k.miktar)} ${esc(k.urunler?.birim || '')}</td><td class="r">${fmtTL(k.birim_fiyat)}${k.doviz_fiyat !== null && k.doviz_fiyat !== undefined && s.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(k.doviz_fiyat, s.para_birimi)}</div>` : ''}</td><td class="r">${fmtTL(k.tutar)}${k.doviz_fiyat !== null && k.doviz_fiyat !== undefined && s.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(num(k.doviz_fiyat) * num(k.miktar), s.para_birimi)}</div>` : ''}</td></tr>`).join('')}</tbody>
       <tfoot>
         ${num(s.iskonto_tutar) > 0 ? `<tr><td colspan="3" class="r">Toplam</td><td class="r">${fmtTL(num(s.ara_toplam) + num(s.iskonto_tutar))}</td></tr>
         <tr><td colspan="3" class="r">${iskontoEtiket(s)}</td><td class="r neg">−${fmtTL(s.iskonto_tutar)}</td></tr>` : ''}
@@ -1321,7 +1333,7 @@ function gorselPaylas(baslik, ad, cv0, opt = {}) {
 }
 
 /* Cari ekstresi: tarih araligi + R/GR secilip musteriye gorsel olarak gonderilir */
-function ekstreGonder(c, eks, tip0 = 'Tümü') {
+function ekstreGonder(c, eks, tip0 = 'Tümü', grp0 = 'Tümü') {
   const ilk = eks.length ? eks[0].tarih : today();
   const uc = new Date(); uc.setMonth(uc.getMonth() - 3); const ucAy = uc.toISOString().slice(0, 10);
   modal({
@@ -1330,24 +1342,29 @@ function ekstreGonder(c, eks, tip0 = 'Tümü') {
         <div class="field"><label>Bitiş</label><input class="input" type="date" id="ek-bit" value="${today()}"></div></div>
       <div class="chips" style="margin-top:2px">${[['Bu ay', '0'], ['Son 3 ay', '3'], ['Bu yıl', 'y'], ['Tüm hareketler', 'h']].map(([t, v]) => `<button type="button" class="chip" data-p="${v}">${t}</button>`).join('')}</div>
       <div class="field"><label>Hareketler</label><div class="seg" id="ek-tip">${['Tümü', 'R', 'GR'].map((t) => `<button type="button" data-v="${t}" class="${t === tip0 ? 'on' : ''}">${t === 'Tümü' ? 'R + GR' : t}</button>`).join('')}</div></div>
+      <div class="field"><label>Hesap grubu</label><div class="seg" id="ek-grp">${['Tümü', ...GRUPLAR].map((t) => `<button type="button" data-v="${t}" class="${t === grp0 ? 'on' : ''}">${t === 'Tümü' ? 'GRADDE + LAMA' : t}</button>`).join('')}</div></div>
       <p class="tiny" style="margin:8px 0 0">Başlangıçtan önceki hareketler “Devreden bakiye” satırında toplanır. Sevk edilmemiş siparişler ekstreye girmez.</p>`,
     foot: `<button class="btn primary" id="ek-ok">${icon('print')}Ekstreyi hazırla</button>`,
     onMount: (mm) => {
       const E = (q) => $(q, mm.el);
       E('#ek-tip').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('button', E('#ek-tip')).forEach((x) => x.classList.toggle('on', x === b)); };
+      E('#ek-grp').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('button', E('#ek-grp')).forEach((x) => x.classList.toggle('on', x === b)); };
       $$('[data-p]', mm.el).forEach((b) => (b.onclick = () => {
         const v = b.dataset.p;
         E('#ek-bit').value = today();
         E('#ek-bas').value = v === 'h' ? ilk : v === 'y' ? `${today().slice(0, 4)}-01-01` : v === '0' ? today().slice(0, 8) + '01' : ucAy;
       }));
-      E('#ek-ok').onclick = () => {
+      E('#ek-ok').onclick = async (ev) => {
         const bas = E('#ek-bas').value || ilk, bit = E('#ek-bit').value || today();
-        const tip = $('button.on', E('#ek-tip'))?.dataset.v || 'Tümü';
-        const rows = eks.filter((h) => !h.sevk_bekliyor && (tip === 'Tümü' || h.fatura_tipi === tip));
+        const tip = $('button.on', E('#ek-tip'))?.dataset.v || 'Tümü', grp = $('button.on', E('#ek-grp'))?.dataset.v || 'Tümü';
+        // grup secildiyse karisik siparisler payina gore bolunmus satirlar kullanilir
+        let kay = eks;
+        if (grp !== 'Tümü') { try { kay = await busy(ev.currentTarget, () => api.get('v_cari_ekstre_grup', `select=*&cari_id=eq.${c.id}&hesap_grubu=eq.${grp}&order=tarih.asc,id.asc&limit=5000`)); } catch (er) { return fail(er); } }
+        const rows = kay.filter((h) => !h.sevk_bekliyor && (tip === 'Tümü' || h.fatura_tipi === tip));
         const devir = rows.filter((h) => h.tarih < bas).reduce((a, h) => a + num(h.borc) - num(h.alacak), 0);
         const ic = rows.filter((h) => h.tarih >= bas && h.tarih <= bit);
         mm.close();
-        gorselPaylas(`${c.unvan} ekstresi`, `Ekstre-${String(c.kod || 'cari')}-${bit}.png`, ekstreCanvas(c, ic, devir, bas, bit, tip));
+        gorselPaylas(`${c.unvan} ${grp !== 'Tümü' ? grp + ' ' : ''}ekstresi`, `Ekstre-${String(c.kod || 'cari')}${grp !== 'Tümü' ? '-' + grp : ''}-${bit}.png`, ekstreCanvas(c, ic, devir, bas, bit, tip, grp));
       };
     }
   });
@@ -1361,7 +1378,7 @@ function kolonYerlestir(x, kol, bosluk = 32) {
   for (let i = kol.length - 1; i >= 0; i--) { sag[i] = Math.min(kol[i].sag, sinir); sinir = sag[i] - gen[i] - bosluk; }
   return { sag, sol: sinir };
 }
-function ekstreCanvas(c, rows, devir, bas, bit, tip) {
+function ekstreCanvas(c, rows, devir, bas, bit, tip, grp = 'Tümü') {
   const W = 1240, pad = 60, rowH = 64;
   const H = 520 + (rows.length + 1) * rowH + 300;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -1372,7 +1389,7 @@ function ekstreCanvas(c, rows, devir, bas, bit, tip) {
   x.fillStyle = '#16213a'; x.fillRect(0, 0, W, 150);
   x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = F(800, 44); x.fillText('Cari Hesap Ekstresi', pad, 62);
   x.textAlign = 'right'; x.font = F(600, 26); x.fillStyle = '#c9d2e6';
-  x.fillText(`${fmtD(bas)} – ${fmtD(bit)}`, W - pad, 56); x.fillText(tip === 'Tümü' ? 'R + GR' : `${tip} hareketleri`, W - pad, 100); x.textAlign = 'left';
+  x.fillText(`${fmtD(bas)} – ${fmtD(bit)}`, W - pad, 56); x.fillText(`${grp && grp !== 'Tümü' ? grp + ' · ' : ''}${tip === 'Tümü' ? 'R + GR' : `${tip} hareketleri`}`, W - pad, 100); x.textAlign = 'left';
   let y = 210;
   x.fillStyle = '#5b6578'; x.font = F(600, 24); x.fillText('SAYIN', pad, y);
   x.fillStyle = '#16213a'; x.font = F(800, 36); x.fillText(kes(c.unvan, W - 2 * pad), pad, y + 44);
@@ -1864,16 +1881,17 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         </div>
         ${u ? `<div class="info">${u.stok_takibi === false ? '<span class="tiny">Stok takibi yok</span>' : `<span>Real: <b>${fmtN(u.real_stok)}</b></span><span>${f.orig[u.id] ? 'Kullanılabilir' : cin ? 'Yolda dahil' : 'Sevk sonrası'}: <b class="${stokUyari ? 'pos' : ''}">${fmtN(avail(u))}</b> ${esc(u.birim)}</span>`}
           ${f.mf[u.id] ? `<span class="badge b-green">Müşteri fiyatı ${mfTxt(u)}</span>` : `<span class="tiny">Liste fiyatı ${fmtTL(u.satis_fiyati)}</span>`}
-          <span class="badge b-orange l-warn ${stokUyari ? '' : 'hidden'}">Stok yetersiz</span></div>` : ''}
+          <span class="badge b-orange l-warn ${stokUyari ? '' : 'hidden'}">Stok yetersiz</span>
+          <button type="button" class="badge ${grpCls(l.grup)} l-grp" title="Cari hesapta yazılacağı grup · değiştirmek için dokunun" style="border:0;cursor:pointer">${esc(l.grup || 'GRADDE')} ⇄</button></div>` : ''}
       </div>`;
     }).join('');
     $$('#lines .line').forEach((el) => {
       const i = +el.dataset.i, l = f.lines[i];
       picker($('.l-urun', el), {
         items: aktifUrun, label: (u) => u.ad, sub: (u) => `${cin && cinMik[u.id] ? `<b>${cinNo(cin.no, cin.kod)}: ${fmtN(cinMik[u.id])}</b> · ` : ''}${esc(u.kod)} · sevk sonrası ${fmtN(u.sevk_sonrasi_stok)} ${esc(u.birim)}${num(u.yolda) ? ` · yolda ${fmtN(u.yolda)}` : ''}${f.mf[u.id] ? ' · müşteri fiyatı ' + mfTxt(u) : ''}`,
-        onPick: (u) => { l.urun = u; l.manuel = false; l.fiyat = priceFor(u); if (l.miktar === '') l.miktar = 1; if (i === f.lines.length - 1) f.lines.push({ urun: null, miktar: '', fiyat: '' }); drawLines(); setTimeout(() => $(`.line[data-i="${i}"] .l-mik`)?.select(), 30); },
+        onPick: (u) => { l.urun = u; l.grup = u.hesap_grubu || 'GRADDE'; l.manuel = false; l.fiyat = priceFor(u); if (l.miktar === '') l.miktar = 1; if (i === f.lines.length - 1) f.lines.push({ urun: null, miktar: '', fiyat: '' }); drawLines(); setTimeout(() => $(`.line[data-i="${i}"] .l-mik`)?.select(), 30); },
         addText: 'Yeni ürün ekle',
-        onAdd: (v) => urunForm(null, { ad: v }, async (u) => { cache.dirty('urunler'); const all = await cache.urunler(); urunler.splice(0, urunler.length, ...all); l.urun = all.find((x) => x.id === u.id); l.fiyat = priceFor(l.urun); l.miktar = 1; drawLines(); })
+        onAdd: (v) => urunForm(null, { ad: v }, async (u) => { cache.dirty('urunler'); const all = await cache.urunler(); urunler.splice(0, urunler.length, ...all); l.urun = all.find((x) => x.id === u.id); l.grup = l.urun?.hesap_grubu || 'GRADDE'; l.fiyat = priceFor(l.urun); l.miktar = 1; drawLines(); })
       });
       const upd = () => {
         $('.l-tut', el).value = fmt2(num(l.miktar) * num(l.fiyat));
@@ -1882,6 +1900,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
       };
       $('.l-mik', el).oninput = (e) => { const v = parseNum(e.target.value); l.miktar = isNaN(v) ? '' : v; upd(); };
       $('.l-fiy', el).oninput = (e) => { const v = parseNum(e.target.value); l.fiyat = isNaN(v) ? '' : v; l.manuel = true; upd(); };
+      const gb = $('.l-grp', el); if (gb) gb.onclick = () => { l.grup = l.grup === 'LAMA' ? 'GRADDE' : 'LAMA'; drawLines(); };
       $('.l-del', el).onclick = () => { f.lines.splice(i, 1); if (!f.lines.length) f.lines.push({ urun: null, miktar: '', fiyat: '' }); drawLines(); };
     });
     drawTotals();
@@ -1902,6 +1921,8 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
       <div class="tr"><span class="muted">Ara toplam${dv ? ' (TL)' : ''}</span><span>${f.pb !== 'TRY' && !(f.kur > 0) ? '<span class="tiny" style="color:var(--red)">kur girin</span>' : fmtTL(ara)}</span></div>
       ${f.tip === 'R' ? `<div class="tr"><span class="muted">KDV (%${fmtN(kdvO * 100)})</span><span>${fmtTL(kdv)}</span></div>` : '<div class="tr"><span class="muted">KDV</span><span class="tiny">GR — KDV eklenmez</span></div>'}
       <div class="tr big"><span>Genel toplam</span><span>${fmtTL(ara + kdv)}</span></div>
+      ${(() => { const g = {}; f.lines.filter((l) => l.urun).forEach((l) => { const k = l.grup || 'GRADDE'; g[k] = (g[k] || 0) + num(l.miktar) * num(l.fiyat); }); const t = Object.values(g).reduce((a, v) => a + v, 0);
+        return Object.keys(g).length > 1 && t > 0 ? `<div class="tiny" style="margin-top:4px">Cari hesaba bölünür: ${Object.entries(g).sort().map(([k, v]) => `<span class="badge ${grpCls(k)}">${k}</span> ${fmtTL((ara + kdv) * v / t)}`).join(' · ')}</div>` : ''; })()}
       ${nakTL() > 0 ? `<div class="tr" style="margin-top:6px"><span class="muted">Nakliye (fiyata dahil${f.nakB === 'adet' ? `, ${fmtN(nakAdet())} × ${fmtTL(f.nak)}` : ''})</span><span class="neg">−${fmtTL(nakTL())}</span></div>
         <div class="tr"><span class="muted"><b>Net satış</b> · kâr bunun üzerinden hesaplanır</span><span><b>${fmtTL(ara - nakTL())}</b></span></div>
         ${nakTL() > ara + 0.001 ? '<div class="tiny" style="color:var(--red)">Nakliye ara toplamdan büyük olamaz</div>' : ''}` : ''}
@@ -1934,7 +1955,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
   $('#add-line').onclick = () => { if (f.lines[f.lines.length - 1]?.urun) f.lines.push({ urun: null, miktar: '', fiyat: '' }); drawLines(); setTimeout(() => $$('#lines .l-urun').pop()?.focus(), 30); };
 
   if (editId) {
-    ekal.forEach((k) => { const u = urunler.find((x) => x.id === k.urun_id); if (u) f.lines.push({ urun: u, miktar: num(k.miktar), fiyat: f.pb !== 'TRY' && k.doviz_fiyat !== null ? num(k.doviz_fiyat) : num(k.birim_fiyat), manuel: true }); });
+    ekal.forEach((k) => { const u = urunler.find((x) => x.id === k.urun_id); if (u) f.lines.push({ urun: u, grup: k.hesap_grubu || 'GRADDE', miktar: num(k.miktar), fiyat: f.pb !== 'TRY' && k.doviz_fiyat !== null ? num(k.doviz_fiyat) : num(k.birim_fiyat), manuel: true }); });
     const g = $('#f-gon'); if (es.gonderim_sekli && ![...g.options].some((o) => o.value === es.gonderim_sekli)) g.insertAdjacentHTML('beforeend', `<option>${esc(es.gonderim_sekli)}</option>`);
     g.value = es.gonderim_sekli || ''; $('#f-acik').value = f.aciklama;
   }
@@ -1999,7 +2020,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
     try {
       const r = await busy(btn, async () => {
         const ortak = {
-          p_kalemler: lines.map((l) => ({ urun_id: l.urun.id, miktar: num(l.miktar), birim_fiyat: tlF(l) })),
+          p_kalemler: lines.map((l) => ({ urun_id: l.urun.id, miktar: num(l.miktar), birim_fiyat: tlF(l), hesap_grubu: l.grup || l.urun.hesap_grubu || 'GRADDE' })),
           p_fatura_tipi: f.tip, p_gonderim_sekli: $('#f-gon').value || null, p_tarih: $('#f-tarih').value || today(),
           p_kdv_orani: f.tip === 'R' ? kdvO : 0, p_aciklama: $('#f-acik').value || null, p_sevk_sehri: null, p_maliyet_yontemi: f.yon
         };
@@ -2037,7 +2058,7 @@ const stokBadge = (d) => (d === 'Takipsiz' ? '<span class="badge">Stok takibi yo
 function urunRow(u) {
   return `<div class="row" data-go="#/urun/${u.id}">
     <div class="main-col"><div class="t">${esc(u.ad)}</div>
-      <div class="st"><span class="tiny">${esc(u.kod)}</span>${stokBadge(u.durum)}${num(u.bekleyen_siparis) ? `<span class="badge b-purple">${fmtN(u.bekleyen_siparis)} bekleyen</span>` : ''}${num(u.yolda) ? `<span class="badge b-blue">${fmtN(u.yolda)} yolda</span>` : ''}</div></div>
+      <div class="st"><span class="tiny">${esc(u.kod)}</span>${u.hesap_grubu === 'LAMA' ? grpBadge('LAMA') : ''}${stokBadge(u.durum)}${num(u.bekleyen_siparis) ? `<span class="badge b-purple">${fmtN(u.bekleyen_siparis)} bekleyen</span>` : ''}${num(u.yolda) ? `<span class="badge b-blue">${fmtN(u.yolda)} yolda</span>` : ''}</div></div>
     <div class="end">${u.stok_takibi === false ? `<div class="tiny">${fmtN(u.toplam_cikis)} ${esc(u.birim)} satıldı</div>` : `<div class="amt">${fmtN(u.sevk_sonrasi_stok)} <span class="tiny">${esc(u.birim)}</span></div><div class="tiny">real ${fmtN(u.real_stok)}</div>`}</div>
   </div>`;
 }
@@ -2437,6 +2458,8 @@ function urunForm(u = null, preset = null, onSaved = null) {
       <div class="field"><label>Stok kodu</label><input class="input" id="u-kod" value="${esc(u?.kod || preset?.kod || '')}" placeholder="Örn. SMS3, GR100SN" autocapitalize="characters" autocomplete="off">${u ? '<div class="hint">Geçmiş kayıtlar etkilenmez. Pazaryeri ve site siparişleri stok koduyla eşleştiği için platformdaki kodla aynı tutun.</div>' : ''}</div>
       <div class="grid2"><div class="field"><label>Kategori</label><input class="input" id="u-kat" value="${esc(d.kategori || '')}"></div>
         <div class="field"><label>Birim</label><input class="input" id="u-bir" value="${esc(d.birim)}" list="birimler"><datalist id="birimler"><option>Adet</option><option>Kg</option><option>Mt</option><option>Koli</option><option>Paket</option><option>Takım</option></datalist></div></div>
+      <div class="field"><label>Hesap grubu</label><div class="seg" id="u-grp"><button type="button" data-v="GRADDE">GRADDE</button><button type="button" data-v="LAMA">LAMA</button></div>
+        <div class="hint">Bu ürün satılınca cari hesapta hangi gruba yazılır (siparişte kalem bazında değiştirilebilir). Pazaryeri siparişleri her zaman GRADDE.</div></div>
       <div class="grid2"><div class="field"><label>Liste satış fiyatı (₺)</label><input class="input" id="u-fy" inputmode="decimal" value="${fmtN(d.satis_fiyati)}"><div class="hint">Müşteri fiyatı yoksa bu kullanılır</div></div>
         <div class="field"><label>Minimum stok</label><input class="input" id="u-min" inputmode="decimal" value="${fmtN(d.min_stok)}"><div class="hint">Altına düşünce KRİTİK görünür</div></div></div>
       ${isAdmin() ? `<div class="field"><label>Birim maliyet (₺, KDV hariç · elle)</label><input class="input" id="u-mal" inputmode="decimal" placeholder="boş = otomatik" ${u ? 'disabled' : ''}><div class="hint" id="u-mal-h">Boş bırakırsanız otomatik maliyet geçerli (stoktaki FIFO partisi ya da ithalat maliyeti). Elle maliyet sadece maliyeti bilinmeyen yerlerde kullanılır: sayım girişleri, fiyatsız alışlar, stoktan fazla satışlar.</div></div>` : ''}
@@ -2447,6 +2470,9 @@ function urunForm(u = null, preset = null, onSaved = null) {
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="u-ok">Kaydet</button>`,
     onMount: (m) => {
       gumrukBind(m.el);
+      let grp = u?.hesap_grubu || preset?.hesap_grubu || 'GRADDE';
+      const grpCiz = () => $$('#u-grp button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === grp));
+      grpCiz(); $('#u-grp', m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { grp = b.dataset.v; grpCiz(); } };
       // elle maliyet: mevcut deger ve otomatik maliyet sunucudan gelir; gelmeden kaydedilirse alana dokunulmaz
       let malHazir = !u, malDegisti = false;
       const mi = $('#u-mal', m.el);
@@ -2461,6 +2487,7 @@ function urunForm(u = null, preset = null, onSaved = null) {
           satis_fiyati: parseNum($('#u-fy', m.el).value) || 0, min_stok: parseNum($('#u-min', m.el).value) || 0 };
         if (u) row.aktif = $('#u-akt', m.el).checked;
         row.stok_takibi = $('#u-stk', m.el).checked;
+        row.hesap_grubu = grp;
         if (!row.ad) return toast('Ürün adı girin', 'err');
         row.kod = $('#u-kod', m.el).value.trim().toUpperCase().replace(/\s+/g, '');
         if (!row.kod) return toast('Stok kodu girin', 'err');
@@ -2522,6 +2549,7 @@ function cariRow(c, o = {}) {
     ${o.ara ? `<button class="ar-btn${ar ? ' on' : ''}" data-ara="${c.id}" title="${ar ? 'Arandı (listeden çıkar)' : 'Aranacak olarak işaretle'}">${icon('tel')}</button>` : ''}
     <div class="end"><div class="amt ${balCls(c.bakiye)}">${fmtTL(c.bakiye)}</div>
       ${num(c.bakiye_r) || num(c.bakiye_gr) ? `<div class="tiny">R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)}</div>` : ''}
+      ${Math.abs(num(c.bakiye_lama)) > 0.005 ? `<div class="tiny"><span style="color:var(--orange)">LAMA ${fmtTL(c.bakiye_lama)}</span> · GRADDE ${fmtTL(c.bakiye_gradde)}</div>` : ''}
       ${Math.abs(num(c.sevk_bekleyen)) > 0.005 ? `<div class="tiny" style="color:var(--orange)">+ sevk bekleyen ${fmtTL(c.sevk_bekleyen)}</div>` : ''}</div>
   </div>`;
 }
@@ -2573,7 +2601,8 @@ async function viewCariler() {
 
 async function viewCariDetay(id) {
   topbar('Cari', { back: true });
-  const ui = state.ui.ekstre ||= { tip: 'Tümü' };
+  const ui = state.ui.ekstre ||= { tip: 'Tümü', grp: 'Tümü' };
+  ui.grp ||= 'Tümü';
   const [[c], eks, mf, acikTk, bekSip, cekler, dvzSip] = await Promise.all([
     api.get('v_cariler', `select=*&id=eq.${id}`),
     api.get('v_cari_ekstre', `select=*&cari_id=eq.${id}&order=tarih.asc,id.asc&limit=5000`),
@@ -2596,6 +2625,9 @@ async function viewCariDetay(id) {
         ${num(c.ithalat_kalan) > 0.005 ? `<div class="stat"><div class="l">İthalattan kalan</div><div class="v" style="color:var(--accent)">${fmtTL(c.ithalat_kalan)}</div><div class="tiny">${c.ithalat_kalan_sayi} sevk edilmiş ithalat siparişi · bakiyeye dahil</div></div>` : ''}
         ${Math.abs(num(c.sevk_bekleyen)) > 0.005 ? `<div class="stat"><div class="l">Sevk bekleyen</div><div class="v" style="color:var(--orange)">${fmtTL(c.sevk_bekleyen)}</div><div class="tiny">${c.sevk_bekleyen_sayi} sipariş · bakiyeye dahil değil${num(c.ithalat_tahsil) > 0.005 ? ` · ithalat tahsilatı ${fmtTL(c.ithalat_tahsil)} düşüldü` : ''}</div></div>` : ''}
       </div>
+      ${c.tip === 'Perakende' ? '' : `<div class="table-wrap" style="margin-top:10px"><table class="tbl grp-tbl"><thead><tr><th>Hesap</th><th class="r">R</th><th class="r">GR</th><th class="r">Toplam</th></tr></thead><tbody>
+        ${GRUPLAR.map((g) => { const k = g.toLowerCase(); return `<tr><td>${grpBadge(g)}</td><td class="r ${balCls(c['bakiye_' + k + '_r'])}">${fmtTL(c['bakiye_' + k + '_r'])}</td><td class="r ${balCls(c['bakiye_' + k + '_gr'])}">${fmtTL(c['bakiye_' + k + '_gr'])}</td><td class="r"><b class="${balCls(c['bakiye_' + k])}">${fmtTL(c['bakiye_' + k])}</b></td></tr>`; }).join('')}
+        </tbody></table></div>`}
       <p class="tiny" style="margin:8px 0 0">Pozitif bakiye: müşteri size borçlu. Negatif: siz müşteriye borçlusunuz. Sevk edilmemiş siparişler sevk edilince bakiyeye girer; önceden alınan ödemeler bakiyede görünür.</p>
       ${riskDurum(c).limit !== null && !riskDurum(c).asim ? `<p class="tiny" style="margin:6px 0 0">Risk limiti ${fmtTL(c.risk_limiti)} · kullanılan %${fmtN(Math.round(riskDurum(c).oran * 100))}</p>` : ''}
     </div>
@@ -2628,6 +2660,7 @@ async function viewCariDetay(id) {
     <div class="list" id="cd-cek">${cekler.map(nakitRow).join('')}</div>` : ''}
     <div class="section-title">Cari ekstre</div>
     <div class="chips" id="c1">${['Tümü', 'R', 'GR'].map((t) => `<button class="chip ${ui.tip === t ? 'on' : ''}" data-t="${t}">${t === 'Tümü' ? 'R + GR' : t + ' hareketleri'}</button>`).join('')}</div>
+    <div class="chips" id="c2">${['Tümü', ...GRUPLAR].map((t) => `<button class="chip ${ui.grp === t ? 'on' : ''}" data-g="${t}">${t === 'Tümü' ? 'GRADDE + LAMA' : t}</button>`).join('')}</div>
     <div class="list" id="eks"></div>
     <div class="section-title">Müşteriye özel fiyatlar <a href="#" id="mf-add">+ Fiyat ekle</a></div>
     <div class="list">${mf.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Müşteri fiyatı</th><th class="r">Liste fiyatı</th><th>Koşul</th><th>Tarih</th><th></th></tr></thead>
@@ -2635,7 +2668,7 @@ async function viewCariDetay(id) {
         <td class="push" style="white-space:nowrap"><button class="icon-btn mf-ed" data-id="${x.id}">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn mf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">Bu müşteri için özel fiyat yok. Siparişte girdiğiniz fiyatlar burada otomatik birikir.</div>'}</div>`;
 
-  $('#b-eks').onclick = () => ekstreGonder(c, eks, ui.tip);
+  $('#b-eks').onclick = () => ekstreGonder(c, eks, ui.tip, ui.grp);
   $('#b-ajn').onclick = async () => { await ajYukle().catch(() => {}); ajDuzenle(null, { onay: { cari_id: c.id } }).catch(fail); };
   // bu cariye bagli acik notlar / hatirlatmalar (kisisel)
   api.get('ajanda', `select=*&cari_id=eq.${c.id}&tamam=is.false&arsiv=is.false&silindi=is.null&order=hatirlat.asc.nullslast&limit=20`).then((ls) => {
@@ -2660,15 +2693,20 @@ async function viewCariDetay(id) {
   $('#b-ard')?.addEventListener('click', (e) => busy(e.currentTarget, async () => { await aranacakKaydet(c, false); toast('Arandı olarak işaretlendi', 'ok'); render(); }).catch(fail));
   bindPlanRows($('#cd-tk'), acikTk, null); if ($('#cd-sip')) bindRows($('#cd-sip')); if ($('#cd-dvz')) bindRows($('#cd-dvz')); bindNakitRows($('#cd-cek'), cekler);
   const dvzNot = (h) => (h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar !== null ? `<div class="tiny">${fmtPB(h.doviz_tutar, h.para_birimi)} × ${fmtN(h.kur)}</div>` : '');
-  const drawEks = () => {
-    const rows = eks.filter((h) => ui.tip === 'Tümü' || h.fatura_tipi === ui.tip);
+  // grup secilince karisik siparisler payina gore bolunmus satirlarla (v_cari_ekstre_grup) gosterilir; yuruyen bakiye grup icinde
+  let eksG = null;
+  const grupVar = c.tip !== 'Perakende' && (Math.abs(num(c.bakiye_lama)) > 0.005 || eks.some((h) => h.hesap_grubu && h.hesap_grubu !== 'GRADDE'));
+  const drawEks = async () => {
+    if (ui.grp !== 'Tümü' && !eksG) { $('#eks').innerHTML = '<div class="empty">Yükleniyor…</div>'; try { eksG = await api.get('v_cari_ekstre_grup', `select=*&cari_id=eq.${c.id}&order=tarih.asc,id.asc&limit=10000`); } catch (er) { eksG = null; ui.grp = 'Tümü'; $$('#c2 .chip').forEach((x) => x.classList.toggle('on', x.dataset.g === 'Tümü')); fail(er); } }
+    const kay = ui.grp === 'Tümü' ? eks : eksG.filter((h) => h.hesap_grubu === ui.grp);
+    const rows = kay.filter((h) => ui.tip === 'Tümü' || h.fatura_tipi === ui.tip);
     const yb = (h) => (ui.tip === 'Tümü' ? h.yuruyen_bakiye : h.yuruyen_bakiye_tip);
     const say = rows.filter((h) => !h.sevk_bekliyor);
     const tb = say.reduce((a, h) => a + num(h.borc), 0), ta = say.reduce((a, h) => a + num(h.alacak), 0);
     $('#eks').innerHTML = rows.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>İşlem</th><th>Belge</th><th class="r">Matrah</th><th class="r">KDV</th><th class="r">Borç</th><th class="r">Alacak</th><th class="r">Bakiye</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows.slice().reverse().map((h) => `<tr class="click" data-hid="${h.id}"${h.sevk_bekliyor ? ' style="opacity:.6"' : ''}>
         <td class="num">${fmtD(h.tarih)}</td>
-        <td>${esc(h.islem)} ${tipBadge(h.fatura_tipi)}${h.sevk_bekliyor ? ` <span class="badge b-orange">${h.ithalat_bekliyor ? 'İthalat siparişi hesabında' : 'Sevk bekliyor'} · bakiyede yok</span>` : h.ithalat_fis ? ` <span class="badge b-blue">İthalat · Fiş ${h.ithalat_fis}</span>` : ''}${h.odeme_sekli ? `<div class="tiny">${esc(h.odeme_sekli)}</div>` : ''}${h.aciklama ? `<div class="tiny">${esc(h.aciklama)}</div>` : ''}<div>${notIk('cari_hareketler', h.id)}</div></td>
+        <td>${esc(h.islem)} ${tipBadge(h.fatura_tipi)}${grupVar || (h.hesap_grubu && h.hesap_grubu !== 'GRADDE') ? ' ' + grpBadge(h.hesap_grubu) : ''}${h.bolunmus ? ` <span class="tiny">payı · fiş toplamı ${fmtTL(num(h.tum_borc) || num(h.tum_alacak))}</span>` : ''}${h.sevk_bekliyor ? ` <span class="badge b-orange">${h.ithalat_bekliyor ? 'İthalat siparişi hesabında' : 'Sevk bekliyor'} · bakiyede yok</span>` : h.ithalat_fis ? ` <span class="badge b-blue">İthalat · Fiş ${h.ithalat_fis}</span>` : ''}${h.odeme_sekli ? `<div class="tiny">${esc(h.odeme_sekli)}</div>` : ''}${h.aciklama ? `<div class="tiny">${esc(h.aciklama)}</div>` : ''}<div>${notIk('cari_hareketler', h.id)}</div></td>
         <td class="small">${h.siparis_id ? `<a href="#/siparis/${h.siparis_id}">${esc(h.belge_no || '')}</a>` : esc(h.belge_no || '')}</td>
         <td class="r small" ${num(h.matrah) ? 'data-l="Matrah"' : ''}>${num(h.matrah) ? fmtTL(h.matrah) : ''}</td><td class="r small" ${num(h.kdv_tutari) ? 'data-l="KDV"' : ''}>${num(h.kdv_tutari) ? fmtTL(h.kdv_tutari) : ''}</td>
         <td class="r" ${num(h.borc) ? 'data-l="Borç"' : ''}>${num(h.borc) ? fmtTL(h.borc) + dvzNot(h) : ''}</td><td class="r" ${num(h.alacak) ? 'data-l="Alacak"' : ''}>${num(h.alacak) ? fmtTL(h.alacak) + dvzNot(h) : ''}</td>
@@ -2687,6 +2725,7 @@ async function viewCariDetay(id) {
     });
   };
   $('#c1').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.tip = b.dataset.t; $$('#c1 .chip').forEach((x) => x.classList.toggle('on', x === b)); drawEks(); };
+  $('#c2').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.grp = b.dataset.g; $$('#c2 .chip').forEach((x) => x.classList.toggle('on', x === b)); drawEks(); };
   drawEks();
   $('#ed').onclick = () => cariForm(c, null, () => { cache.dirty('cariler'); render(); });
   $('#b-tah').onclick = () => tahsilat(c);
@@ -2720,7 +2759,8 @@ function cariHareketDuzenle(h, c) {
     modal({
       title: `${h.islem} · ${fmtD(h.tarih)}`,
       body: `<p style="margin-top:0">Bu kayıt <b>${esc(h.belge_no || 'siparişten')}</b> otomatik oluştu (${esc(h.islem)} · ${fmtTL(num(h.borc) || num(h.alacak))}).</p>
-        <p class="small muted">Tutarı değiştirmek için siparişi düzenleyin; stok ve cari birlikte düzelir. Siparişi tamamen geri almak için siparişi iptal edin.</p>`,
+        <p class="small muted">Tutarı değiştirmek için siparişi düzenleyin; stok ve cari birlikte düzelir. Siparişi tamamen geri almak için siparişi iptal edin.</p>
+        ${h.siparis_id && c.tip !== 'Tedarikçi' ? `<p class="small muted">Hesap grubu ${grpBadge(h.hesap_grubu)} siparişteki ürünlerden gelir${h.hesap_grubu === 'KARMA' ? '; tutar LAMA ve GRADDE arasında ürün tutarları oranında bölünür' : ''}. Değiştirmek için siparişi düzenleyip kalemlerin grubunu değiştirin.</p>` : ''}`,
       foot: `<button class="btn" data-close>Kapat</button>${h.siparis_id ? `<button class="btn primary" id="hd-sip">${icon('order')}Siparişe git</button>` : ''}`,
       onMount: (m) => { $('#hd-sip', m.el)?.addEventListener('click', () => { m.close(); go(`#/siparis/${h.siparis_id}`); }); }
     });
@@ -2733,6 +2773,7 @@ function cariHareketDuzenle(h, c) {
     body: `<div class="field"><label>Cari</label><input class="input" value="${esc(c.unvan)}" readonly style="background:var(--surface-2)"></div>
       <div class="field"><label>Kayıt türü</label><div class="seg" id="hd-is">${(['Alış', 'Ödeme'].includes(h.islem) ? [h.islem] : ['Tahsilat', 'Borç kaydı', 'Alacak kaydı', 'Açılış', 'Düzeltme']).map((x) => `<button type="button" data-v="${x}">${x === 'Açılış' ? 'Açılış bakiyesi' : x}</button>`).join('')}</div></div>
       <div class="field"><label>Hesap</label><div class="seg" id="hd-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+      ${c.tip === 'Tedarikçi' ? '' : grupSecHtml('hd-grp', GRUPLAR.includes(h.hesap_grubu) ? h.hesap_grubu : 'GRADDE')}
       <div class="field" id="hd-yonf"><label>Yön</label><div class="seg" id="hd-yon"><button type="button" data-v="borc">Müşteri bize borçlu</button><button type="button" data-v="alacak">Biz müşteriye borçluyuz</button></div></div>
       ${dovizHtml('hd-dv', pb, pb === 'TRY' ? '' : num(h.kur))}
       <div class="grid2"><div class="field"><label>Tutar (<span id="hd-pbs">${PB[pb]}</span>)</label><input class="input" id="hd-tut" inputmode="decimal" value="${fmtN(tutar0)}"><div class="hint" id="hd-tl"></div></div>
@@ -2755,6 +2796,7 @@ function cariHareketDuzenle(h, c) {
       const dv = bindDoviz(m.el, 'hd-dv', () => tlG());
       const tlG = () => { const d = dv.get(); $('#hd-pbs', m.el).textContent = PB[d.pb]; const t = parseNum($('#hd-tut', m.el).value); $('#hd-tl', m.el).innerHTML = d.pb !== 'TRY' && t > 0 && d.kur > 0 ? `= <b>${fmtTL(t * d.kur)}</b>` : ''; };
       $('#hd-tut', m.el).oninput = tlG; tlG();
+      grupBind($('#hd-grp', m.el));
       $('#hd-ok', m.el).onclick = async (e) => {
         const t0 = parseNum($('#hd-tut', m.el).value);
         if (!(t0 > 0)) return toast('Tutar girin', 'err');
@@ -2765,6 +2807,7 @@ function cariHareketDuzenle(h, c) {
         const patch = { tarih: $('#hd-t', m.el).value || h.tarih, islem: v.is, fatura_tipi: v.tip, borc: yon === 'borc' ? t : 0, alacak: yon === 'alacak' ? t : 0,
           para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t0, odeme_sekli: ['Tahsilat', 'Ödeme'].includes(v.is) ? $('#hd-os', m.el).value : null,
           belge_no: $('#hd-bel', m.el).value.trim() || null, aciklama: $('#hd-ac', m.el).value.trim() || null };
+        if ($('#hd-grp', m.el)) patch.hesap_grubu = grupSec($('#hd-grp', m.el));
         // alis kaydinda matrah / KDV ayni oranda guncellenir
         if (num(h.matrah) && eskiT > 0) { patch.matrah = Math.round(num(h.matrah) * t / eskiT * 100) / 100; patch.kdv_tutari = Math.round((t - patch.matrah) * 100) / 100; }
         try {
@@ -2877,10 +2920,10 @@ function cekBind(root, selId, boxId) {
   return {
     aktif: () => ['Çek', 'Senet'].includes(sel.value),
     check() { if (!this.aktif()) return true; if (!$('[data-c="vade"]', box).value) { toast('Çekin vadesini girin', 'err'); $('[data-c="vade"]', box).focus(); return false; } return true; },
-    async kaydet({ cari_id, unvan, tarih, tutar, pb, kur, tip, hareketId, aciklama }) {
+    async kaydet({ cari_id, unvan, tarih, tutar, pb, kur, tip, grp, hareketId, aciklama }) {
       if (!this.aktif()) return;
       const v = (k) => $(`[data-c="${k}"]`, box).value.trim() || null;
-      await api.insert('nakit_girisleri', [{ tur: sel.value, kaynak: v('banka'), belge_no: v('no'), cari_id, kesideci: v('kes') || unvan || null, alis_tarihi: tarih, vade: v('vade'), tutar, para_birimi: pb, kur: pb === 'TRY' ? null : kur, fatura_tipi: tip, cari_hareket_id: hareketId || null, aciklama: aciklama || null }]);
+      await api.insert('nakit_girisleri', [{ tur: sel.value, kaynak: v('banka'), belge_no: v('no'), cari_id, kesideci: v('kes') || unvan || null, alis_tarihi: tarih, vade: v('vade'), tutar, para_birimi: pb, kur: pb === 'TRY' ? null : kur, fatura_tipi: tip, hesap_grubu: grp || null, cari_hareket_id: hareketId || null, aciklama: aciklama || null }]);
     },
     belge: () => [sel.value, $('[data-c="no"]', box).value.trim()].filter(Boolean).join(' ')
   };
@@ -3090,8 +3133,9 @@ function tahsilat(c = null, siparisId = null) {
   modal({
     title: 'Tahsilat',
     body: `${cariSecField(c)}
-      ${c ? `<p class="small muted" style="margin-top:-4px">Bakiye: R <b>${fmtTL(c.bakiye_r)}</b> · GR <b>${fmtTL(c.bakiye_gr)}</b></p>` : ''}
-      <div class="field"><label>Hangi hesaba?</label><div class="seg" id="t-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+      <p class="small muted" style="margin-top:-4px" id="t-bak">${c ? grupBakTxt(c) : ''}</p>
+      <div class="grid2"><div class="field"><label>Hangi hesaba?</label><div class="seg" id="t-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+        ${grupSecHtml('t-grp', grupOner(c))}</div>
       <div id="t-ds"></div>
       ${dovizHtml('t-dv')}
       <div class="grid2"><div class="field"><label>Tutar (<span id="t-pbs">₺</span>)</label><input class="input" id="t-tut" inputmode="decimal"><div class="hint" id="t-tl"></div></div>
@@ -3107,6 +3151,7 @@ function tahsilat(c = null, siparisId = null) {
       let tip = c && num(c.bakiye_gr) > num(c.bakiye_r) ? 'GR' : 'R';
       const st = () => $$('#t-tip button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === tip));
       st(); $('#t-tip', m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { tip = b.dataset.v; st(); } };
+      grupBind($('#t-grp', m.el));
       const tdv = bindDoviz(m.el, 't-dv', () => tlGoster());
       const tlNow = () => { const d = tdv.get(); const t = parseNum($('#t-tut', m.el).value); return t > 0 ? t * (d.pb === 'TRY' ? 1 : num(d.kur) || 0) : 0; };
       // dovizli sipariste taksitler siparis kuruyla hesapli: odenen dovizin siparis kurundaki karsiligi kadar kapanir
@@ -3167,15 +3212,16 @@ function tahsilat(c = null, siparisId = null) {
         const dvz = dh && dh.tr ? { para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t, siparis_id: dh.o.id } : dh ? { para_birimi: dh.o.para_birimi, kur: Math.round(dh.k * 10000) / 10000, doviz_tutar: Math.round(dh.dv * 100) / 100, siparis_id: dh.o.id } : { para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t };
         try {
           await busy(e.currentTarget, async () => {
-            const [h] = await api.insert('cari_hareketler', [{ tarih, cari_id: sel.id, islem: 'Tahsilat', fatura_tipi: tip, alacak: tl, ...dvz, odeme_sekli: $('#t-os', m.el).value, belge_no: $('#t-bel', m.el).value || (cek.aktif() ? cek.belge() : null), aciklama: $('#t-ac', m.el).value || null }]);
-            await cek.kaydet({ cari_id: sel.id, unvan: sel.unvan, tarih, tutar: t, pb: d.pb, kur: d.kur, tip, hareketId: h?.id, aciklama: $('#t-ac', m.el).value || null });
+            const grp = grupSec($('#t-grp', m.el));
+            const [h] = await api.insert('cari_hareketler', [{ tarih, cari_id: sel.id, islem: 'Tahsilat', fatura_tipi: tip, hesap_grubu: grp, alacak: tl, ...dvz, odeme_sekli: $('#t-os', m.el).value, belge_no: $('#t-bel', m.el).value || (cek.aktif() ? cek.belge() : null), aciklama: $('#t-ac', m.el).value || null }]);
+            await cek.kaydet({ cari_id: sel.id, unvan: sel.unvan, tarih, tutar: t, pb: d.pb, kur: d.kur, tip, grp, hareketId: h?.id, aciklama: $('#t-ac', m.el).value || null });
             if (h?.id && !cek.aktif() && ks.kasa()) { const kh = await kasaIsle(ks.kasa(), { tl, pb: d.pb, tutar: t, tarih, aciklama: `Tahsilat · ${sel.unvan}`, kaynak: 'tahsilat', isaret: 1 }); if (kh) await api.update('cari_hareketler', `id=eq.${h.id}`, { kasa_hareket_id: kh }); ks.hatirla(); }
             if (h?.id) await tk.uygula(h.id, tarih, $('#t-os', m.el).value);
           });
-          m.close(); cache.dirty('cariler'); toast(`${sel.unvan}: ${d.pb !== 'TRY' ? fmtPB(t, d.pb) + ' = ' : ''}${fmtTL(tl)} tahsilat (${tip})${dh ? ` · Fiş ${dh.o.fis_no} borcundan ${dh.tr ? fmtTL(tl) : fmtPB(dvz.doviz_tutar, dh.o.para_birimi)} düşüldü` : ''}`, 'ok'); render();
+          m.close(); cache.dirty('cariler'); toast(`${sel.unvan}: ${d.pb !== 'TRY' ? fmtPB(t, d.pb) + ' = ' : ''}${fmtTL(tl)} tahsilat (${grupSec($('#t-grp', m.el))} · ${tip})${dh ? ` · Fiş ${dh.o.fis_no} borcundan ${dh.tr ? fmtTL(tl) : fmtPB(dvz.doviz_tutar, dh.o.para_birimi)} düşüldü` : ''}`, 'ok'); render();
         } catch (err) { fail(err); }
       };
-      try { await bindCariSec(m, c, (x) => { sel = x; tip = num(x.bakiye_gr) > num(x.bakiye_r) ? 'GR' : 'R'; st(); tk.yukle(); dYukle(); }); } catch (e) { fail(e); }
+      try { await bindCariSec(m, c, (x) => { sel = x; tip = num(x.bakiye_gr) > num(x.bakiye_r) ? 'GR' : 'R'; st(); grupAyarla($('#t-grp', m.el), grupOner(x)); $('#t-bak', m.el).innerHTML = grupBakTxt(x); tk.yukle(); dYukle(); }); } catch (e) { fail(e); }
     }
   });
 }
@@ -3186,20 +3232,21 @@ function acilisBakiye(c = null) {
     title: 'Borç / alacak kaydı',
     body: `${cariSecField(c)}
       <div class="field"><label>Kayıt türü</label><div class="seg" id="a-is" style="flex-wrap:wrap"><button type="button" data-v="Borç kaydı">Borç kaydı</button><button type="button" data-v="Alacak kaydı">Alacak kaydı</button><button type="button" data-v="Açılış">Açılış bakiyesi</button><button type="button" data-v="Düzeltme">Düzeltme</button></div><div class="hint" id="a-ish"></div></div>
-      <div class="field"><label>Hesap</label><div class="seg" id="a-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+      <div class="grid2"><div class="field"><label>Hesap</label><div class="seg" id="a-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+        ${grupSecHtml('a-grp', 'GRADDE')}</div>
       <div class="field" id="a-yonf"><label>Yön</label><div class="seg" id="a-yon"><button type="button" data-v="borc">Müşteri bize borçlu</button><button type="button" data-v="alacak">Biz müşteriye borçluyuz</button></div></div>
       ${dovizHtml('ab-dv')}
       <div class="grid2"><div class="field"><label>Tutar (<span id="ab-pbs">₺</span>)</label><input class="input" id="a-tut" inputmode="decimal"><div class="hint" id="ab-tl"></div></div>
         <div class="field"><label>Tarih</label><input class="input" type="date" id="a-t" value="${today()}"></div></div>
       <div class="field"><label>Açıklama</label><input class="input" id="a-ac" placeholder="Örn. 29.10.2026 itibarıyla devreden bakiye"></div>
-      <p class="tiny">R ve GR bakiyesi olan müşteri için iki ayrı kayıt girin.</p>`,
+      <p class="tiny">R / GR ve GRADDE / LAMA bakiyesi olan müşteri için her hesaba ayrı kayıt girin.</p>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="a-ok">Kaydet</button>`,
     onMount: async (m) => {
       const v = { is: 'Borç kaydı', tip: 'R', yon: 'borc' };
       const IS_H = { 'Borç kaydı': 'Cariyi borçlandırır (bakiye bize borç yönünde artar).', 'Alacak kaydı': 'Cariyi alacaklandırır (bakiye bizim borcumuz yönünde artar).', 'Açılış': 'Devreden bakiye.', 'Düzeltme': 'Hata düzeltme kaydı.' };
       const isUi = () => { const sabit = ['Borç kaydı', 'Alacak kaydı'].includes(v.is); $('#a-yonf', m.el).classList.toggle('hidden', sabit); if (sabit) v.yon = v.is === 'Borç kaydı' ? 'borc' : 'alacak'; $('#a-ish', m.el).textContent = IS_H[v.is] || ''; };
       const seg = (id, k) => { const st = () => { $$(`#${id} button`, m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === v[k])); isUi(); }; st(); $(`#${id}`, m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { v[k] = b.dataset.v; st(); } }; };
-      seg('a-yon', 'yon'); seg('a-is', 'is'); seg('a-tip', 'tip');
+      seg('a-yon', 'yon'); seg('a-is', 'is'); seg('a-tip', 'tip'); grupBind($('#a-grp', m.el));
       const adv2 = bindDoviz(m.el, 'ab-dv', () => tlG());
       const tlG = () => { const d = adv2.get(); $('#ab-pbs', m.el).textContent = PB[d.pb]; const t = parseNum($('#a-tut', m.el).value); $('#ab-tl', m.el).innerHTML = d.pb !== 'TRY' && t > 0 && d.kur > 0 ? `= <b>${fmtTL(t * d.kur)}</b> cariye işlenir` : ''; };
       $('#a-tut', m.el).oninput = tlG;
@@ -3210,7 +3257,7 @@ function acilisBakiye(c = null) {
         const d = adv2.check(); if (!d) return;
         const t = Math.round(t0 * d.kur * 100) / 100;
         try {
-          await busy(e.currentTarget, () => api.insert('cari_hareketler', [{ tarih: $('#a-t', m.el).value || today(), cari_id: sel.id, islem: v.is, fatura_tipi: v.tip, para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t0,
+          await busy(e.currentTarget, () => api.insert('cari_hareketler', [{ tarih: $('#a-t', m.el).value || today(), cari_id: sel.id, islem: v.is, fatura_tipi: v.tip, hesap_grubu: grupSec($('#a-grp', m.el)), para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t0,
             borc: v.yon === 'borc' ? t : 0, alacak: v.yon === 'alacak' ? t : 0, aciklama: $('#a-ac', m.el).value || (v.is === 'Açılış' ? 'Açılış bakiyesi' : null) }]));
           m.close(); cache.dirty('cariler'); toast('Kaydedildi', 'ok'); render();
         } catch (err) { fail(err); }
@@ -9145,7 +9192,8 @@ async function nakitForm(n = null, tur0 = 'Çek') {
       <div class="field"><label>Açıklama</label><input class="input" id="nk-ac" value="${esc(n?.aciklama || '')}" placeholder="${plat() ? 'Örn. 14–20 Ekim satışları hakedişi' : 'İsteğe bağlı'}"></div>
       <div id="nk-cr">${n?.cari_hareket_id ? '<p class="small muted">Bu çek alındığında cariye tahsilat olarak işlendi.</p>' : `
         <label class="check"><input type="checkbox" id="nk-isle"> Cariye tahsilat olarak işle (alış tarihinde)</label>
-        <div class="field" id="nk-tipf" style="display:none;margin-top:6px"><label>Hangi hesaba?</label><div class="seg" id="nk-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+        <div class="grid2" id="nk-tipf" style="display:none;margin-top:6px"><div class="field"><label>Hangi hesaba?</label><div class="seg" id="nk-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+          ${grupSecHtml('nk-grp', grupOner(cari))}</div>
         <p class="tiny">Açılış bakiyesine zaten yansımış eski çekler için işaretlemeyin; yeni aldığınız çekte işaretlerseniz carinin bakiyesi düşer.</p>
         ${taksitHtml('nk-tk')}`}</div>
       ${n ? `<div class="section-title" style="margin:14px 0 8px">Durum</div>
@@ -9168,8 +9216,9 @@ async function nakitForm(n = null, tur0 = 'Çek') {
       E('#nk-tur')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { tur = b.dataset.v; vis(); } });
       E('#nk-isle')?.addEventListener('change', vis);
       E('#nk-tip')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { tip = b.dataset.v; vis(); } });
+      grupBind(E('#nk-grp'));
       picker(E('#nk-cari'), { items: () => cariler.filter((x) => x.aktif), label: (x) => x.unvan, sub: (x) => `${esc(x.kod)} · R ${fmtTL(x.bakiye_r)} · GR ${fmtTL(x.bakiye_gr)}`,
-        onPick: (x) => { cari = x; E('#nk-cari').value = x.unvan; if (!E('#nk-kes').value) E('#nk-kes').value = x.unvan; tip = num(x.bakiye_r) > num(x.bakiye_gr) ? 'R' : 'GR'; vis(); nkTk?.yukle(); } });
+        onPick: (x) => { cari = x; E('#nk-cari').value = x.unvan; if (!E('#nk-kes').value) E('#nk-kes').value = x.unvan; tip = num(x.bakiye_r) > num(x.bakiye_gr) ? 'R' : 'GR'; grupAyarla(E('#nk-grp'), grupOner(x)); vis(); nkTk?.yukle(); } });
       E('#nk-cari').addEventListener('input', () => { if (!E('#nk-cari').value.trim()) { cari = null; vis(); } });
       // isaretlenirse musterinin acik taksitleri gosterilir; cek tutari onlara sayilir
       const nkTk = $('#nk-tk', m.el) ? taksitBind(m.el, 'nk-tk', () => (E('#nk-isle')?.checked && !plat() ? cari : null), () => { const t = parseNum(E('#nk-t').value); const d = dv.get ? dv.get() : { pb: 'TRY', kur: 1 }; return t > 0 ? t * (d.pb === 'TRY' ? 1 : num(d.kur) || 0) : 0; }) : null;
@@ -9189,6 +9238,7 @@ async function nakitForm(n = null, tur0 = 'Çek') {
           vade: E('#nk-v').value, tutar: t, para_birimi: d.pb, kur: d.pb === 'TRY' ? null : d.kur, aciklama: E('#nk-ac').value.trim() || null,
           fatura_tipi: isle ? tip : (n?.fatura_tipi || null)
         };
+        if (isle) row.hesap_grubu = grupSec(E('#nk-grp'));
         try {
           await busy(btn, async () => {
             if (n) {
@@ -9200,7 +9250,7 @@ async function nakitForm(n = null, tur0 = 'Çek') {
             const [r] = await api.insert('nakit_girisleri', [row]);
             if (isle) {
               const tlT = Math.round(t * d.kur * 100) / 100;
-              const [h] = await api.insert('cari_hareketler', [{ tarih: row.alis_tarihi, cari_id: cari.id, islem: 'Tahsilat', fatura_tipi: tip, alacak: tlT, para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t, odeme_sekli: tur, belge_no: [tur, row.belge_no].filter(Boolean).join(' '), aciklama: `${tur} · vade ${fmtD(row.vade)}${row.kaynak ? ' · ' + row.kaynak : ''}` }]);
+              const [h] = await api.insert('cari_hareketler', [{ tarih: row.alis_tarihi, cari_id: cari.id, islem: 'Tahsilat', fatura_tipi: tip, hesap_grubu: row.hesap_grubu || 'GRADDE', alacak: tlT, para_birimi: d.pb, kur: d.kur, doviz_tutar: d.pb === 'TRY' ? null : t, odeme_sekli: tur, belge_no: [tur, row.belge_no].filter(Boolean).join(' '), aciklama: `${tur} · vade ${fmtD(row.vade)}${row.kaynak ? ' · ' + row.kaynak : ''}` }]);
               if (h?.id) await api.update('nakit_girisleri', `id=eq.${r.id}`, { cari_hareket_id: h.id });
               if (h?.id && nkTk) await nkTk.uygula(h.id, row.alis_tarihi, tur);
             }
@@ -9247,7 +9297,7 @@ function nakitDurum(n, durum) {
               if (kh) await api.update('nakit_girisleri', `id=eq.${n.id}`, { kasa_hareket_id: kh }); ks.hatirla();
             }
             if (kars && n.cari_id && $('#nd-b', m.el)?.checked) {
-              await api.insert('cari_hareketler', [{ tarih: today(), cari_id: n.cari_id, islem: 'Düzeltme', fatura_tipi: n.fatura_tipi || 'GR', borc: tl, para_birimi: 'TRY', kur: 1, belge_no: [n.tur, n.belge_no].filter(Boolean).join(' '), aciklama: `Karşılıksız ${n.tur.toLocaleLowerCase('tr-TR')} · vade ${fmtD(n.vade)}` }]);
+              await api.insert('cari_hareketler', [{ tarih: today(), cari_id: n.cari_id, islem: 'Düzeltme', fatura_tipi: n.fatura_tipi || 'GR', hesap_grubu: n.hesap_grubu || 'GRADDE', borc: tl, para_birimi: 'TRY', kur: 1, belge_no: [n.tur, n.belge_no].filter(Boolean).join(' '), aciklama: `Karşılıksız ${n.tur.toLocaleLowerCase('tr-TR')} · vade ${fmtD(n.vade)}` }]);
             }
           });
           m.close(); cache.dirty('cariler'); toast('Kaydedildi', 'ok'); render();
@@ -11013,7 +11063,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.59';
+const APP_V = '3.60';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

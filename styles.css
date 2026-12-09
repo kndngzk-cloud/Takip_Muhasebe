@@ -1085,3 +1085,5 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 .row:has(> .btn-row) > .main-col { flex: 1 1 240px; min-width: 0; }
 .row > .btn-row .btn { flex: 0 1 auto; min-width: 0; }
 @media (max-width: 640px) { .row:has(> .btn-row) > .btn-row { flex-basis: 100%; justify-content: flex-start !important; } .row > .btn-row .btn { flex: 1 1 auto; } }
+/* LAMA / GRADDE grup bakiyeleri tablosu (cari detay) */
+table.grp-tbl th, table.grp-tbl td { padding: 6px 8px; }
