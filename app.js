@@ -11078,7 +11078,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.61';
+const APP_V = '3.62';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
@@ -11088,6 +11088,38 @@ const otoDoldurmaKapat = (el) => {
 };
 ['pointerdown', 'focusin'].forEach((ev) => document.addEventListener(ev, (e) => otoDoldurmaKapat(e.target), true));
 new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType !== 1) return; otoDoldurmaKapat(n); n.querySelectorAll?.('input,textarea').forEach(otoDoldurmaKapat); }))).observe(document.documentElement, { childList: true, subtree: true });
+/* Donma / hata kaydi: tarayicida takilma olursa (ekran saniyelerce yanit vermezse) ya da program yanit vermezken
+   kapatilirsa hangi ekranda ve hangi islemden sonra oldugu istemci_hatalari'na yazilir (sayfa = 'program').
+   Sunucu kayitlarinda gorunmeyen donmalarin yerini bulmak icin. Oturumda en fazla 20 kayit. */
+(() => {
+  const NAB = 'ssc_nabiz';
+  let sonIslem = '', sayac = 0, gorunur = document.visibilityState === 'visible', son = performance.now();
+  const yaz = (v) => { try { localStorage.setItem(NAB, JSON.stringify(v)); } catch { /* */ } };
+  const oku = () => { try { return JSON.parse(localStorage.getItem(NAB) || 'null'); } catch { return null; } };
+  const gonder = (kaynak, mesaj, yigin = '', adres = location.hash) => {
+    if (!state.profil || sayac >= 20) return; sayac++;
+    api.req('POST', 'istemci_hatalari', { prefer: 'return=minimal', body: [{ sayfa: 'program', kaynak, mesaj: String(mesaj).slice(0, 500), yigin: String(yigin || '').slice(0, 2000),
+      ua: navigator.userAgent.slice(0, 300), adres: String(adres || '').slice(0, 300), kullanici: state.profil?.ad || api.session?.user?.email || null }] }).catch(() => {});
+  };
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('button,a,[data-go],.row,.chip,tr,label'); if (!el) return;
+    sonIslem = `${location.hash || '#/'} › ${(el.innerText || el.getAttribute('title') || el.tagName).replace(/\s+/g, ' ').trim().slice(0, 80)}`;
+  }, true);
+  // onceki oturum: ekran yanit vermezken kapatildiysa (gizlenme / kapanma olayi hic calismadi) bir sonraki aciliste bildirilir
+  const onceki = oku();
+  const kontrol = () => { if (!state.profil) return setTimeout(kontrol, 3000); if (onceki && !onceki.temiz && Date.now() - onceki.t < 6 * 3600e3) gonder('kapanma', `Program yanıt vermezken kapatılmış olabilir · son işlem: ${onceki.i || '-'} · sürüm ${onceki.v || '?'}`, '', onceki.h); };
+  setTimeout(kontrol, 3000);
+  setInterval(() => {
+    const s = performance.now(), gec = s - son - 1000; son = s;
+    yaz({ t: Date.now(), h: location.hash, i: sonIslem, v: typeof APP_V !== 'undefined' ? APP_V : '', temiz: !gorunur });
+    if (gorunur && gec > 3000) gonder('donma', `Ekran ${Math.round(gec / 100) / 10} sn yanıt vermedi · son işlem: ${sonIslem || '-'}`);
+  }, 1000);
+  const durum = () => { gorunur = document.visibilityState === 'visible'; son = performance.now(); yaz({ ...(oku() || {}), t: Date.now(), temiz: !gorunur }); };
+  document.addEventListener('visibilitychange', durum);
+  window.addEventListener('pagehide', () => yaz({ ...(oku() || {}), t: Date.now(), temiz: true }));
+  window.addEventListener('error', (e) => gonder('hata', `${e.message || 'Hata'} · son işlem: ${sonIslem || '-'}`, e.error?.stack || `${e.filename || ''}:${e.lineno || ''}`));
+  window.addEventListener('unhandledrejection', (e) => { const r = e.reason; if (r?.name === 'AbortError') return; gonder('hata', `${r?.message || String(r)} · son işlem: ${sonIslem || '-'}`, r?.stack || ''); });
+})();
 // elle yenileme: yeni surum varsa uygulamayi yeniler, yoksa verileri bastan ceker
 async function yenile(btn) {
   btn?.classList.add('donuyor');
