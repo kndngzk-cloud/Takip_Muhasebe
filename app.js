@@ -5236,7 +5236,7 @@ const MASRAF_DAHIL = Object.fromEntries(MASRAF_KAT.map((k) => [k, k !== 'İthala
 const MASRAF_DAGITIM = Object.fromEntries(MASRAF_KAT.map((k) => [k, ['Navlun', 'Sigorta', 'Gümrük vergisi', 'İthalat KDV'].includes(k) ? 'Değer' : 'Adet']));
 const GENEL_KAT = ['Verilen çek', 'Tedarikçi', 'Kira', 'Maaş', 'Vergi / SGK', 'Kredi', 'Fatura / abonelik', 'Diğer'];
 const MASRAF_TETIK = { 'Navlun': 'Limanda', 'Sigorta': 'Yüklendi', 'Gümrük vergisi': 'Limanda', 'İthalat KDV': 'Limanda' };
-const TR_GIDER = [['Liman', 'Liman'], ['Ardiye', 'Ardiye'], ['Müşavirlik', 'Müşavirlik'], ['İç nakliye', 'İç nakliye'], ['TSE / test', 'TSE / test'], ['Diğer', 'Damga / diğer']];
+const TR_GIDER = [['Liman', 'Liman'], ['Ardiye', 'Ardiye'], ['Müşavirlik', 'Müşavirlik'], ['İç nakliye', 'İç nakliye'], ['TSE / test', 'TSE / test'], ['Diğer', 'Diğer']]; // beyanname damga vergisi gumruk vergisine otomatik eklenir; buraya ayrica girilirse maliyete iki kez girer
 const PLAN_SABLON = {
   '30-70g35': [[30, 'Sipariş', 'Ön ödeme %30'], [70, 'Sipariş', 'Bakiye %70 (35. gün)', 35]],
   '30-30-40': [[30, 'Sipariş', 'Ön ödeme %30'], [30, 'Üretim Bitti', 'Üretim bitince %30'], [40, 'Limanda', 'Limana varınca %40']],
@@ -5539,7 +5539,8 @@ function odemeYap(p) {
               if (khId) await api.update('odeme_plani', `id=eq.${p.id}`, { kasa_hareket_id: khId });
               if (khId && chId) await api.update('cari_hareketler', `id=eq.${chId}`, { kasa_hareket_id: khId });
             } else {
-              await api.update('odeme_plani', `id=eq.${p.id}`, { odendi: true, odeme_tarihi: tarih, odenen_kur: dvz ? k : null, odeme_sekli: os, cari_hareket_id: chId, kasa_hareket_id: khId });
+              // yuzdeli taksit odenince tutari sabitlenir: siparise sonradan kalem eklenirse odenmis tutar degismez
+              await api.update('odeme_plani', `id=eq.${p.id}`, { ...(p.yuzde !== null && p.yuzde !== undefined && !tah ? { tutar: Math.round(num(p.tutar_hesap) * 100) / 100, yuzde: null } : {}), odendi: true, odeme_tarihi: tarih, odenen_kur: dvz ? k : null, odeme_sekli: os, cari_hareket_id: chId, kasa_hareket_id: khId });
               if (khId && chId) await api.update('cari_hareketler', `id=eq.${chId}`, { kasa_hareket_id: khId });
             }
             if (dvz) kurHatirla(p.para_birimi, k);
@@ -7576,7 +7577,7 @@ function beyanEkCif(kal, ctx) {
 
 /* KDV matrahina tescil oncesi masraflar da girer (KDVK md. 21/c: liman, ardiye, gumruk masrafi, musavirlik). Ic nakliye (tescil sonrasi) girmez.
    Bu masraflarin KDV'si indirilebilir; maliyete eklenmez, sadece odenecek ithalat KDV'sini artirir. Kalemlere gumruk kiymeti oraninda dagitilir. */
-const KDV_MATRAH_KAT = ['Liman', 'Ardiye', 'Gümrük masrafı', 'Müşavirlik'];
+const KDV_MATRAH_KAT = ['Liman', 'Ardiye', 'Gümrük masrafı', 'Müşavirlik', 'TSE / test'];
 const kdvMatrahPlan = (plan, kur) => plan.filter((p) => KDV_MATRAH_KAT.includes(p.kategori) && p.kaynak !== 'vergi')
   .reduce((a, p) => a + (p.para_birimi === 'TRY' ? num(p.tutar_hesap) : num(p.tutar_hesap) * (num(p.kur) || guncelKur(p.para_birimi) || num(kur))), 0);
 function kdvEkDagit(rs, ekTL, kur) {
@@ -7641,7 +7642,7 @@ async function vergiHesapla(c, kal, plan, kur0) {
         <div class="field" id="vh-df" style="display:none"><label>Tarih</label><input class="input" type="date" id="vh-d" value="${e0?.vade_tarihi || ''}"></div>
       </div>
       <div class="grid3">
-        <div class="field"><label>KDV matrahına eklenen masraflar (₺)</label><input class="input" id="vh-ke" inputmode="decimal" value="${ekV ? fmtN(Math.round(ekV * 100) / 100) : ''}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik. Planda: ${fmtTL(ekPlan)}${vd0?.kdv_ek_elle !== null && vd0?.kdv_ek_elle !== undefined ? ' · elle girildi' : ''}. İç nakliye girmez. KDV’si indirilebilir, maliyete eklenmez.</div></div>
+        <div class="field"><label>KDV matrahına eklenen masraflar (₺)</label><input class="input" id="vh-ke" inputmode="decimal" value="${ekV ? fmtN(Math.round(ekV * 100) / 100) : ''}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik, TSE / test. Planda: ${fmtTL(ekPlan)}${vd0?.kdv_ek_elle !== null && vd0?.kdv_ek_elle !== undefined ? ' · elle girildi' : ''}. İç nakliye girmez. KDV’si indirilebilir, maliyete eklenmez.</div></div>
         <div class="field"><label>Damga vergisi (₺)</label><input class="input" id="vh-dv" inputmode="decimal" value="${fmtN(damgaVars(vd0, R))}"><div class="hint">Beyanname başına sabit tutar; gümrük vergisiyle birlikte ödenir ve maliyete eklenir. Beyannamedeki tutarı girin. Varsayılan Ayarlar › İthalat’tan.</div></div>
       </div>
       ${!plan.some((p) => ['Navlun', 'Sigorta'].includes(p.kategori)) ? `<label class="check" style="margin-top:-4px"><input type="checkbox" id="vh-nsk" checked> Navlun ve sigortayı bu siparişe masraf olarak da ekle (ürün maliyetine değere göre dağıtılır)</label>` : ''}
@@ -7859,7 +7860,7 @@ async function viewVergiSim() {
         <div class="field"><label>Sigorta ($)</label><input class="input" id="vs-sig" inputmode="decimal" value="${v(S.sigorta)}"></div>
         <div class="field"><label>Türkiye giderleri (₺)</label><input class="input" id="vs-mas" inputmode="decimal" value="${v(S.masraf)}"><div class="hint">Müşavirlik, ardiye, iç nakliye, liman toplamı · adede göre dağıtılır</div></div>
       </div>
-      <div class="grid3"><div class="field"><label>KDV matrahına giren gider (₺)</label><input class="input" id="vs-masK" inputmode="decimal" value="${v(S.masrafK)}" placeholder="${v(S.masraf) || '0'}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik. İç nakliye girmez. Boşsa Türkiye giderlerinin tamamı alınır. Sadece ithalat KDV’sini artırır (indirilebilir), maliyeti değiştirmez.</div></div></div>
+      <div class="grid3"><div class="field"><label>KDV matrahına giren gider (₺)</label><input class="input" id="vs-masK" inputmode="decimal" value="${v(S.masrafK)}" placeholder="${v(S.masraf) || '0'}"><div class="hint">Tescilden önce ödenen liman, ardiye, gümrük masrafı, müşavirlik, TSE / test. İç nakliye girmez. Boşsa Türkiye giderlerinin tamamı alınır. Sadece ithalat KDV’sini artırır (indirilebilir), maliyeti değiştirmez.</div></div></div>
       <div class="section-title" style="margin:4px 0 8px">Ağırlık referansı <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· diğer eviyelerin ağırlığı buna oranlanır</span></div>
       <div class="grid3">
         <div class="field"><label>İç ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-ren" inputmode="decimal" value="${v(S.ref.en)}"><span>×</span><input class="input" id="vs-rboy" inputmode="decimal" value="${v(S.ref.boy)}"></div></div>
@@ -11078,7 +11079,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.62';
+const APP_V = '3.63';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
