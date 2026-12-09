@@ -5978,7 +5978,7 @@ async function viewCinDetay(id) {
   $('#pm-add')?.addEventListener('click', (e) => { e.preventDefault(); planForm(null, ctxM); });
   $('#b-vergi')?.addEventListener('click', () => vergiHesapla(c, kal, plan, kur));
   $('#b-vergi2')?.addEventListener('click', () => vergiHesapla(c, kal, plan, kur));
-  $('#b-trg')?.addEventListener('click', () => trGiderleri(c, kal, mas.length));
+  $('#b-trg')?.addEventListener('click', () => trGiderleri(c, kal, mas.length, mas));
   $$('#steps .step').forEach((el) => el.onclick = () => {
     if (iptal) return;
     const a = el.dataset.a;
@@ -8246,19 +8246,32 @@ async function vergiOtomatik(cid) {
 }
 
 /* ---------- Turkiye giderleri (konteyner basina, adede gore dagitilir) ---------- */
-function trGiderleri(c, kal, sira) {
+/* Siparisde bu giderler zaten varsa form onlari gosterir ve kaydedince GUNCELLER (yeniden eklemez: mukerrer masraf olusmasin).
+   Odenmis giderlere dokunulmaz; bos birakilan odenmemis gider silinir. Gider yoksa son girilen tutarlar onerilir. */
+function trGiderleri(c, kal, sira, mas = []) {
   let son = {}; try { son = JSON.parse(localStorage.getItem('ssc_trg') || '{}'); } catch {}
   const adet = kal.reduce((a, k) => a + num(k.miktar) - num(k.devreden), 0);
+  const TRK = [...TR_GIDER.map(([k]) => k), 'Paketleme'];
+  // sadece bu formun ekledigi satirlar (aciklama = etiket); elle eklenen diger masraflara dokunulmaz
+  const etk = Object.fromEntries(TR_GIDER.map(([k, l]) => [k, l]));
+  const bizim = (p) => p.kaynak !== 'vergi' && TRK.includes(p.kategori) && (p.kategori === 'Paketleme' ? /^Paketleme /.test(p.aciklama || '') : (p.aciklama || '') === etk[p.kategori] || (p.kategori === 'Diğer' && p.aciklama === 'Damga / diğer'));
+  const var0 = mas.filter(bizim).sort((a, b) => a.id - b.id);
+  const acik = (k) => var0.filter((p) => p.kategori === k && !p.odendi).reverse(), odenen = (k) => var0.filter((p) => p.kategori === k && p.odendi); // acik: en yeni once
+  const mevcut = var0.length > 0;
+  const deger = (k, l) => { if (!mevcut) return son[l] || 0; const r = acik(k)[0]; return r ? num(r.tutar_hesap ?? r.tutar) : 0; };
+  const pk0 = mevcut ? (() => { const r = acik('Paketleme')[0]; const t = r ? num(r.tutar_hesap ?? r.tutar) : 0; return t && adet ? Math.round(t / adet * 100) / 100 : 0; })() : num(son.pk);
+  const ilk = var0.find((p) => !p.odendi) || var0[0];
+  const odNot = (k) => { const o = odenen(k), a = acik(k); return (a.length > 1 ? `<div class="hint" style="color:var(--orange)">${a.length} mükerrer kayıt var (${a.map((p) => fmtTL(num(p.tutar_hesap ?? p.tutar))).join(' + ')}); kaydedince tek kayda iner</div>` : '') + (o.length ? `<div class="hint">Ödenen ${fmtTL(o.reduce((x, p) => x + num(p.tutar_hesap ?? p.tutar), 0))} ayrıca duruyor</div>` : ''); };
   modal({
-    title: 'Türkiye giderleri',
-    body: `<p class="small muted" style="margin-top:0">KDV hariç tutarları girin; ürünlere <b>adede göre</b> dağıtılır (toplam ${fmtN(adet)} adet). Boş bırakılanlar eklenmez. Son girdiğiniz tutarlar hatırlanır.</p>
-      <div class="grid3">${TR_GIDER.map(([k, l], i) => `<div class="field"><label>${l} (₺)</label><input class="input tg" data-i="${i}" inputmode="decimal" value="${son[l] ? fmtN(son[l]) : ''}"></div>`).join('')}
-        <div class="field"><label>Paketleme (₺ / adet)</label><input class="input" id="tg-pk" inputmode="decimal" value="${son.pk ? fmtN(son.pk) : ''}"><div class="hint">Kolisiz ürün için koli + işçilik</div></div></div>
-      <div class="grid2"><div class="field"><label>Ödeme zamanı</label><select class="input" id="tg-tk">${['Limanda', 'Teslim Alındı', 'Yüklendi', 'Tarih'].map((t) => `<option value="${t}" ${t === 'Yüklendi' ? 'selected' : ''}>${TETIK[t]}</option>`).join('')}</select></div>
-        <div class="field" id="tg-gf"><label>Kaç gün sonra</label><input class="input" id="tg-g" inputmode="numeric" value="50"></div>
-        <div class="field" id="tg-df" style="display:none"><label>Tarih</label><input class="input" type="date" id="tg-d"></div></div>
+    title: mevcut ? 'Türkiye giderlerini düzenle' : 'Türkiye giderleri',
+    body: `<p class="small muted" style="margin-top:0">KDV hariç tutarları girin; ürünlere <b>adede göre</b> dağıtılır (toplam ${fmtN(adet)} adet). ${mevcut ? '<b>Bu siparişte giderler zaten var:</b> değiştirdiğiniz tutarlar güncellenir, yeniden eklenmez. Boş bıraktığınız (ödenmemiş) gider silinir.' : 'Boş bırakılanlar eklenmez. Son girdiğiniz tutarlar hatırlanır.'}</p>
+      <div class="grid3">${TR_GIDER.map(([k, l], i) => { const v = deger(k, l); return `<div class="field"><label>${l} (₺)</label><input class="input tg" data-i="${i}" inputmode="decimal" value="${v ? fmtN(v) : ''}">${mevcut ? odNot(k) : ''}</div>`; }).join('')}
+        <div class="field"><label>Paketleme (₺ / adet)</label><input class="input" id="tg-pk" inputmode="decimal" value="${pk0 ? fmtN(pk0) : ''}"><div class="hint">Kolisiz ürün için koli + işçilik</div></div></div>
+      <div class="grid2"><div class="field"><label>Ödeme zamanı</label><select class="input" id="tg-tk">${['Limanda', 'Teslim Alındı', 'Yüklendi', 'Tarih'].map((t) => `<option value="${t}" ${t === (ilk?.tetik || 'Yüklendi') ? 'selected' : ''}>${TETIK[t]}</option>`).join('')}</select></div>
+        <div class="field" id="tg-gf"><label>Kaç gün sonra</label><input class="input" id="tg-g" inputmode="numeric" value="${ilk ? num(ilk.gun_sonra) : 50}"></div>
+        <div class="field" id="tg-df" style="display:none"><label>Tarih</label><input class="input" type="date" id="tg-d" value="${esc(ilk?.vade_tarihi || '')}"></div></div>
       <div class="totals" id="tg-tot"></div>`,
-    foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="tg-ok">Ekle</button>`,
+    foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="tg-ok">${mevcut ? 'Kaydet' : 'Ekle'}</button>`,
     onMount: (m) => {
       const E = (s) => $(s, m.el);
       const top = () => {
@@ -8275,11 +8288,23 @@ function trGiderleri(c, kal, sira) {
         $$('.tg', m.el).forEach((i) => { const v = parseNum(i.value); const [k, l] = TR_GIDER[+i.dataset.i]; if (v > 0) { rows.push({ ...ortak, kategori: k, aciklama: l, tutar: v, sira: sira + rows.length }); kayit[l] = v; } });
         const pk = parseNum(E('#tg-pk').value);
         if (pk > 0) { rows.push({ ...ortak, kategori: 'Paketleme', aciklama: `Paketleme ${fmtN(pk)} ₺/adet × ${fmtN(adet)}`, tutar: Math.round(pk * adet * 100) / 100, sira: sira + rows.length }); kayit.pk = pk; }
-        if (!rows.length) return toast('En az bir tutar girin', 'err');
+        if (!rows.length && !mevcut) return toast('En az bir tutar girin', 'err');
         try {
-          await busy(e.currentTarget, () => api.insert('odeme_plani', rows));
+          let ekl = 0, gun = 0, sil = 0;
+          await busy(e.currentTarget, async () => {
+            if (!mevcut) { await api.insert('odeme_plani', rows); ekl = rows.length; return; }
+            // her kategori icin: ilk odenmemis satir guncellenir, fazlasi (mukerrer) silinir; yoksa eklenir
+            for (const k of TRK) {
+              const r = rows.find((x) => x.kategori === k), ac = acik(k);
+              if (r && ac.length) { const { sira: _s, ...g } = r; await api.update('odeme_plani', `id=eq.${ac[0].id}`, g); gun++; }
+              else if (r) { await api.insert('odeme_plani', [{ ...r, sira: sira + ekl }]); ekl++; }
+              const fazla = r ? ac.slice(1) : ac;
+              for (const p of fazla) { await api.del('odeme_plani', `id=eq.${p.id}`); sil++; }
+            }
+          });
           try { localStorage.setItem('ssc_trg', JSON.stringify(kayit)); } catch {}
-          m.close(); cache.dirty('urunler'); toast(`${rows.length} gider eklendi`, 'ok'); render();
+          m.close(); cache.dirty('urunler');
+          toast(mevcut ? [gun && `${gun} gider güncellendi`, ekl && `${ekl} eklendi`, sil && `${sil} silindi`].filter(Boolean).join(' · ') || 'Değişiklik yok' : `${ekl} gider eklendi`, 'ok'); render();
         } catch (err) { fail(err); }
       };
     }
