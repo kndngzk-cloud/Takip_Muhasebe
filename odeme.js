@@ -78,7 +78,7 @@
       <div class="bolum">
         <div class="etiket">Ödeme yapan cari hesap</div>
         <div class="unvan">${esc(b.unvan)}</div>
-        ${borc !== null ? `<div class="bakiye"><span>${borc > 0.005 ? 'Güncel borç bakiyeniz' : borc < -0.005 ? 'Alacak bakiyeniz' : 'Güncel bakiyeniz'}</span><b>${tl(Math.abs(borc))}</b></div>` : ''}
+        ${borc !== null ? `<div class="bakiye"><span>${b.grup ? esc(b.grup) + ' hesabı · ' : ''}${borc > 0.005 ? 'Güncel borç bakiyeniz' : borc < -0.005 ? 'Alacak bakiyeniz' : 'Güncel bakiyeniz'}</span><b>${tl(Math.abs(borc))}</b></div>` : ''}
         ${bek > 0.005 ? `<div class="bakiye bekleyen"><span>Sevk bekleyen sipariş tutarı</span><b>${tl(bek)}</b></div>
           <div class="bek-liste">${b.bekleyen.siparisler.map((x) => `<div><span>${x.fis ? `Sipariş no ${esc(x.fis)}` : 'Sipariş'}${x.tarih ? ` · ${esc(tarihYaz(x.tarih))}` : ''}</span><span>${tl(x.tutar)}</span></div>`).join('')}</div>
           <div class="not" style="margin-top:8px">Bu siparişler henüz sevk edilmediği için bakiyenize eklenmedi. Ön ödeme yapabilirsiniz; ödemeniz cari hesabınıza işlenir.</div>` : ''}

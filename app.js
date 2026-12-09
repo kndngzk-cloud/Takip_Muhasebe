@@ -3014,7 +3014,7 @@ async function odemeLinkleri(c) {
     return `<div class="row ol-satir" style="align-items:flex-start;gap:10px">
       <div class="main-col">
         ${l.ad ? `<div class="t" style="margin-bottom:4px"><b>${esc(l.ad)}</b></div>` : ''}
-        <div class="t">${tipBadge(l.fatura_tipi)} ${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : l.komisyon === 'Cariden' ? 'b-purple' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : l.komisyon === 'Cariden' ? 'bizden, cariden düşülür' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
+        <div class="t">${tipBadge(l.fatura_tipi)} ${l.hesap_grubu === 'LAMA' ? grpBadge('LAMA') + ' ' : ''}${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : l.komisyon === 'Cariden' ? 'b-purple' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : l.komisyon === 'Cariden' ? 'bizden, cariden düşülür' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
         <div class="st">${fmtD(l.olusturma)} oluşturuldu${l.bakiye_goster ? ' · bakiye görünür' : ' · bakiye gizli'}${od.length ? ` · <b>${od.length} ödeme, ${fmtTL(top)}</b>` : ' · henüz ödeme yok'}</div>
         ${l.aciklama ? `<div class="tiny">${esc(l.aciklama)}</div>` : ''}
       </div>
@@ -3036,6 +3036,7 @@ async function odemeLinkleri(c) {
         <div class="grid2">
           <div class="field"><label>Düşülecek hesap</label><div class="seg" id="ol-tip"><button type="button" data-v="R" class="${tip0 === 'R' ? 'on r' : ''}">R</button><button type="button" data-v="GR" class="${tip0 === 'GR' ? 'on gr' : ''}">GR</button></div>
             <div class="hint">R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)}</div></div>
+          ${grupSecHtml('ol-grp', grupOner(c), 'Hesap grubu')}
           <div class="field"><label>En fazla taksit</label><select class="input" id="ol-tk">${Array.from({ length: 12 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n === 1 ? 'Tek çekim' : `${n} taksite kadar`}</option>`).join('')}</select></div>
         </div>
         <div class="field"><label>Komisyonu kim öder?</label><div class="seg" id="ol-km"><button type="button" data-v="Firma" class="on">Biz öderiz</button><button type="button" data-v="Cariden">Biz öderiz, cariden düş</button><button type="button" data-v="Müşteri">Müşteri öder</button></div>
@@ -3050,7 +3051,7 @@ async function odemeLinkleri(c) {
     foot: '<button class="btn" data-close>Kapat</button>',
     onMount: (m) => {
       const seg = (id) => { const el = $(id, m.el); el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('button', el).forEach((x) => x.classList.toggle('on', x === b)); if (id === '#ol-tip') $$('button', el).forEach((x) => { x.classList.toggle('r', x.classList.contains('on') && x.dataset.v === 'R'); x.classList.toggle('gr', x.classList.contains('on') && x.dataset.v === 'GR'); }); }; };
-      seg('#ol-tip'); seg('#ol-km');
+      seg('#ol-tip'); seg('#ol-km'); grupBind($('#ol-grp', m.el));
       const oranlar = () => state.ayarlar?.odeme_link?.oranlar || {};
       const kh = () => {
         const km = $('#ol-km button.on', m.el)?.dataset.v, n = +$('#ol-tk', m.el).value;
@@ -3066,7 +3067,7 @@ async function odemeLinkleri(c) {
       const kopyala = async (l) => { try { await navigator.clipboard.writeText(odemeLinkUrl(l.token)); toast('Link kopyalandı', 'ok'); } catch { toast(odemeLinkUrl(l.token)); } };
       $('#ol-yeni', m.el).onclick = (e) => busy(e.currentTarget, async () => {
         const [l] = await api.insert('odeme_linkleri', {
-          cari_id: c.id, fatura_tipi: $('#ol-tip button.on', m.el)?.dataset.v || 'R', max_taksit: +$('#ol-tk', m.el).value || 1, komisyon: $('#ol-km button.on', m.el)?.dataset.v || 'Firma',
+          cari_id: c.id, fatura_tipi: $('#ol-tip button.on', m.el)?.dataset.v || 'R', hesap_grubu: grupSec($('#ol-grp', m.el)), max_taksit: +$('#ol-tk', m.el).value || 1, komisyon: $('#ol-km button.on', m.el)?.dataset.v || 'Firma',
           bakiye_goster: $('#ol-bk', m.el).checked, ad: $('#ol-ad', m.el).value.trim() || null, aciklama: $('#ol-ac', m.el).value.trim() || null
         });
         m.close(); await odemeLinkleri(c);

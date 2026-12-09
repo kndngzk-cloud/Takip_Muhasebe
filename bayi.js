@@ -1,6 +1,7 @@
 // B2B BAYİ PORTALI (bayi.html): musteri kendi kullanici adi + sifresiyle girer.
 // Yonetici her kullanici icin neleri yapabilecegini secer (siparis, cari ekstre, kartla odeme...).
 // Musteri R/GR ayrimi gormez: portal siparisleri ve odemeleri arka planda GR hesabina islenir.
+// LAMA / GRADDE: urun gruplari ayri hesaplardir; LAMA hareketi olan musteri iki hesabi ayri gorur, odemede hangi hesabi odedigini secer.
 // Fiyatlar musteriye ozel fiyattir; musteri degistiremez (sunucu fiyati kendisi hesaplar). Tum islemler b2b edge function'indan gecer.
 (() => {
   const FN = `${window.APP_CONFIG.url}/functions/v1/b2b`;
@@ -345,21 +346,26 @@
   }
 
   /* ---------- Cari hesap (ekstre) ---------- */
+  let hesapGrup = 'GRADDE';
+  const ikiHesap = () => !!bilgi?.lama_var;
   async function hesapCiz() {
     const y = bilgi.yetkiler;
     const no = cizNo; yukleniyor();
     let d;
-    try { d = await cagir({ islem: 'ekstre' }); } catch (e) { return eski(no) || hataGoster(e); }
+    try { d = await cagir(ikiHesap() ? { islem: 'ekstre', grup: hesapGrup } : { islem: 'ekstre' }); } catch (e) { return eski(no) || hataGoster(e); }
     if (eski(no)) return;
     const h = d.hareketler, say = h.filter((x) => !x.bekliyor);
     const tb = r2(say.reduce((a, x) => a + x.borc, 0)), ta = r2(say.reduce((a, x) => a + x.alacak, 0));
     const bk = d.bakiye, bkY = bk > 0.005 ? 'Borcunuz' : bk < -0.005 ? 'Alacağınız' : 'Hesap kapalı';
     const dvz = (x) => (x.doviz ? `<div class="tiny">${pbF(x.doviz.tutar, x.doviz.pb)} × ${nfN.format(x.doviz.kur)}</div>` : '');
+    const g = bilgi.gruplar || {};
+    const gKart = (k) => { const v = Number(g[k]) || 0; return `<button type="button" class="kpi ${k === hesapGrup ? 'on' : ''}" data-grp="${k}" style="text-align:left;cursor:pointer;font:inherit;${k === hesapGrup ? 'outline:2px solid var(--accent)' : ''}"><div class="l">${k} hesabı</div><div class="v num" style="font-size:18px">${tl(Math.abs(v))}</div><div class="s">${v > 0.005 ? 'borcunuz' : v < -0.005 ? 'alacağınız' : 'borç yok'}</div></button>`; };
     $('#view').innerHTML = `
-      <div class="print-only"><h2 style="margin:0">${esc(bilgi.cari.unvan)} · Cari hesap ekstresi</h2><p class="small">${esc(bilgi.firma)} · ${new Date().toLocaleDateString('tr-TR')}</p></div>
-      <div class="kpis"><div class="kpi ${bk > 0.005 ? 'orange' : 'green'}"><div class="l">${bkY}</div><div class="v num">${tl(Math.abs(bk))}</div><div class="s">Cari hesap bakiyesi</div></div>
+      <div class="print-only"><h2 style="margin:0">${esc(bilgi.cari.unvan)} · ${ikiHesap() ? hesapGrup + ' hesabı ' : 'Cari hesap '}ekstresi</h2><p class="small">${esc(bilgi.firma)} · ${new Date().toLocaleDateString('tr-TR')}</p></div>
+      ${ikiHesap() ? `<div class="kpis no-print" id="e-grp">${['GRADDE', 'LAMA'].map(gKart).join('')}</div><p class="tiny no-print" style="margin:-4px 4px 8px">İki ayrı hesabınız var. Hareketlerini görmek istediğiniz hesaba dokunun.</p>` : ''}
+      <div class="kpis"><div class="kpi ${bk > 0.005 ? 'orange' : 'green'}"><div class="l">${bkY}</div><div class="v num">${tl(Math.abs(bk))}</div><div class="s">${ikiHesap() ? hesapGrup + ' hesabı bakiyesi' : 'Cari hesap bakiyesi'}</div></div>
         <div class="kpi"><div class="l">Toplam borç / ödeme</div><div class="v num" style="font-size:16px">${tl(tb)} / ${tl(ta)}</div><div class="s">${say.length} hareket</div></div></div>
-      <div class="btn-row no-print" style="margin-bottom:8px">${y.kart_odeme ? `<button class="btn green" id="e-ode">${ik('kart')}Kartla öde</button>` : ''}<button class="btn" id="e-yaz">${ik('yaz')}Yazdır / PDF</button></div>
+      <div class="btn-row no-print" style="margin-bottom:8px">${y.kart_odeme ? `<button class="btn green" id="e-ode">${ik('kart')}${ikiHesap() ? hesapGrup + ' hesabını kartla öde' : 'Kartla öde'}</button>` : ''}<button class="btn" id="e-yaz">${ik('yaz')}Yazdır / PDF</button></div>
       <div class="list">${h.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>İşlem</th><th>Belge</th><th class="r">Borç</th><th class="r">Ödeme</th><th class="r">Bakiye</th></tr></thead>
         <tbody>${h.slice().reverse().map((x) => `<tr${x.bekliyor ? ' style="opacity:.6"' : ''}>
           <td class="num">${fmtD(x.tarih)}</td>
@@ -370,7 +376,8 @@
         <tfoot><tr><td colspan="3" class="r"><b>Toplam</b></td><td class="r" data-l="Borç">${tl(tb)}</td><td class="r" data-l="Ödeme">${tl(ta)}</td><td class="r push" data-l="Bakiye">${tl(tb - ta)}</td></tr></tfoot></table></div>` : '<div class="empty">Hareket yok.</div>'}</div>
       <p class="tiny no-print" style="margin:0 4px">Pozitif bakiye size ait borcu gösterir. Sevk edilmemiş siparişler sevk edilince bakiyeye girer.</p>`;
     $('#e-yaz').onclick = () => window.print();
-    $('#e-ode')?.addEventListener('click', (ev) => odemeAc(ev));
+    $('#e-ode')?.addEventListener('click', (ev) => odemeAc(ev, ikiHesap() ? hesapGrup : 'GRADDE'));
+    $$('#e-grp [data-grp]').forEach((b) => (b.onclick = () => { if (b.dataset.grp === hesapGrup) return; hesapGrup = b.dataset.grp; cizNo++; hesapCiz(); }));
   }
 
   /* ---------- Ödeme (PayTR, odeme.html) ---------- */
@@ -406,11 +413,11 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') odemeKontrol(); });
   window.addEventListener('pageshow', () => odemeKontrol());
-  async function odemeAc(e) {
+  async function odemeAc(e, grup = 'GRADDE') {
     const b = e?.currentTarget; if (b) b.disabled = true;
     const w = window.open('', '_blank');
     try {
-      const r = await cagir({ islem: 'odeme' });
+      const r = await cagir({ islem: 'odeme', grup });
       odBekYaz({ ts: Date.now(), goruldu: (makbuzVeri?.makbuzlar || []).map((x) => x.no) });
       const url = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}odeme#${r.token}`; if (w) w.location = url; else location.href = url;
     }
@@ -419,15 +426,20 @@
   }
   async function odemeCiz() {
     const y = bilgi.yetkiler, v = bilgi.bakiye, no = cizNo;
-    const bk = v === null || v === undefined ? '' : `<div class="l">Cari hesap · ${v > 0.005 ? 'borcunuz' : v < -0.005 ? 'alacağınız' : 'borç yok'}</div><div class="v">${tl(Math.abs(v))}</div>`;
+    const bkY = (ad, x) => (x === null || x === undefined ? '' : `<div class="l">${ad} · ${x > 0.005 ? 'borcunuz' : x < -0.005 ? 'alacağınız' : 'borç yok'}</div><div class="v">${tl(Math.abs(x))}</div>`);
+    const bk = bkY('Cari hesap', v);
+    const odBtn = (grup, yazi) => `<button class="btn green" data-ode="${grup}" style="width:100%;margin-top:8px;font-size:16px;padding:12px">${ik('kart')} ${yazi}</button>`;
+    const kutular = ikiHesap()
+      ? ['GRADDE', 'LAMA'].map((k) => `<div class="stat" style="margin-bottom:10px">${bkY(k + ' hesabı', bilgi.gruplar ? bilgi.gruplar[k] : null)}${odBtn(k, k + ' hesabına ödeme yap')}</div>`).join('')
+      : `<div class="stat" style="margin-bottom:10px">${bk}${odBtn('GRADDE', 'Ödeme sayfasını aç')}</div>`;
     $('#view').innerHTML = `<div class="card">
         <h3 style="margin:0 0 6px">Kredi kartı ile ödeme</h3>
         <p class="small" style="margin:0 0 12px">Ödemeniz güvenli PayTR ödeme sayfasında alınır ve cari hesabınıza otomatik işlenir.${y.max_taksit > 1 ? ` ${y.max_taksit} taksite kadar ödeyebilirsiniz.` : ''}</p>
-        <div class="stat" style="margin-bottom:10px">${bk}
-          <button class="btn green" id="o-ode" style="width:100%;margin-top:8px;font-size:16px;padding:12px">${ik('kart')} Ödeme sayfasını aç</button></div>
+        ${ikiHesap() ? '<p class="small" style="margin:0 0 10px">İki ayrı hesabınız var; ödemenin hangi hesaba işleneceğini seçin.</p>' : ''}
+        ${kutular}
         <p class="tiny" style="margin:10px 0 0">Ödeme sayfası yeni sekmede açılır; tutarı orada yazarsınız. Ödemeyi tamamlayınca bu portala dönün: makbuzunuz burada, “Ödemeleriniz ve makbuzlar” bölümünde olur.</p></div>
       <div class="section-title">Ödemeleriniz ve makbuzlar</div><div class="list" id="o-mk"><div class="empty">Yükleniyor…</div></div>`;
-    $('#o-ode').onclick = (e) => odemeAc(e);
+    $$('[data-ode]').forEach((x) => (x.onclick = (e) => odemeAc(e, x.dataset.ode)));
     let d; try { d = await makbuzGetir(); } catch (e) { if (!eski(no)) $('#o-mk').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     if (eski(no)) return;
     $('#o-mk').innerHTML = d.makbuzlar.length ? d.makbuzlar.map((m, i) => `<div class="row" style="cursor:default"><div class="main-col"><div class="t">${tl(m.tutar)}</div>

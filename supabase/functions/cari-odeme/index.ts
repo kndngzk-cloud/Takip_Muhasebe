@@ -130,7 +130,7 @@ Deno.serve(async (req) => {
     const l = await linkGetir(body.t);
     if (!l) return json({ hata: "Ödeme linki bulunamadı. Linki size gönderen firmayla iletişime geçin." }, 404);
     if (!l.aktif && body.islem !== "durum" && body.islem !== "makbuz_pdf") return json({ hata: "Bu ödeme linki kapatılmış. Yeni link için firmayla iletişime geçin." }, 410);
-    const [c] = await rest(`v_cariler?select=unvan,eposta,bakiye_r,bakiye_gr&id=eq.${l.cari_id}`);
+    const [c] = await rest(`v_cariler?select=unvan,eposta,bakiye_r,bakiye_gr,bakiye_gradde,bakiye_lama&id=eq.${l.cari_id}`);
     const [ay] = await rest("ayarlar?select=firma_adi,odeme_link&id=eq.1").catch(() => [null]);
     const firma = (ay?.firma_adi || "").trim();
     const ol = (ay?.odeme_link || {}) as Record<string, any>;
@@ -141,13 +141,15 @@ Deno.serve(async (req) => {
 
     if (body.islem === "bilgi") {
       // bayi portali linki: musteri tek cari gorur, bakiye ve bekleyen siparisler R + GR birlesik (odeme yine linkin hesabina, GR'ye duser)
+      // LAMA / GRADDE: portal linki o grubun bakiyesini (R + GR birlesik) gosterir
       const birlesik = String(l.ad || "").startsWith("Bayi portalı #");
-      const bakiye = l.bakiye_goster ? (birlesik ? Math.round(((Number(c?.bakiye_r) || 0) + (Number(c?.bakiye_gr) || 0)) * 100) / 100 : Number(l.fatura_tipi === "GR" ? c?.bakiye_gr : c?.bakiye_r) || 0) : null;
+      const grup = l.hesap_grubu === "LAMA" ? "LAMA" : "GRADDE";
+      const bakiye = l.bakiye_goster ? (birlesik ? Math.round((Number(grup === "LAMA" ? c?.bakiye_lama : c?.bakiye_gradde) || 0) * 100) / 100 : Number(l.fatura_tipi === "GR" ? c?.bakiye_gr : c?.bakiye_r) || 0) : null;
       const odenen = await rest(`odeme_link_odemeleri?select=${ODEME_SEC}&link_id=eq.${l.id}&durum=eq.${encodeURIComponent("Ödendi")}&order=odeme_zamani.desc&limit=20`).catch(() => []);
       // sevk bekleyen siparisler: henuz bakiyeye girmedi; musteri on odeme yapabilsin diye tutari gosterilir (bakiye gosteriliyorsa)
       let bekleyen: { toplam: number; siparisler: { fis: number | null; tarih: string; tutar: number }[] } | null = null;
       if (l.bakiye_goster) {
-        const h = await rest(`v_cari_ekstre?select=siparis_id,borc,alacak&cari_id=eq.${l.cari_id}${birlesik ? "" : `&fatura_tipi=eq.${l.fatura_tipi === "GR" ? "GR" : "R"}`}&sevk_bekliyor=is.true&siparis_id=not.is.null&limit=2000`).catch(() => []);
+        const h = await rest(`${birlesik ? "v_cari_ekstre_grup" : "v_cari_ekstre"}?select=siparis_id,borc,alacak&cari_id=eq.${l.cari_id}${birlesik ? `&hesap_grubu=eq.${grup}` : `&fatura_tipi=eq.${l.fatura_tipi === "GR" ? "GR" : "R"}`}&sevk_bekliyor=is.true&siparis_id=not.is.null&limit=2000`).catch(() => []);
         const net = new Map<number, number>();
         for (const x of h as Record<string, any>[]) net.set(x.siparis_id, (net.get(x.siparis_id) || 0) + (Number(x.borc) || 0) - (Number(x.alacak) || 0));
         const ids = [...net.entries()].filter(([, v]) => v > 0.005).map(([k]) => k);
@@ -155,7 +157,7 @@ Deno.serve(async (req) => {
         const liste = (sip as Record<string, any>[]).map((x) => ({ fis: x.fis_no ?? null, tarih: x.tarih, tutar: Math.round((net.get(x.id) || 0) * 100) / 100 }));
         bekleyen = { toplam: Math.round(liste.reduce((t, x) => t + x.tutar, 0) * 100) / 100, siparisler: liste };
       }
-      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : cariden ? "Cariden" : "Firma", secenek,
+      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, grup: birlesik && (grup === "LAMA" || Math.abs(Number(c?.bakiye_lama) || 0) > 0.005) ? grup : null, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : cariden ? "Cariden" : "Firma", secenek,
         iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" } });
     }
 

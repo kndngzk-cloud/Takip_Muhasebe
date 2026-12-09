@@ -3,6 +3,8 @@
 // R/GR: portal musteriye hicbir yerde R/GR ayrimi gostermez. Portaldan verilen siparisler GR (faturasiz, KDV'siz) acilir,
 // kartla odemeler GR hesabina duser. Ekstre, bakiye ve siparis gecmisi R ve GR BIRLESIK tek cari olarak gelir
 // (bakiye = R + GR); cevaplarda fatura_tipi alani yoktur.
+// LAMA / GRADDE: musteri iki hesabi AYRI gorur (urun gruplari). bilgi -> gruplar {GRADDE, LAMA} bakiyeleri (R + GR birlesik);
+// ekstre {grup} -> o grubun hareketleri (karisik siparis payina gore bolunmus) ve grup ici yuruyen bakiye; odeme {grup} -> o gruba odeme linki.
 //  POST {islem:"giris", kullanici, sifre}            -> { t }
 //  POST {islem:"bilgi", t}                           -> kullanici, cari, yetkiler, bakiye (yetkiye gore), gonderim secenekleri
 //  POST {islem:"urunler", t}                         -> musteriye ozel fiyatli urunler (yetki varsa liste fiyatli diger urunler), stok durumu
@@ -52,6 +54,8 @@ const faturalar = (y: Yetki) => (y.fatura === "ikisi" ? ["R", "GR"] : [y.fatura]
 // musterinin gorebilecegi fatura tipleri (siparis gecmisi ve bakiye icin)
 const gorulen = (_y: Yetki) => ["R", "GR"]; // siparis gecmisi: R ve GR birlikte (etiketsiz)
 const birlesikBakiye = (c: Record<string, any>) => r2(n(c.bakiye_r) + n(c.bakiye_gr));
+const GRUPLAR = ["GRADDE", "LAMA"];
+const grupAl = (v: unknown) => (typeof v === "string" && GRUPLAR.includes(v) ? v : null);
 
 async function ayar() {
   const [a] = await rest("ayarlar?select=firma_adi,kdv_orani,gonderim_sekilleri,doviz_kur,odeme_link&id=eq.1").catch(() => [null]);
@@ -139,7 +143,7 @@ Deno.serve(async (req) => {
     if (!u) return json({ hata: "Oturumunuz sona erdi (şifre değişmiş olabilir). Tekrar giriş yapın." }, 404);
     if (!u.aktif) return json({ hata: "Hesabınız kapatılmış. Firmayla iletişime geçin." }, 410);
     const y = yetki(u.yetkiler);
-    const [c] = await rest(`v_cariler?select=id,kod,unvan,sehir,adres,telefon,eposta,bakiye_r,bakiye_gr,sevk_bekleyen,risk_limiti,risk_toplam,aktif&id=eq.${u.cari_id}`);
+    const [c] = await rest(`v_cariler?select=id,kod,unvan,sehir,adres,telefon,eposta,bakiye_r,bakiye_gr,bakiye_gradde,bakiye_lama,sevk_bekleyen,risk_limiti,risk_toplam,aktif&id=eq.${u.cari_id}`);
     if (!c) return json({ hata: "Cari hesabınız bulunamadı. Firmayla iletişime geçin." }, 410);
     const yok = () => json({ hata: "Bu işlem için yetkiniz yok." }, 403);
 
@@ -147,11 +151,14 @@ Deno.serve(async (req) => {
       const a = await ayar();
       const bek = await rest(`b2b_talepler?select=id&cari_id=eq.${c.id}&durum=eq.${encodeURIComponent("Onay bekliyor")}`).catch(() => []);
       const ol = (a.odeme_link || {}) as Record<string, string>;
+      // LAMA hesabi: hic hareketi yoksa musteriye gosterilmez (sadece GRADDE alan musteri tek hesap gorur)
+      const lamaVar = Math.abs(n(c.bakiye_lama)) > 0.005 || (await rest(`v_cari_ekstre_grup?select=id&cari_id=eq.${c.id}&hesap_grubu=eq.LAMA&limit=1`).catch(() => [])).length > 0;
       return json({
         ad: u.ad, kullanici: u.kullanici, firma: (a.firma_adi || "").trim(), cari: { kod: c.kod, unvan: c.unvan, sehir: c.sehir || "" },
         yetkiler: { siparis: y.siparis, tum_urunler: y.tum_urunler, stok: y.stok, siparislerim: y.siparislerim, ekstre: y.ekstre_gr, kart_odeme: y.kart_odeme, max_taksit: y.max_taksit },
         gonderimler: Array.isArray(a.gonderim_sekilleri) ? a.gonderim_sekilleri : [],
         bakiye: y.ekstre_gr ? birlesikBakiye(c) : null,
+        gruplar: y.ekstre_gr ? { GRADDE: r2(n(c.bakiye_gradde)), LAMA: r2(n(c.bakiye_lama)) } : null, lama_var: lamaVar,
         onay_bekleyen: bek.length, iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" },
       });
     }
@@ -251,32 +258,35 @@ Deno.serve(async (req) => {
     if (b.islem === "ekstre") {
       if (!y.ekstre_gr) return yok();
       // R ve GR hareketleri tek listede; birlesik yuruyen bakiye = o ana kadarki R bakiyesi + GR bakiyesi
-      const h = await rest(`v_cari_ekstre?select=id,tarih,islem,belge_no,borc,alacak,odeme_sekli,aciklama,fatura_tipi,yuruyen_bakiye_tip,sevk_bekliyor,ithalat_bekliyor,para_birimi,kur,doviz_tutar,siparis_id&cari_id=eq.${c.id}&order=tarih.asc,id.asc&limit=10000`);
+      // grup verilirse (GRADDE / LAMA) o grubun hareketleri: karisik siparis satiri grubun payiyla gelir, yuruyen bakiye grup icinde
+      const grup = grupAl(b.grup);
+      const h = await rest(`${grup ? "v_cari_ekstre_grup" : "v_cari_ekstre"}?select=id,tarih,islem,belge_no,borc,alacak,odeme_sekli,aciklama,fatura_tipi,hesap_grubu,yuruyen_bakiye_tip,sevk_bekliyor,ithalat_bekliyor,para_birimi,kur,doviz_tutar,siparis_id&cari_id=eq.${c.id}${grup ? `&hesap_grubu=eq.${grup}` : ""}&order=tarih.asc,id.asc&limit=10000`);
       const son: Record<string, number> = { R: 0, GR: 0 };
-      return json({ bakiye: birlesikBakiye(c), hareketler: h.map((x: Record<string, any>) => {
+      return json({ grup, bakiye: grup ? r2(n(grup === "LAMA" ? c.bakiye_lama : c.bakiye_gradde)) : birlesikBakiye(c), hareketler: h.map((x: Record<string, any>) => {
         son[x.fatura_tipi === "GR" ? "GR" : "R"] = n(x.yuruyen_bakiye_tip);
         return {
         tarih: x.tarih, islem: x.islem, belge: x.belge_no || "", borc: n(x.borc), alacak: n(x.alacak), odeme_sekli: x.odeme_sekli || "", aciklama: x.aciklama || "",
-        bakiye: r2(son.R + son.GR), bekliyor: !!x.sevk_bekliyor, ithalat: !!x.ithalat_bekliyor,
+        bakiye: r2(son.R + son.GR), bekliyor: !!x.sevk_bekliyor, ithalat: !!x.ithalat_bekliyor, grup: x.hesap_grubu || "GRADDE",
         doviz: x.para_birimi && x.para_birimi !== "TRY" && x.doviz_tutar !== null ? { pb: x.para_birimi, tutar: n(x.doviz_tutar), kur: n(x.kur) } : null, siparis_id: x.siparis_id };
       }) });
     }
 
     if (b.islem === "odeme") {
       if (!y.kart_odeme) return yok();
-      // portal odemeleri her zaman GR hesabina duser (musteriye hesap secimi sorulmaz)
+      // portal odemeleri her zaman GR hesabina duser (R/GR sorulmaz); LAMA / GRADDE grubunu musteri secer (her gruba ayri link)
       const tip = "GR";
-      const ist = { cari_id: c.id, fatura_tipi: tip, max_taksit: y.max_taksit, bakiye_goster: y.ekstre_gr, aktif: true };
-      const isaret = `Bayi portalı #${u.id} · ${tip}`; // linkin adi (yonetici odeme linkleri listesinde gorur; musteriye gosterilmez)
-      const SEC = "id,token,fatura_tipi,max_taksit,bakiye_goster,aktif,cari_id";
+      const grup = grupAl(b.grup) || "GRADDE";
+      const ist = { cari_id: c.id, fatura_tipi: tip, hesap_grubu: grup, max_taksit: y.max_taksit, bakiye_goster: y.ekstre_gr, aktif: true };
+      const isaret = `Bayi portalı #${u.id} · ${tip}${grup === "LAMA" ? " · LAMA" : ""}`; // linkin adi (yonetici odeme linkleri listesinde gorur; musteriye gosterilmez)
+      const SEC = "id,token,fatura_tipi,hesap_grubu,max_taksit,bakiye_goster,aktif,cari_id";
       let [l] = await rest(`odeme_linkleri?select=${SEC}&cari_id=eq.${c.id}&ad=eq.${encodeURIComponent(isaret)}&order=id.desc&limit=1`);
-      if (!l && u.odeme_link_id) { // ilk surumde acilan link (tek hesap)
+      if (!l && u.odeme_link_id && grup === "GRADDE") { // ilk surumde acilan link (tek hesap)
         const [e] = await rest(`odeme_linkleri?select=${SEC}&id=eq.${u.odeme_link_id}`);
-        if (e && e.cari_id === c.id && e.fatura_tipi === tip) { l = e; await rest(`odeme_linkleri?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ ad: isaret }) }); }
+        if (e && e.cari_id === c.id && e.fatura_tipi === tip && (e.hesap_grubu || "GRADDE") === grup) { l = e; await rest(`odeme_linkleri?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ ad: isaret }) }); }
       }
       if (!l) {
         [l] = await rest("odeme_linkleri", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...ist, ad: isaret, aciklama: "Bayi portalından kartla ödeme" }) });
-        if (!u.odeme_link_id) await rest(`b2b_kullanicilari?id=eq.${u.id}`, { method: "PATCH", body: JSON.stringify({ odeme_link_id: l.id }) });
+        if (!u.odeme_link_id && grup === "GRADDE") await rest(`b2b_kullanicilari?id=eq.${u.id}`, { method: "PATCH", body: JSON.stringify({ odeme_link_id: l.id }) });
       } else if (l.max_taksit !== ist.max_taksit || l.bakiye_goster !== ist.bakiye_goster || !l.aktif) {
         await rest(`odeme_linkleri?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ max_taksit: ist.max_taksit, bakiye_goster: ist.bakiye_goster, aktif: true }) });
       }
