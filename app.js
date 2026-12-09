@@ -3384,13 +3384,25 @@ async function raporKar(el, ui) {
   el.innerHTML = `
     <div class="card"><h2>Kâr raporu</h2>${tarihAraligiHtml(ui)}</div>
     <div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
-  $('#r-ek').innerHTML = '<label>Maliyet yöntemi</label><div class="seg" id="r-y"><button type="button" data-v="SIP">Siparişe göre</button><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>';
-  const segY = () => $$('#r-y button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.yontem));
+  ui.grp ||= 'Tümü';
+  $('#r-ek').innerHTML = `<label>Maliyet yöntemi</label><div class="seg" id="r-y"><button type="button" data-v="SIP">Siparişe göre</button><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>
+    <label style="margin-top:8px">Hesap grubu</label><div class="seg" id="r-g">${['Tümü', ...GRUPLAR].map((g) => `<button type="button" data-v="${g}">${g === 'Tümü' ? 'GRADDE + LAMA' : g}</button>`).join('')}</div>`;
+  const segY = () => { $$('#r-y button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.yontem)); $$('#r-g button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.grp)); };
   segY();
-  const run = async () => {
+  let tumRows = null;
+  const run = async (yeniden = true) => {
     $('#r-out').innerHTML = '<div class="loading"><div class="spinner"></div>Hesaplanıyor…</div>';
     try {
-      const rows = await api.rpc('kar_raporu', { p_baslangic: ui.bas || null, p_bitis: ui.bit || null, p_yontem: ui.yontem === 'SIP' ? null : ui.yontem });
+      if (yeniden || !tumRows) {
+        tumRows = await api.rpc('kar_raporu', { p_baslangic: ui.bas || null, p_bitis: ui.bit || null, p_yontem: ui.yontem === 'SIP' ? null : ui.yontem });
+        // satirin hesap grubu siparis kaleminden (siparis + urun); bulunamazsa GRADDE
+        const ids = [...new Set(tumRows.map((r) => r.siparis_id).filter(Boolean))], gm = {};
+        for (let i = 0; i < ids.length; i += 150) (await api.get('siparis_kalemleri', `select=siparis_id,urun_id,hesap_grubu&siparis_id=in.(${ids.slice(i, i + 150).join(',')})&limit=10000`)).forEach((k) => { gm[`${k.siparis_id}:${k.urun_id}`] = k.hesap_grubu; });
+        tumRows.forEach((r) => { r.grup = gm[`${r.siparis_id}:${r.urun_id}`] || 'GRADDE'; });
+      }
+      const rows = ui.grp === 'Tümü' ? tumRows : tumRows.filter((r) => r.grup === ui.grp);
+      const grT = (g) => { const a = tumRows.filter((r) => r.grup === g); return { s: a.reduce((t, r) => t + num(r.satis_tutari), 0), k: a.reduce((t, r) => t + num(r.kar), 0) }; };
+      const GG = grT('GRADDE'), GL = grT('LAMA'), lamaVar = tumRows.some((r) => r.grup === 'LAMA');
       const S = (k, arr = rows) => arr.reduce((a, r) => a + num(r[k]), 0);
       const satis = S('satis_tutari'), mal = S('maliyet'), kar = S('kar'), eksik = S('maliyetsiz_miktar');
       const byU = {};
@@ -3398,10 +3410,11 @@ async function raporKar(el, ui) {
       const tipT = (t) => { const a = rows.filter((r) => r.fatura_tipi === t); return { s: S('satis_tutari', a), k: S('kar', a) }; };
       const R = tipT('R'), G = tipT('GR');
       $('#r-out').innerHTML = `
+        ${ui.grp !== 'Tümü' ? `<div class="card tiny" style="margin-bottom:8px">Sadece ${grpBadge(ui.grp)} ürün grubu gösteriliyor.</div>` : ''}
         <div class="kpis">
-          <div class="kpi"><div class="l">Satış (KDV hariç)</div><div class="v num">${fmtTL(satis)}</div><div class="s">R ${fmtTL(R.s)} · GR ${fmtTL(G.s)}</div></div>
+          <div class="kpi"><div class="l">Satış (KDV hariç)</div><div class="v num">${fmtTL(satis)}</div><div class="s">R ${fmtTL(R.s)} · GR ${fmtTL(G.s)}${ui.grp === 'Tümü' && lamaVar ? `<br>GRADDE ${fmtTL(GG.s)} · LAMA ${fmtTL(GL.s)}` : ''}</div></div>
           <div class="kpi orange"><div class="l">Maliyet (${ui.yontem === 'SIP' ? 'siparişe göre' : ui.yontem})</div><div class="v num">${fmtTL(mal)}</div><div class="s">${rows.length} sevk satırı</div></div>
-          <div class="kpi green"><div class="l">Brüt kâr</div><div class="v num">${fmtTL(kar)}</div><div class="s">R ${fmtTL(R.k)} · GR ${fmtTL(G.k)}</div></div>
+          <div class="kpi green"><div class="l">Brüt kâr</div><div class="v num">${fmtTL(kar)}</div><div class="s">R ${fmtTL(R.k)} · GR ${fmtTL(G.k)}${ui.grp === 'Tümü' && lamaVar ? `<br>GRADDE ${fmtTL(GG.k)} · LAMA ${fmtTL(GL.k)}` : ''}</div></div>
           <div class="kpi purple"><div class="l">Kâr marjı</div><div class="v num">${satis ? fmtN(Math.round((kar / satis) * 1000) / 10) + '%' : '–'}</div><div class="s">kâr / satış</div></div>
         </div>
         ${eksik > 0 ? `<div class="card" style="border-left:4px solid var(--orange)"><b>${fmtN(eksik)} birim satışın maliyeti bilinmiyor.</b> <span class="muted">Bu satışların maliyeti 0 sayıldığı için kâr olduğundan yüksek görünür. Sebebi ya alış kaydının hiç girilmemiş olması (stoktan fazla satılmış) ya da alışta fiyat boş bırakılmış olmasıdır.</span>
@@ -3417,6 +3430,7 @@ async function raporKar(el, ui) {
   };
   tarihAraligiBagla(ui, run);
   $('#r-y').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.yontem = b.dataset.v; segY(); run(); };
+  $('#r-g').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.grp = b.dataset.v; segY(); run(false); };
   run();
 }
 
@@ -3546,7 +3560,7 @@ async function raporSatis(el, ui) {
 
 /* ---- 4) Alacak yaslandirma ---- */
 async function raporAlacak(el) {
-  const cariler = await api.get('v_cariler', 'select=id,kod,unvan,tip,sehir,telefon,bakiye,bakiye_r,bakiye_gr&bakiye=gt.0.005&order=bakiye.desc&limit=2000');
+  const cariler = await api.get('v_cariler', 'select=id,kod,unvan,tip,sehir,telefon,bakiye,bakiye_r,bakiye_gr,bakiye_gradde,bakiye_lama&bakiye=gt.0.005&order=bakiye.desc&limit=2000');
   const ids = cariler.map((c) => c.id);
   const har = ids.length ? (await api.get('v_cari_ekstre', `select=cari_id,tarih,borc,alacak,sevk_bekliyor&cari_id=in.(${ids.join(',')})&order=tarih.asc,id.asc&limit=50000`)).filter((x) => !x.sevk_bekliyor) : []; // sevk edilmemis siparisler bakiyeye girmez
   const bugun = new Date(today() + 'T12:00:00Z');
@@ -3573,7 +3587,7 @@ async function raporAlacak(el) {
       ${kpi('31-90 gün', fmtTL(T[1] + T[2]), yuzde(T[1] + T[2], top), 'orange')}
       ${kpi('90 günden eski', fmtTL(T[3]), yuzde(T[3], top), 'red')}
     </div>
-    ${rTablo('', ['Cari', 'Bakiye', ...D, 'En eski açık borç'], satir.map((s) => [`<a href="#/cari/${s.c.id}"><b>${esc(s.c.unvan)}</b></a> <span class="tiny">${esc([s.c.tip, s.c.sehir].filter(Boolean).join(' · '))}</span>`, `<b>${fmtTL(s.c.bakiye)}</b>`, ...s.kova.map((v, i) => (v > 0.005 ? `<span style="${i === 3 ? 'color:var(--red);font-weight:700' : i ? 'color:var(--orange)' : ''}">${fmtTL(v)}</span>` : '–')), s.enEski ? fmtD(s.enEski) : '–']),
+    ${rTablo('', ['Cari', 'Bakiye', ...D, 'En eski açık borç'], satir.map((s) => [`<a href="#/cari/${s.c.id}"><b>${esc(s.c.unvan)}</b></a> <span class="tiny">${esc([s.c.tip, s.c.sehir].filter(Boolean).join(' · '))}</span>`, `<b>${fmtTL(s.c.bakiye)}</b>${Math.abs(num(s.c.bakiye_lama)) > 0.005 ? `<div class="tiny">GRADDE ${fmtTL(s.c.bakiye_gradde)} · LAMA ${fmtTL(s.c.bakiye_lama)}</div>` : ''}`, ...s.kova.map((v, i) => (v > 0.005 ? `<span style="${i === 3 ? 'color:var(--red);font-weight:700' : i ? 'color:var(--orange)' : ''}">${fmtTL(v)}</span>` : '–')), s.enEski ? fmtD(s.enEski) : '–']),
       ['Toplam', fmtTL(top), ...T.map(fmtTL), ''], 'Açılış bakiyeleri, açılış tarihinden itibaren yaşlandırılır.')}`;
 }
 
@@ -5131,12 +5145,12 @@ async function makbuzGoster(p) {
 
 async function yedekAl() {
   const T = [
-    ['Urunler', 'v_stok', 'select=kod,ad,kategori,birim,satis_fiyati,min_stok,toplam_giris,toplam_cikis,real_stok,bekleyen_siparis,sevk_sonrasi_stok,son_alis_fiyati,durum,aktif&order=kod'],
-    ['Cariler', 'v_cariler', 'select=kod,unvan,tip,yetkili,telefon,eposta,sehir,adres,vergi_dairesi,vergi_no,bakiye_r,bakiye_gr,bakiye,aktif,notlar&order=kod'],
+    ['Urunler', 'v_stok', 'select=kod,ad,kategori,hesap_grubu,birim,satis_fiyati,min_stok,toplam_giris,toplam_cikis,real_stok,bekleyen_siparis,sevk_sonrasi_stok,son_alis_fiyati,durum,aktif&order=kod'],
+    ['Cariler', 'v_cariler', 'select=kod,unvan,tip,yetkili,telefon,eposta,sehir,adres,vergi_dairesi,vergi_no,bakiye_r,bakiye_gr,bakiye_gradde,bakiye_lama,bakiye,aktif,notlar&order=kod'],
     ['Siparisler', 'v_siparisler', 'select=fis_no,tarih,cari_kod,cari_unvan,fatura_tipi,para_birimi,kur,maliyet_yontemi,gonderim_sekli,sevk_sehri,durum,sevk_tarihi,kdv_orani,ara_toplam,kdv_tutari,genel_toplam,aciklama&order=fis_no'],
     ['Siparis Kalemleri', 'siparis_kalemleri', 'select=siparisler(fis_no),urunler(kod,ad),miktar,birim_fiyat,doviz_fiyat,tutar&order=id'],
     ['Stok Hareketleri', 'stok_hareketleri', 'select=tarih,urunler(kod,ad),tur,islem,fatura_tipi,kdv_orani,para_birimi,kur,doviz_maliyet,miktar,birim_maliyet,tedarikci,belge_no,aciklama,siparisler(fis_no)&order=tarih,id'],
-    ['Cari Hareketler', 'v_cari_ekstre', 'select=tarih,cari_kod,cari_unvan,islem,fatura_tipi,belge_no,matrah,kdv_tutari,borc,alacak,para_birimi,kur,doviz_tutar,odeme_sekli,aciklama,yuruyen_bakiye&order=cari_kod,tarih,id'],
+    ['Cari Hareketler', 'v_cari_ekstre', 'select=tarih,cari_kod,cari_unvan,islem,fatura_tipi,hesap_grubu,belge_no,matrah,kdv_tutari,borc,alacak,para_birimi,kur,doviz_tutar,odeme_sekli,aciklama,yuruyen_bakiye&order=cari_kod,tarih,id'],
     ['Musteri Fiyatlari', 'musteri_fiyatlari', 'select=cariler(kod,unvan),urunler(kod,ad),fiyat,para_birimi,odeme_kosulu,tarih&order=id'],
     ['Fabrikalar', 'v_fabrikalar', 'select=ad,sehir,iletisim,siparis_toplam,odenen,bakiye,aktif_siparis,aktif,notlar&order=ad'],
     ['Ithalat Siparisleri', 'v_cin_siparisler', 'select=no,tarih,fabrika_ad,durum,para_birimi,kur,toplam,toplam_miktar,fabrika_odenen,fabrika_kalan,masraf_tl,nakliye_sekli,liman,konteyner_no,takip_no,tahmini_uretim,tahmini_yukleme,tahmini_varis,uretim_bitis,yukleme_tarihi,varis_tarihi,teslim_tarihi,aciklama&order=no'],
@@ -10778,11 +10792,11 @@ const RG_VERI = {
   satis: { t: 'Satışlar', d: 'Siparişler, iptaller hariç', olcu: { top: ['Tutar (KDV dahil)', 'tl'], ara: ['Tutar (KDV hariç)', 'tl'], adet: ['Sipariş sayısı', 'adet'] },
     kir: { ...RG_YOK, cari: 'Müşteri', kanal: 'Kanal / platform', fatura: 'Fatura tipi (R / GR)', tip: 'Cari tipi (toptan / perakende)', sehir: 'Şehir', gonderim: 'Gönderim şekli' } },
   urun: { t: 'Ürün satışları', d: 'Sipariş kalemleri, iptaller hariç', olcu: { adet: ['Adet', 'adet'], tutar: ['Tutar (KDV hariç)', 'tl'] },
-    kir: { ...RG_YOK, urun: 'Ürün', kategori: 'Ürün kategorisi', cari: 'Müşteri', kanal: 'Kanal / platform' } },
+    kir: { ...RG_YOK, urun: 'Ürün', kategori: 'Ürün kategorisi', grup: 'Hesap grubu (GRADDE / LAMA)', cari: 'Müşteri', kanal: 'Kanal / platform' } },
   platform: { t: 'Platform siparişleri', d: 'Pazaryeri siparişleri, iptaller hariç', olcu: { brut: ['Brüt satış', 'tl'], net: ['Net (kesintiler sonrası)', 'tl'], komisyon: ['Komisyon', 'tl'], kargo: ['Kargo kesintisi', 'tl'], adet: ['Sipariş sayısı', 'adet'], iade: ['İade adedi', 'adet'] },
     kir: { ...RG_YOK, platform: 'Platform', sehir: 'Şehir' } },
   tahsilat: { t: 'Tahsilatlar', d: 'Carilerden alınan ödemeler', olcu: { tutar: ['Tutar', 'tl'], adet: ['İşlem sayısı', 'adet'] },
-    kir: { ...RG_YOK, cari: 'Müşteri', sekil: 'Ödeme şekli', fatura: 'Hesap (R / GR)' } },
+    kir: { ...RG_YOK, cari: 'Müşteri', sekil: 'Ödeme şekli', fatura: 'Hesap (R / GR)', grup: 'Hesap grubu (GRADDE / LAMA)' } },
   odeme: { t: 'Ödemeler / giderler', d: 'Yapılmış ödemeler, ödeme tarihine göre', olcu: { tutar: ['Tutar (TL)', 'tl'], adet: ['Ödeme sayısı', 'adet'] },
     kir: { ...RG_YOK, kategori: 'Kategori', gider: 'Gider kategorisi', fabrika: 'Fabrika', cari: 'Cari' } },
   alis: { t: 'Mal alışları', d: 'Stok girişleri (alış), maliyetle', olcu: { tutar: ['Tutar (maliyet)', 'tl'], adet: ['Adet', 'adet'] },
@@ -10813,16 +10827,16 @@ async function rgYukle(veri, zorla) {
     r = (await sipGetir()).map((s) => ({ t: s.tarih, o: { top: num(s.genel_toplam), ara: num(s.ara_toplam), adet: 1 },
       k: { cari: [s.cari_id, s.cari_unvan || '—'], kanal: [rgKanal(s), rgKanal(s)], fatura: [s.fatura_tipi, s.fatura_tipi === 'R' ? 'Faturalı (R)' : 'Faturasız (GR)'], tip: [s.cari_tip || '—', s.cari_tip || '—'], sehir: [rgBuyuk(s.sevk_sehri) || '—', rgBuyuk(s.sevk_sehri) || '—'], gonderim: [s.gonderim_sekli || '—', s.gonderim_sekli || '—'] } }));
   } else if (veri === 'urun') {
-    const [sp, kal] = await Promise.all([sipGetir(), api.get('siparis_kalemleri', 'select=siparis_id,miktar,tutar,urun_id,urunler(kod,ad,kategori)&limit=50000')]);
+    const [sp, kal] = await Promise.all([sipGetir(), api.get('siparis_kalemleri', 'select=siparis_id,miktar,tutar,urun_id,hesap_grubu,urunler(kod,ad,kategori)&limit=50000')]);
     const S = new Map(sp.map((s) => [s.id, s]));
     r = kal.filter((k) => S.has(k.siparis_id)).map((k) => { const s = S.get(k.siparis_id), kat = k.urunler?.kategori || 'Kategorisiz';
-      return { t: s.tarih, o: { adet: num(k.miktar), tutar: num(k.tutar) }, k: { urun: [k.urun_id, k.urunler?.ad || '?'], kategori: [kat, kat], cari: [s.cari_id, s.cari_unvan || '—'], kanal: [rgKanal(s), rgKanal(s)] } }; });
+      return { t: s.tarih, o: { adet: num(k.miktar), tutar: num(k.tutar) }, k: { urun: [k.urun_id, k.urunler?.ad || '?'], kategori: [kat, kat], grup: [k.hesap_grubu || 'GRADDE', k.hesap_grubu || 'GRADDE'], cari: [s.cari_id, s.cari_unvan || '—'], kanal: [rgKanal(s), rgKanal(s)] } }; });
   } else if (veri === 'platform') {
     r = (await api.get('v_platform_siparisler', `select=tarih,platform,sehir,brut,net,komisyon,kargo_kesinti,iade_adet,durum&durum=neq.${E('İptal')}&limit=20000`)).map((p) => ({ t: rgYerelTarih(p.tarih),
       o: { brut: num(p.brut), net: num(p.net), komisyon: num(p.komisyon), kargo: num(p.kargo_kesinti), adet: 1, iade: num(p.iade_adet) }, k: { platform: [p.platform || '—', p.platform || '—'], sehir: [rgBuyuk(p.sehir) || '—', rgBuyuk(p.sehir) || '—'] } }));
   } else if (veri === 'tahsilat') {
-    r = (await api.get('cari_hareketler', 'select=tarih,alacak,odeme_sekli,fatura_tipi,cari_id,cariler(unvan)&islem=eq.Tahsilat&limit=50000')).map((h) => ({ t: h.tarih, o: { tutar: num(h.alacak), adet: 1 },
-      k: { cari: [h.cari_id, h.cariler?.unvan || '—'], sekil: [h.odeme_sekli || 'Belirtilmemiş', h.odeme_sekli || 'Belirtilmemiş'], fatura: [h.fatura_tipi || '—', h.fatura_tipi === 'GR' ? 'Faturasız (GR)' : 'Faturalı (R)'] } }));
+    r = (await api.get('cari_hareketler', 'select=tarih,alacak,odeme_sekli,fatura_tipi,hesap_grubu,cari_id,cariler(unvan)&islem=eq.Tahsilat&limit=50000')).map((h) => ({ t: h.tarih, o: { tutar: num(h.alacak), adet: 1 },
+      k: { cari: [h.cari_id, h.cariler?.unvan || '—'], sekil: [h.odeme_sekli || 'Belirtilmemiş', h.odeme_sekli || 'Belirtilmemiş'], fatura: [h.fatura_tipi || '—', h.fatura_tipi === 'GR' ? 'Faturasız (GR)' : 'Faturalı (R)'], grup: [h.hesap_grubu || 'GRADDE', h.hesap_grubu || 'GRADDE'] } }));
   } else if (veri === 'odeme') {
     r = (await api.get('v_odeme_takvimi', `select=odeme_tarihi,kategori,gider_kategori,fabrika_ad,cari_id,cari_unvan,tutar,tutar_tl,para_birimi,odenen_kur&yon=eq.${E('Ödeme')}&odendi=is.true&limit=20000`)).filter((p) => p.odeme_tarihi).map((p) => {
       const tl = num(p.tutar_tl) || (p.para_birimi && p.para_birimi !== 'TRY' ? num(p.tutar) * num(p.odenen_kur || 0) : num(p.tutar));
