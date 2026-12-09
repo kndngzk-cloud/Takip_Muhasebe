@@ -155,24 +155,37 @@ function hbMap(s: Record<string, any>): Soru {
 }
 // hata govdesi okunabilir metin degilse (HTML/ikili) gosterilmez
 const okunur = (t: string) => { const x = t.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(); return !x || /[\uFFFD\u0000-\u0008]/.test(x) ? "" : x.slice(0, 300); };
+// Hepsiburada hata govdesi: { code, errors: [{ message }] } -> okunur Turkce mesaj (ı gibi kodlar harfe doner)
+function hbHata(t: string): { kod: number | null; mesaj: string } {
+  try {
+    const j = JSON.parse(t);
+    const m = ((j.errors ?? []) as Record<string, any>[]).map((e) => e?.message).filter(Boolean).join(" ") || j.message || j.title || "";
+    return { kod: typeof j.code === "number" ? j.code : Number(j.code) || null, mesaj: String(m).slice(0, 300) };
+  } catch { return { kod: null, mesaj: okunur(t) }; }
+}
 async function hbCevapGitti(a: Record<string, string>, id: string, metin: string) {
   const r = await ham("GET", `${HB}/${encodeURIComponent(id)}`, hbHd(a)).catch(() => null);
   if (!r || r.status < 200 || r.status >= 300) return false;
   try { const j = JSON.parse(r.text); const k = ((j.data ?? j).conversations ?? []) as Record<string, any>[]; const sat = k.filter((c) => /merchant|seller/i.test(String(c.from ?? c.type ?? ""))); return sat.some((c) => String(c.content ?? "").trim() === metin.trim()); } catch { return false; }
 }
 async function hbCevap(a: Record<string, string>, id: string, metin: string) {
-  // Hepsiburada bazen 504 (zaman asimi) donuyor: cevabin gidip gitmedigi kontrol edilir, gitmediyse bir kez daha denenir
-  let son = "";
-  for (let deneme = 0; deneme < 2; deneme++) {
+  // Hepsiburada bazen 504 (zaman asimi) ya da 400 + code 5000 ("Teknik sebeplerden dolayi...") donuyor:
+  // ikisi de gecici sayilir; cevabin gidip gitmedigi kontrol edilir, gitmediyse tekrar denenir
+  let son = "", teknik = false;
+  for (let deneme = 0; deneme < 3; deneme++) {
     const m = multipart({ Answer: metin });
     const r = await ham("POST", `${HB}/${encodeURIComponent(id)}/answer`, { ...hbHd(a), "Content-Type": m.tip }, m.govde).catch((e) => ({ status: 0, text: String(e?.message || e) }));
     if (r.status >= 200 && r.status < 300) return;
-    if (r.status && r.status < 500) throw new Error(`Hepsiburada: ${r.status} ${okunur(r.text)}`.trim());
-    son = `${r.status || "bağlantı hatası"}`;
-    await new Promise((ok) => setTimeout(ok, 2500));
+    const h = hbHata(r.text);
+    const gecici = !r.status || r.status >= 500 || h.kod === 5000;
+    if (!gecici) throw new Error(`Hepsiburada: ${h.mesaj || r.status}`);
+    if (h.kod === 5000) { teknik = true; son = h.mesaj; } else son = `${r.status || "bağlantı hatası"}`;
+    await new Promise((ok) => setTimeout(ok, 2500 + deneme * 2000));
     if (await hbCevapGitti(a, id, metin)) return;
   }
-  throw new Error(`Hepsiburada şu an yanıt vermiyor (${son}). Cevabınız gönderilmedi; birkaç dakika sonra tekrar deneyin.`);
+  throw new Error(teknik
+    ? `Hepsiburada cevabı 3 denemede de kabul etmedi (“${son || "Teknik sebeplerden dolayı işleminiz yapılamadı"}”). Cevabınız gönderilmedi; birkaç dakika sonra tekrar deneyin ya da Hepsiburada satıcı panelinden cevaplayın.`
+    : `Hepsiburada şu an yanıt vermiyor (${son}). Cevabınız gönderilmedi; birkaç dakika sonra tekrar deneyin.`);
 }
 
 /* ---------------- N11 ---------------- */
