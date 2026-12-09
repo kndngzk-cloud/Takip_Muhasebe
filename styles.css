@@ -1087,3 +1087,18 @@ html.koyu { --rg1: #338ced; --rg2: #e76624; --rg3: #00a888; --rg4: #d28e05; --rg
 @media (max-width: 640px) { .row:has(> .btn-row) > .btn-row { flex-basis: 100%; justify-content: flex-start !important; } .row > .btn-row .btn { flex: 1 1 auto; } }
 /* LAMA / GRADDE grup bakiyeleri tablosu (cari detay) */
 table.grp-tbl th, table.grp-tbl td { padding: 6px 8px; }
+/* ithalat siparisi urun tablosu: genis ekranda tum kolonlar tek ekrana sigar (yatay kaydirma yok) */
+@media (min-width: 641px) {
+  table.cin-kal { table-layout: fixed; font-size: 13px; }
+  table.cin-kal th { white-space: normal; font-size: 10.5px; line-height: 1.25; vertical-align: bottom; }
+  table.cin-kal th:nth-child(1) { width: 30%; }
+  table.cin-kal th:nth-child(2) { width: 9%; }
+  table.cin-kal th:nth-child(3) { width: 10%; }
+  table.cin-kal th:nth-child(4) { width: 11%; }
+  table.cin-kal th:nth-child(5) { width: 9%; }
+  table.cin-kal th:nth-child(6) { width: 9%; }
+  table.cin-kal th:nth-child(7) { width: 22%; }
+  table.cin-kal td { overflow-wrap: anywhere; padding: 8px 6px; vertical-align: top; }
+  table.cin-kal td .badge { white-space: normal; text-align: left; }
+}
+.cin-dahil { margin-top: 4px; } .cin-dahil summary { cursor: pointer; color: var(--accent); }
