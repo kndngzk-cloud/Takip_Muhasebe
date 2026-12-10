@@ -50,12 +50,12 @@
   }
 
   /* ---------- ana ekran ---------- */
-  let sekme = 'ekle', bilgi = null, ay = bugun().slice(0, 7);
+  let sekme = 'ihtiyac', bilgi = null, ay = bugun().slice(0, 7);
   async function ana() {
     const t = tOku(); if (!t) return giris();
     $('#app').innerHTML = `<div class="main"><header class="topbar"><div class="hc-ust" style="flex:1;min-width:0"><img src="icons/ev-192.png" alt=""><h1 id="u-bas">Gizem Ev Planlama</h1></div><button class="tb-btn" id="u-cik">${ik('cikis')}Çıkış</button></header>
       <main class="view" id="view"><div class="loading"><div class="spinner"></div>Yükleniyor…</div></main></div>
-      <nav class="bottomnav"><a data-s="ekle">${ik('plus')}Harcama Ekle</a><a data-s="liste">${ik('list')}Harcamalarım</a><a data-s="ihtiyac">${ik('ev')}Ev İhtiyaçları</a></nav>`;
+      <nav class="bottomnav"><a data-s="ihtiyac">${ik('ev')}Ev İhtiyaçları</a><a data-s="ekle">${ik('plus')}Harcama Ekle</a><a data-s="liste">${ik('list')}Harcamalarım</a></nav>`;
     $('#u-cik').onclick = () => { if (confirm('Çıkış yapılsın mı?')) { tYaz(''); giris(); } };
     $$('.bottomnav a').forEach((a) => (a.onclick = () => { sekme = a.dataset.s; if (sekme === 'ihtiyac') ihtiyac = null; ciz(); }));
     try { bilgi = await cagir({ islem: 'bilgi', t }); } catch (e) { if (tOku()) $('#view').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
@@ -73,8 +73,8 @@
   }
 
   /* ---------- Ev ihtiyaclari: Yapılacaklar / Mutfak eksikleri / Ev eksikleri (ortak liste) ---------- */
-  const LISTELER = [['Yapılacak', 'Yapılacaklar', 'Örn. Kombi bakımı çağır'], ['Mutfak', 'Mutfak Eksikleri', 'Örn. Zeytinyağı, 2 kg un'], ['Ev', 'Ev Eksikleri', 'Örn. Banyo paspası, ampul']];
-  let ihtiyac = null, iSekme = 'Yapılacak';
+  const LISTELER = [['Mutfak', 'Mutfak Eksikleri', 'Örn. Zeytinyağı, 2 kg un'], ['Yapılacak', 'Yapılacaklar', 'Örn. Kombi bakımı çağır'], ['Ev', 'Ev Eksikleri', 'Örn. Banyo paspası, ampul']];
+  let ihtiyac = null, iSekme = 'Mutfak';
   const ihtiyacIslem = async (body) => { ihtiyac = (await cagir({ ...body, t: tOku() })).liste || []; };
   async function ihtiyacCiz() {
     if (!ihtiyac) { $('#view').innerHTML = '<div class="loading"><div class="spinner"></div>Yükleniyor…</div>'; try { await ihtiyacIslem({ islem: 'ihtiyac_liste' }); } catch (e) { $('#view').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; } }
