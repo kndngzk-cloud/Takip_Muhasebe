@@ -838,9 +838,10 @@ function sonKargoBadge(t, kisa = false) {
 }
 // ithalat siparisine bagli ve mal henuz depoya gelmemis (yolda) bekleyen siparis
 const yoldaMi = (s) => s.durum === 'Beklemede' && !!s.cin_siparis_id && s.cin_durum !== 'Teslim Alındı';
-function siparisRow(s, sevkBtn = false) {
+// ozet: true -> toptan sipariste de urun ozeti (adet × urun) ismin yaninda, tam haliyle (ithalat siparisindeki musteri siparisleri)
+function siparisRow(s, sevkBtn = false, ozet = false) {
   return `<div class="row" data-go="#/siparis/${s.id}">
-    <div class="main-col"><div class="t">${esc(s.cari_unvan)}${s.cari_tip === 'Perakende' && (s.urun_ozet || s.platform) ? ` <span class="sp-ozet">${s.platform ? `<b style="color:${PL_RENK[s.platform] || 'inherit'}">${esc(s.platform)}</b>${s.urun_ozet ? ' · ' : ''}` : ''}${esc(s.urun_ozet || '')}</span>` : ''}</div>
+    <div class="main-col"><div class="t">${esc(s.cari_unvan)}${ozet && s.urun_ozet && s.cari_tip !== 'Perakende' ? ` <span class="sp-ozet sp-ozet-tam">${esc(s.urun_ozet)}</span>` : ''}${s.cari_tip === 'Perakende' && (s.urun_ozet || s.platform) ? ` <span class="sp-ozet">${s.platform ? `<b style="color:${PL_RENK[s.platform] || 'inherit'}">${esc(s.platform)}</b>${s.urun_ozet ? ' · ' : ''}` : ''}${esc(s.urun_ozet || '')}</span>` : ''}</div>
       <div class="st"><span class="num">Fiş ${s.fis_no}</span>· ${fmtD(s.tarih)} ${tipBadge(s.fatura_tipi)} ${durumBadge(s.durum)}${s.durum === 'Beklemede' ? sonKargoBadge(s.son_kargo) : ''}${s.cin_no ? ` <span class="badge b-blue">${cinNo(s.cin_no, s.cin_kod)}${s.cin_durum !== 'Teslim Alındı' ? ' · yolda' : ''}</span>` : ''} ${s.gonderim_sekli ? `<span class="tiny">${esc(s.gonderim_sekli)}</span>` : ''}</div>${notSatir('siparisler', s.id)}</div>
     <div class="end"><div class="amt">${fmtTL(s.genel_toplam)}</div>
       ${sevkBtn && s.durum === 'Beklemede' ? `<button class="btn sm green" style="margin-top:6px" data-sevk="${s.id}" data-fis="${s.fis_no}">${icon('truck')}Sevk et</button>` : ''}</div>
@@ -5951,7 +5952,7 @@ async function viewCinDetay(id) {
     </table></div></div>
     <p class="tiny" style="margin:0 4px 10px"><b>Birim maliyet KDV hariçtir</b> (stoğa ve kâr hesabına bu girer). ${c.para_birimi !== 'TRY' ? `Dövizli tutarlar (fabrika, navlun, sigorta…) ${c.durum === 'Teslim Alındı' ? 'teslim günü kuruyla sabitlendi' : 'güncel TCMB kuruyla hesaplanır, teslim alınınca o günün kuruyla sabitlenir'}; TL girilen masraflar TL kalır. Satıldığında kâr raporuna dolar maliyeti × satış (sevk) günü kuru olarak girer.` : ''} “KDV dahil” satırı gümrükte cebinizden çıkan parayı gösterir; aradaki indirilebilir KDV beyannamede geri alındığı için maliyet sayılmaz. Birim maliyet = fabrika fiyatı × kur + gümrük vergisi (GV + İGV + indirilemeyen KDV) + “maliyete dahil” masrafların payı.${masD.length ? ` <b>Maliyete dahil masraflar:</b> ${masD.map((p) => `${esc(p.kategori)} ${fmtPB(p.tutar_hesap, p.para_birimi)} <span class="muted">(${p.dagitim === 'Adet' ? 'adede' : 'fabrika fiyatına'} göre)</span>`).join(', ')}. Adede göre dağıtılanlarda sifon da bir adet sayılır; sifonun payı da eviyenin maliyetine eklenir.` : ' Bu siparişte maliyete dahil navlun / sigorta gibi bir masraf yok.'} ${teslim ? 'Depo girişi bu maliyetle yapıldı; masraf ya da kur değişirse stoktaki maliyet de otomatik güncellenir.' : 'Teslim alındığında ürünler bu maliyetle depo stoğuna girer.'}</p>
     <div class="section-title">Müşteri siparişleri ${!iptal ? `<span style="display:flex;gap:14px"><a href="#" id="ms-bagla">Mevcut siparişi bağla</a><a href="#/siparis/yeni?cin=${c.id}">+ Yeni müşteri siparişi</a></span>` : ''}</div>
-    <div class="list" id="ms-lst">${msip.length ? msip.map((s) => siparisRow(s, teslim)).join('') : '<div class="empty">Bu ithalat siparişine bağlı müşteri siparişi yok</div>'}</div>
+    <div class="list" id="ms-lst">${msip.length ? msip.map((s) => siparisRow(s, teslim, true)).join('') : '<div class="empty">Bu ithalat siparişine bağlı müşteri siparişi yok</div>'}</div>
     ${aktifSip.length ? '<div id="ms-tah"></div>' : ''}
     <div class="section-title">Fabrika ödemeleri ${!iptal ? '<a href="#" id="pf-add">+ Taksit / plan</a>' : ''}</div>
     <div class="list" id="pf-lst">${fab.length ? fab.map((p) => planRow(p)).join('') + planOzet(fab, c.para_birimi, num(c.toplam)) : '<div class="empty">Ödeme planı yok</div>'}</div>
@@ -11119,7 +11120,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.67';
+const APP_V = '3.68';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
