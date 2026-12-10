@@ -2997,12 +2997,14 @@ function dovizBorcKart(ls) {
 
 /* Musteriye kartla odeme linki (PayTR Linkle Odeme). Musteri tutari kendisi yazar, odeme cariye otomatik tahsilat olarak duser. */
 // Ayarlarda kendi alan adiniz (orn. odeme.gradde.com.tr) tanimliysa linkler onunla olusur; yoksa uygulamanin adresiyle
-const odemeLinkUrl = (t) => {
-  const ad = String(state.ayarlar?.odeme_link?.alan_adi || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-  return ad ? `https://${ad}/odeme#${t}` : `${location.origin}${location.pathname.replace(/[^/]*$/, '')}odeme#${t}`;
-};
+// Musteriye giden linkler (bayi portali, odeme) her zaman musteri sitesiyle baslar: ayar bossa / ayarlar henuz yuklenmediyse gradde.netlify.app
+// (programin kendi adresi musteriye hic verilmez)
+const MUSTERI_ALAN = 'gradde.netlify.app';
+const musteriAlan = () => String(state.ayarlar?.odeme_link?.alan_adi || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || MUSTERI_ALAN;
+const odemeLinkUrl = (t) => `https://${musteriAlan()}/odeme#${t}`;
 const waTel = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '90' + d.slice(1); else if (d.length === 10 && d.startsWith('5')) d = '90' + d; return d.length >= 11 ? d : ''; };
 async function odemeLinkleri(c) {
+  await cache.ayarlar().catch(() => null);
   const linkler = await api.get('odeme_linkleri', `select=*&cari_id=eq.${c.id}&order=olusturma.desc`);
   const odemeler = linkler.length ? await api.get('odeme_link_odemeleri', `select=id,link_id,tutar,toplam,odeme_zamani,makbuz_no&link_id=in.(${linkler.map((l) => l.id).join(',')})&durum=eq.${encodeURIComponent('Ödendi')}&order=odeme_zamani.desc&limit=50`) : [];
   const firma = state.ayarlar?.firma_adi || '';
@@ -9365,10 +9367,7 @@ document.addEventListener('click', (e) => {
 /* Musteri bayi.html'e kendi kullanici adi + sifresiyle girer; neleri yapabilecegini burada secilen yetkiler belirler.
    Portaldan gelen siparis once "Onay bekliyor" talebidir (stok ve cariye dokunmaz); onaylaninca gercek siparis acilir. */
 // Ayarlar > Odeme linki > Link alan adi (orn. gradde.netlify.app) tanimliysa bayi portali adresi de onunla verilir
-const bayiUrl = () => {
-  const ad = String(state.ayarlar?.odeme_link?.alan_adi || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-  return ad ? `https://${ad}/bayi` : `${location.origin}${location.pathname.replace(/[^/]*$/, '')}bayi`;
-};
+const bayiUrl = () => `https://${musteriAlan()}/bayi`;
 const B2B_VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: false, ekstre_gr: true, kart_odeme: false, odeme_tipi: 'GR', max_taksit: 1, fatura: 'GR' };
 const B2B_YETKI = [
   ['Sipariş', [['siparis', 'Sipariş verebilsin', 'Sadece size özel fiyatı tanımlı ürünleri görür; fiyatları değiştiremez'], ['tum_urunler', 'Özel fiyatı olmayan ürünleri de liste fiyatıyla görsün', ''], ['stok', 'Stok durumunu görsün', 'Stokta / az stok / yok / yolda (adet gösterilmez)'], ['oto_onay', 'Siparişleri onay beklemeden işlensin', 'Risk limiti aşılırsa yine onayınıza düşer']]],
@@ -9506,6 +9505,7 @@ async function b2bSifreGetir(id) {
 }
 async function b2bKullanicilar(c) {
   if (!isAdmin()) return toast('Bayi portalı kullanıcılarını sadece yönetici düzenleyebilir', 'err');
+  await cache.ayarlar().catch(() => null); // link alan adi ve firma adi mesaja dogru girsin
   const lst = await api.get('b2b_kullanicilari', `select=id,cari_id,ad,kullanici,aktif,yetkiler,son_giris,olusturma&cari_id=eq.${c.id}&order=id.asc`);
   const mesaj = (u, sifre) => `Merhaba ${u.ad},\n${state.ayarlar?.firma_adi || 'Firmamızın'} bayi portalına buradan girebilirsiniz:\n${bayiUrl()}\n\nKullanıcı adı: ${u.kullanici}\n${sifre ? `Şifre: ${sifre}` : 'Şifrenizi ayrıca ileteceğim.'}\n\nPortaldan size özel fiyatlarla sipariş verebilir${u.yetkiler?.ekstre_r || u.yetkiler?.ekstre_gr ? ', cari hesabınızı görebilir' : ''}${u.yetkiler?.kart_odeme ? ', kartla ödeme yapabilir' : ''}siniz. Telefonda Paylaş → “Ana Ekrana Ekle” ile uygulama gibi kullanabilirsiniz. Şifrenizi portalda “Hesabım”dan değiştirebilirsiniz.`;
   const kurulum = (u, sifre) => modal({
@@ -11111,7 +11111,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.64';
+const APP_V = '3.65';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
