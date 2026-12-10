@@ -4822,7 +4822,15 @@ async function plDetay(p, data) {
         const s = satirlar[+inp.dataset.i];
         const mevcut = s.bul ? urunler.find((u) => u.id === s.bul) : null;
         if (mevcut) inp.value = `${mevcut.kod} · ${mevcut.ad}`;
-        picker(inp, { items: urunler, label: (u) => `${u.kod} · ${u.ad}`, sub: (u) => `stok ${fmtN(u.real_stok ?? 0)}`, onPick: (u) => { s.bul = u.id; s.secildi = true; inp.value = `${u.kod} · ${u.ad}`; } });
+        const sec = (u) => { s.bul = u.id; s.secildi = true; inp.value = `${u.kod} · ${u.ad}`; };
+        // aradigi urun yoksa: bu pencereden cikmadan yeni stok karti acilir (platform kodu stok kodu olarak onerilir: sonraki siparisler kendiliginden eslesir),
+        // kaydedilince bu satira secilir
+        picker(inp, { items: urunler, label: (u) => `${u.kod} · ${u.ad}`, sub: (u) => `stok ${fmtN(u.real_stok ?? 0)}`, onPick: sec,
+          addText: 'Yeni stok kartı aç',
+          onAdd: (v) => urunForm(null, { ad: String(v || s.ad || '').trim(), kod: s.kod && !urunler.some((u) => norm(u.kod) === norm(s.kod)) ? s.kod : '' }, async (u) => {
+            cache.dirty('urunler'); const all = await cache.urunler(); urunler.splice(0, urunler.length, ...all);
+            const yeni = all.find((x) => x.id === u.id); if (yeni) sec(yeni);
+          }) });
       });
       $('#pl-ak', m.el)?.addEventListener('click', async (e) => {
         try {
@@ -11111,7 +11119,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.65';
+const APP_V = '3.66';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
