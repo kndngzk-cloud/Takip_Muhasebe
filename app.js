@@ -9467,7 +9467,14 @@ async function kimlikDogrula(neden) {
         try { localStorage.setItem(anahtar, b64u(c.rawId)); } catch {}
         return true;
       }
-      await navigator.credentials.get({ publicKey: { challenge, allowCredentials: [{ type: 'public-key', id: unb64u(id) }], userVerification: 'required', timeout: 60000 } });
+      // transports: internal -> sadece bu cihazin Touch ID / Face ID'si aranir (QR / guvenlik anahtari onerilmez)
+      try {
+        await navigator.credentials.get({ publicKey: { challenge, allowCredentials: [{ type: 'public-key', id: unb64u(id), transports: ['internal'] }], userVerification: 'required', timeout: 60000, hints: ['client-device'] } });
+      } catch (e) {
+        // kayitli anahtar bu tarayicida yok (silinmis / baska tarayicida kalmis) ya da iptal: kayit unutulur, sonraki seferde Touch ID yeniden kaydedilir
+        try { localStorage.removeItem(anahtar); } catch {}
+        throw e;
+      }
       return true;
     } catch (e) { console.warn('biyometrik', e); /* iptal ya da kayit silinmis: program sifresiyle devam */ }
   }
@@ -11104,7 +11111,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.63';
+const APP_V = '3.64';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
