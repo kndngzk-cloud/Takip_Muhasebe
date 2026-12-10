@@ -8977,16 +8977,16 @@ const giderProgUrl = () => `${location.origin}${location.pathname.replace(/[^/]*
 /* GİZEM EV PLANLAMA PROGRAMI'nda (harcama) girilenler: ay ay, kategoriye ve kisiye gore. Isletme gider defterine karismaz. */
 async function viewEvPlan() {
   const ui = state.ui.ev ||= { ay: today().slice(0, 7), kisi: null };
-  ui.tab ||= 'harcama'; ui.liste ||= 'Yapılacak';
+  ui.tab ||= 'ihtiyac'; ui.liste ||= 'Mutfak'; // acilista Ev ihtiyaclari > Mutfak eksikleri
   topbar('Gizem Ev Planlama', { back: !wideScr(), actions: isAdmin() ? `<button class="tb-btn" id="ev-kul">${icon('users')}Kullanıcılar</button>` : '' });
   // Gelir / Gider menusunun bir sekmesi olarak gorunur
   const gdUst = `<div class="chips" id="gd-ust" style="margin-bottom:6px">${[['defter', 'Gider Defteri'], ['gelir', 'Gelir Defteri'], ['sabit', 'Sabit Gelir / Gider'], ['plan', 'Planlanan'], ['ev', 'Gizem Ev Planlama']].map(([k, t]) => `<button class="chip ${k === 'ev' ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>`;
   const gdUstBagla = () => $$('#gd-ust .chip').forEach((b) => (b.onclick = () => { if (b.dataset.t === 'ev') return; (state.ui.gider ||= { tab: 'defter', ay: today().slice(0, 7) }).tab = b.dataset.t; go('#/giderler'); }));
-  const evSekme = `${gdUst}<div class="chips" id="ev-tab" style="margin-bottom:10px">${[['harcama', 'Harcamalar'], ['ihtiyac', 'Ev İhtiyaçları']].map(([k, t]) => `<button class="chip ${ui.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>`;
+  const evSekme = `${gdUst}<div class="chips" id="ev-tab" style="margin-bottom:10px">${[['ihtiyac', 'Ev İhtiyaçları'], ['harcama', 'Harcamalar']].map(([k, t]) => `<button class="chip ${ui.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>`;
   const sekmeBagla = () => { gdUstBagla(); $$('#ev-tab .chip').forEach((b) => (b.onclick = () => { ui.tab = b.dataset.t; render(); })); };
   if (ui.tab === 'ihtiyac') {
     // Yapılacaklar / Mutfak eksikleri / Ev eksikleri: GİZEM EV PLANLAMA PROGRAMI ile ortak listeler
-    const LST = [['Yapılacak', 'Yapılacaklar'], ['Mutfak', 'Mutfak Eksikleri'], ['Ev', 'Ev Eksikleri']];
+    const LST = [['Mutfak', 'Mutfak Eksikleri'], ['Yapılacak', 'Yapılacaklar'], ['Ev', 'Ev Eksikleri']];
     const tum = await api.get('ev_ihtiyaclari', `select=*&or=${encodeURIComponent(`(tamam.is.false,tamam_zamani.gte.${new Date(Date.now() - 30 * 86400e3).toISOString()})`)}&order=olusturma.desc&limit=500`);
     $('#ev-kul')?.addEventListener('click', () => giderLinkleri());
     const acik = tum.filter((x) => x.liste === ui.liste && !x.tamam), biten = tum.filter((x) => x.liste === ui.liste && x.tamam);
@@ -11119,7 +11119,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.66';
+const APP_V = '3.67';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
