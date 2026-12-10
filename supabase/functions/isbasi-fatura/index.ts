@@ -19,7 +19,8 @@
 //        Sonuc faturanin kendi satirina yazilir (gib_durum: Gönderildi / Hata). Gonderilmis fatura tekrar gonderilmez.
 //        Once Isbasi'ndaki duruma bakar; zaten gonderilmisse tekrar gondermez (yedek yol; normalde Isbasi kendisi gonderir).
 // Otomatik gonderim: entegrasyonlar 'İşbaşı' satirinda aktif=true ise CANLI ortamda kesilen ve Isbasi'nin gondermedigi fatura GIB'e gonderilir.
-// Ayarlar entegrasyonlar.platform='İşbaşı' satirinda: api_key, kullanici, sifre, sunucu, kargo_vkn, site
+// Ayarlar entegrasyonlar.platform='İşbaşı' satirinda: api_key, kullanici, sifre, sunucu, kargo_vkn, site, proxy (sabit IP icin)
+//   { eylem: "ip", proxy?, giris? }       -> Isbasi isteklerinin cikis IP'si (proxy denemesi); giris:true ise Isbasi girisini de dener
 // Isbasi musterinin TCKN/VKN'sine bakip mukellefse e-Fatura, degilse e-Arsiv keser (API kagit faturaya izin vermez).
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -49,6 +50,23 @@ const HARIC = ["Hepsiburada", "Trendyol", "Koçtaş", "N11"];
 const ODEME: Record<string, number> = { "0": 0, "1": 1, "2": 2 };
 const SURE = 40000; // Isbasi istegi en fazla 40 sn beklenir
 
+// Logo canli API'si yalniz tanimli sabit IP'den gelen istegi kabul ediyor (10.12.2026). Supabase'in cikis IP'si sabit degil;
+// bu yuzden Isbasi istekleri ayar.proxy (http://kullanici:sifre@IP:port) uzerinden gider: Hetzner "gradde-fatura", 178.105.229.66 (tinyproxy).
+// proxy bos ise istekler eskisi gibi dogrudan gider.
+let PROXY: Deno.HttpClient | null = null, PROXY_URL = "";
+function proxyKur(u0: unknown) {
+  const u = String(u0 || "").trim();
+  if (u === PROXY_URL) return;
+  try { PROXY?.close(); } catch { /* */ }
+  PROXY = null; PROXY_URL = u;
+  if (!u) return;
+  const p = new URL(u);
+  PROXY = Deno.createHttpClient({ proxy: { url: `${p.protocol}//${p.host}`, ...(p.username ? { basicAuth: { username: decodeURIComponent(p.username), password: decodeURIComponent(p.password) } } : {}) } });
+}
+// Isbasi'na giden her istek bununla yapilir (proxy varsa onun uzerinden)
+// deno-lint-ignore no-explicit-any
+const ifetch = (url: string, init: RequestInit = {}) => fetch(url, (PROXY ? { ...init, client: PROXY } : init) as any);
+
 // yanit nesnesinde adi verilen alanlardan ilk dolu olani bulur (buyuk/kucuk harf duyarsiz, ic ice)
 function ara(o: unknown, adlar: string[], derin = 0): string | null {
   if (!o || typeof o !== "object" || derin > 4) return null;
@@ -62,7 +80,7 @@ type Oturum = { base: string; token: string; tenant: string; apiKey: string; use
 async function giris(a: Record<string, string>): Promise<Oturum> {
   for (const k of ["api_key", "kullanici", "sifre"]) if (!a[k]) throw new Error(`İşbaşı ${({ api_key: "API anahtarı", kullanici: "kullanıcı (e-posta)", sifre: "şifre" } as Record<string, string>)[k]} girilmemiş`);
   const sunucu = String(a.sunucu || TEST_SUNUCU).trim().replace(/\/+$/, "").replace(/\/api\/.*$/, "");
-  const r = await fetch(`${sunucu}/api/v1.0/user/integrationLogin`, { signal: AbortSignal.timeout(SURE), method: "POST", headers: { apiKey: a.api_key.trim(), "Content-Type": "application/json" }, body: JSON.stringify({ username: a.kullanici.trim(), password: a.sifre }) });
+  const r = await ifetch(`${sunucu}/api/v1.0/user/integrationLogin`, { signal: AbortSignal.timeout(SURE), method: "POST", headers: { apiKey: a.api_key.trim(), "Content-Type": "application/json" }, body: JSON.stringify({ username: a.kullanici.trim(), password: a.sifre }) });
   const t = await r.text(); let j: Record<string, unknown> = {}; try { j = JSON.parse(t); } catch { /* */ }
   if (!r.ok || j.isError === true) throw new Error(`İşbaşı girişi başarısız (${r.status}): ${String(j.message || t).slice(0, 200)}`);
   const token = ara(j, ["accessToken", "access_token", "token"]);
@@ -75,7 +93,7 @@ async function giris(a: Record<string, string>): Promise<Oturum> {
   return { base, token, tenant: tenant || "", apiKey: a.api_key.trim(), userId: ara(j, ["userId", "user_id"]) || "", email: a.kullanici.trim(), ham };
 }
 async function isbasi(o: Oturum, yol: string, init: RequestInit = {}) {
-  const r = await fetch(`${o.base}${yol}`, { signal: AbortSignal.timeout(SURE), ...init, headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, "Content-Type": "application/json; charset=utf-8", lang: "tr-TR", ...(init.headers || {}) } });
+  const r = await ifetch(`${o.base}${yol}`, { signal: AbortSignal.timeout(SURE), ...init, headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, "Content-Type": "application/json; charset=utf-8", lang: "tr-TR", ...(init.headers || {}) } });
   const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
   return { ok: r.ok && j?.isError !== true, status: r.status, j, t };
 }
@@ -190,7 +208,7 @@ async function pdfAl(fid: number, a: Record<string, string>) {
   const yolPdf = `/api/v1.0/einvoices/DocumentDatawithuuid?uuid=${encodeURIComponent(ettn)}&fileFormat=PDF`;
   let bytes: Uint8Array | null = null, kayit: Record<string, unknown> = { yol: yolPdf };
   try {
-    const r = await fetch(`${o.base}${yolPdf}`, { signal: AbortSignal.timeout(SURE), headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, lang: "tr-TR", accept: "text/plain", "Content-Type": "application/json-patch+json" } });
+    const r = await ifetch(`${o.base}${yolPdf}`, { signal: AbortSignal.timeout(SURE), headers: { Authorization: `Bearer ${o.token}`, tenantId: o.tenant, apiKey: o.apiKey, lang: "tr-TR", accept: "text/plain", "Content-Type": "application/json-patch+json" } });
     const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
     kayit = { ...kayit, status: r.status, ct: r.headers.get("content-type"), code: j?.code, message: j?.message, isError: j?.isError, ad: j?.data?.name, tip: j?.data?.type, boyut: String(j?.data?.content || "").length };
     const b64 = typeof j?.data?.content === "string" ? j.data.content : jsonPdfBul(j)?.b64;
@@ -394,6 +412,18 @@ Deno.serve(async (req) => {
     if (!(await yetkili(req, body))) return json({ hata: "Yetkisiz" }, 401);
     const [e] = await rest(`entegrasyonlar?select=ayar,aktif,son_yanit&platform=eq.${encodeURIComponent("İşbaşı")}`);
     const a = (e?.ayar || {}) as Record<string, string>;
+    // ip: Isbasi'na giden isteklerin hangi IP'den ciktigini gosterir; body.proxy verilirse o proxy ile dener (kaydetmeden)
+    if (body.eylem === "ip") {
+      try {
+        proxyKur(typeof body.proxy === "string" ? body.proxy : a.proxy);
+        const r = await ifetch("https://api.ipify.org?format=json", { signal: AbortSignal.timeout(20000) });
+        const j = await r.json().catch(() => ({}));
+        let giris_ok: boolean | null = null, giris_hata: string | null = null;
+        if (body.giris) { try { await giris(a); giris_ok = true; } catch (err) { giris_ok = false; giris_hata = err instanceof Error ? err.message : String(err); } }
+        return json({ ok: r.ok, ip: j.ip || null, proxy: !!PROXY, giris_ok, giris_hata });
+      } catch (err) { return json({ ok: false, proxy: !!PROXY, hata: err instanceof Error ? err.message : String(err) }); }
+    }
+    proxyKur(a.proxy);
     const durumYaz = (durum: string, ek: Record<string, unknown> = {}) => rest(`entegrasyonlar?platform=eq.${encodeURIComponent("İşbaşı")}`, { method: "PATCH", body: JSON.stringify({ son_calisma: new Date().toISOString(), son_durum: durum, son_yanit: { ...(e?.son_yanit || {}), ...ek } }) }).catch(() => {});
     if (body.eylem === "test") {
       try {
