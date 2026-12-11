@@ -5,6 +5,7 @@
 //  POST {islem:"sil", t, id}                     -> bu linkle son 24 saatte girilmis kaydi siler (yanlis giris icin)
 //  POST {islem:"ihtiyac_liste" | "ihtiyac_ekle" {liste, metin, aciklama} | "ihtiyac_isaretle" {id, tamam} | "ihtiyac_sil" {id}, t}
 //       -> Ev ihtiyaclari (Yapılacak / Mutfak / Ev): ortak listeler, ev programi kullanicilari ve yonetici birlikte kullanir
+//  POST {islem:"ihtiyac_liste_ekle" {ad} | "ihtiyac_liste_sil" {ad}, t} -> kullanicinin kendi adlandirdigi ek listeler (ev_ihtiyac_listeleri)
 // Kisi kasa, cari ya da baska veri goremez. Link icin kasa secildiyse gider o kasadan duser.
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -81,8 +82,22 @@ Deno.serve(async (req) => {
     }
 
     if (String(b.islem || "").startsWith("ihtiyac_")) {
-      const LISTE = ["Yapılacak", "Mutfak", "Ev"];
-      if (b.islem === "ihtiyac_ekle") {
+      const SABIT = ["Yapılacak", "Mutfak", "Ev"];
+      const ozelAdlar = async () => (await rest("ev_ihtiyac_listeleri?select=ad&order=olusturma.asc")).map((x: { ad: string }) => x.ad);
+      if (b.islem === "ihtiyac_liste_ekle") {
+        const ad = String(b.ad || "").trim().replace(/\s+/g, " ").slice(0, 40);
+        if (!ad) return json({ hata: "Listeye bir ad verin." }, 400);
+        const mevcut = [...SABIT, "Yapılacaklar", "Mutfak Eksikleri", "Ev Eksikleri", ...(await ozelAdlar())].map((x) => x.toLocaleLowerCase("tr"));
+        if (mevcut.includes(ad.toLocaleLowerCase("tr"))) return json({ hata: "Bu adda bir liste zaten var." }, 400);
+        if (mevcut.length >= 36) return json({ hata: "En fazla 30 liste eklenebilir." }, 400);
+        await rest("ev_ihtiyac_listeleri", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ad, ekleyen: l.ad }) });
+      } else if (b.islem === "ihtiyac_liste_sil") {
+        const ad = String(b.ad || "");
+        if (!(await ozelAdlar()).includes(ad)) return json({ hata: "Liste bulunamadı." }, 404);
+        await rest(`ev_ihtiyaclari?liste=eq.${encodeURIComponent(ad)}`, { method: "DELETE" });
+        await rest(`ev_ihtiyac_listeleri?ad=eq.${encodeURIComponent(ad)}`, { method: "DELETE" });
+      } else if (b.islem === "ihtiyac_ekle") {
+        const LISTE = [...SABIT, ...(await ozelAdlar())];
         const liste = LISTE.includes(b.liste) ? b.liste : null, metin = String(b.metin || "").trim().slice(0, 200);
         if (!liste || !metin) return json({ hata: "Yazın ve listeyi seçin." }, 400);
         await rest("ev_ihtiyaclari", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ liste, metin, aciklama: String(b.aciklama || "").trim().slice(0, 300) || null, gider_link_id: l.id, ekleyen: l.ad }) });
@@ -94,7 +109,7 @@ Deno.serve(async (req) => {
       }
       // tamamlananlar 30 gun gorunur
       const liste = await rest(`ev_ihtiyaclari?select=id,liste,metin,aciklama,tamam,tamam_zamani,ekleyen,olusturma&or=${encodeURIComponent(`(tamam.is.false,tamam_zamani.gte.${new Date(Date.now() - 30 * 86400e3).toISOString()})`)}&order=olusturma.desc&limit=500`);
-      return json({ liste });
+      return json({ liste, listeler: await ozelAdlar() });
     }
 
     if (b.islem === "sil") {

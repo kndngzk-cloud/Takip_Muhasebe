@@ -74,11 +74,13 @@
 
   /* ---------- Ev ihtiyaclari: Yapılacaklar / Mutfak eksikleri / Ev eksikleri (ortak liste) ---------- */
   const LISTELER = [['Mutfak', 'Mutfak Eksikleri', 'Örn. Zeytinyağı, 2 kg un'], ['Yapılacak', 'Yapılacaklar', 'Örn. Kombi bakımı çağır'], ['Ev', 'Ev Eksikleri', 'Örn. Banyo paspası, ampul']];
-  let ihtiyac = null, iSekme = 'Mutfak';
-  const ihtiyacIslem = async (body) => { ihtiyac = (await cagir({ ...body, t: tOku() })).liste || []; };
+  let ihtiyac = null, iSekme = 'Mutfak', ozel = [];
+  const ihtiyacIslem = async (body) => { const r = await cagir({ ...body, t: tOku() }); ihtiyac = r.liste || []; ozel = r.listeler || []; };
   async function ihtiyacCiz() {
     if (!ihtiyac) { $('#view').innerHTML = '<div class="loading"><div class="spinner"></div>Yükleniyor…</div>'; try { await ihtiyacIslem({ islem: 'ihtiyac_liste' }); } catch (e) { $('#view').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; } }
-    const [kod, baslik, ornek] = LISTELER.find((x) => x[0] === iSekme);
+    const TUM = [...LISTELER, ...ozel.map((a) => [a, a, 'Listeye ekle…'])];
+    if (!TUM.some((x) => x[0] === iSekme)) iSekme = 'Mutfak';
+    const [kod, baslik, ornek] = TUM.find((x) => x[0] === iSekme), ozelMi = ozel.includes(kod);
     const acik = ihtiyac.filter((x) => x.liste === kod && !x.tamam), biten = ihtiyac.filter((x) => x.liste === kod && x.tamam);
     const tarihK = (iso) => new Date(iso).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' });
     const satir = (x) => `<div class="row" style="cursor:default;gap:10px"><label style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer">
@@ -87,13 +89,24 @@
         <span class="st" style="display:block">${x.aciklama ? `${esc(x.aciklama)} · ` : ''}${esc(x.ekleyen || 'Yönetici')} · ${tarihK(x.olusturma)}${x.tamam && x.tamam_zamani ? ` · ✓ ${tarihK(x.tamam_zamani)}` : ''}</span></span></label>
         <button class="btn sm" data-isil="${x.id}" style="color:var(--red)">Sil</button></div>`;
     $('#view').innerHTML = `
-      <div class="chips" id="i-tab">${LISTELER.map(([k, t]) => { const n = ihtiyac.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === iSekme ? 'on' : ''}" data-l="${k}">${t}${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
+      <div class="chips" id="i-tab" style="flex-wrap:wrap;overflow:visible">${TUM.map(([k, t]) => { const n = ihtiyac.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === iSekme ? 'on' : ''}" data-l="${esc(k)}">${esc(t)}${n ? ` · ${n}` : ''}</button>`; }).join('')}<button class="chip" id="i-yeni-l" style="border-style:dashed">+ Yeni liste</button></div>
       <div class="card" style="display:flex;gap:8px;align-items:center;padding:10px">
         <input class="input" id="i-yeni" placeholder="${esc(ornek)}" maxlength="200" style="flex:1;min-width:0">
         <button class="btn primary" id="i-ekle">Ekle</button></div>
       <div class="list">${acik.length ? acik.map(satir).join('') : `<div class="empty">${esc(baslik)} listesi boş.</div>`}</div>
+      ${ozelMi ? `<div style="text-align:right;margin:-2px 2px 10px"><button class="btn sm" id="i-lsil" style="color:var(--red)">“${esc(kod)}” listesini sil</button></div>` : ''}
       ${biten.length ? `<div class="section-title">Tamamlananlar <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· son 30 gün</span></div><div class="list">${biten.map(satir).join('')}</div>` : ''}`;
     $('#i-tab').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; iSekme = b.dataset.l; ihtiyacCiz(); };
+    $('#i-yeni-l').onclick = async (e) => {
+      e.stopPropagation();
+      const ad = (prompt('Yeni listenin adı (örn. Bahçe, Bebek, Tatil hazırlığı):') || '').trim().replace(/\s+/g, ' ');
+      if (!ad) return;
+      try { await ihtiyacIslem({ islem: 'ihtiyac_liste_ekle', ad }); iSekme = ozel.find((x) => x.toLocaleLowerCase('tr') === ad.slice(0, 40).toLocaleLowerCase('tr')) || iSekme; ihtiyacCiz(); setTimeout(() => $('#i-yeni')?.focus(), 50); } catch (err) { alert(err.message); }
+    };
+    if ($('#i-lsil')) $('#i-lsil').onclick = async () => {
+      if (!confirm(`“${kod}” listesi ve içindeki tüm maddeler silinsin mi?`)) return;
+      try { await ihtiyacIslem({ islem: 'ihtiyac_liste_sil', ad: kod }); iSekme = 'Mutfak'; ihtiyacCiz(); } catch (err) { alert(err.message); }
+    };
     const ekle = async () => {
       const v = $('#i-yeni').value.trim(); if (!v) return $('#i-yeni').focus();
       $('#i-ekle').disabled = true;

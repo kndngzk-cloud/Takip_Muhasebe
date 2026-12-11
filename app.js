@@ -8987,8 +8987,10 @@ async function viewEvPlan() {
   const sekmeBagla = () => { gdUstBagla(); $$('#ev-tab .chip').forEach((b) => (b.onclick = () => { ui.tab = b.dataset.t; render(); })); };
   if (ui.tab === 'ihtiyac') {
     // Yapılacaklar / Mutfak eksikleri / Ev eksikleri: GİZEM EV PLANLAMA PROGRAMI ile ortak listeler
-    const LST = [['Mutfak', 'Mutfak Eksikleri'], ['Yapılacak', 'Yapılacaklar'], ['Ev', 'Ev Eksikleri']];
-    const tum = await api.get('ev_ihtiyaclari', `select=*&or=${encodeURIComponent(`(tamam.is.false,tamam_zamani.gte.${new Date(Date.now() - 30 * 86400e3).toISOString()})`)}&order=olusturma.desc&limit=500`);
+    // + Gizem'in kendi adlandirdigi ek listeler (ev_ihtiyac_listeleri)
+    const [tum, ozelL] = await Promise.all([api.get('ev_ihtiyaclari', `select=*&or=${encodeURIComponent(`(tamam.is.false,tamam_zamani.gte.${new Date(Date.now() - 30 * 86400e3).toISOString()})`)}&order=olusturma.desc&limit=500`), api.get('ev_ihtiyac_listeleri', 'select=ad&order=olusturma.asc').catch(() => [])]);
+    const LST = [['Mutfak', 'Mutfak Eksikleri'], ['Yapılacak', 'Yapılacaklar'], ['Ev', 'Ev Eksikleri'], ...ozelL.map((x) => [x.ad, x.ad])];
+    if (!LST.some((x) => x[0] === ui.liste)) ui.liste = 'Mutfak';
     $('#ev-kul')?.addEventListener('click', () => giderLinkleri());
     const acik = tum.filter((x) => x.liste === ui.liste && !x.tamam), biten = tum.filter((x) => x.liste === ui.liste && x.tamam);
     const tk = (iso) => fmtD(String(iso).slice(0, 10)).slice(0, 5);
@@ -8998,7 +9000,7 @@ async function viewEvPlan() {
         <span class="st" style="display:block">${x.aciklama ? `${esc(x.aciklama)} · ` : ''}${esc(x.ekleyen || '')} · ${tk(x.olusturma)}${x.tamam && x.tamam_zamani ? ` · ✓ ${tk(x.tamam_zamani)}` : ''}</span></span></label>
         <button class="icon-btn" data-isil="${x.id}">${icon('trash')}</button></div>`;
     $('#view').innerHTML = `${evSekme}
-      <div class="chips" id="ev-lst">${LST.map(([k, t]) => { const n = tum.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === ui.liste ? 'on' : ''}" data-l="${k}">${t}${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
+      <div class="chips" id="ev-lst">${LST.map(([k, t]) => { const n = tum.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === ui.liste ? 'on' : ''}" data-l="${esc(k)}">${esc(t)}${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
       <div class="card" style="display:flex;gap:8px;align-items:center;padding:10px"><input class="input" id="ev-yeni" maxlength="200" placeholder="Listeye ekle…" style="flex:1;min-width:0"><button class="btn primary" id="ev-ekle">Ekle</button></div>
       <div class="list">${acik.length ? acik.map(satir).join('') : '<div class="empty">Liste boş.</div>'}</div>
       ${biten.length ? `<div class="section-title">Tamamlananlar <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· son 30 gün</span></div><div class="list">${biten.map(satir).join('')}</div>` : ''}`;
@@ -11120,7 +11122,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.68';
+const APP_V = '3.69';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

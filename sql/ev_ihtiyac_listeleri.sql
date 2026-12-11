@@ -1,0 +1,2 @@
+-- (Supabase'e ev_ihtiyac_ozel_listeler migration'i ile uygulandi) Gizem Ev Planlama: kullanicinin kendi adlandirdigi ek ihtiyac listeleri
+-- create table public.ev_ihtiyac_listeleri (ad text pk, ekleyen, olusturma) + RLS (yonetici); ev_ihtiyaclari.liste kisiti: sabit 3 liste yerine 1-40 karakter
