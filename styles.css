@@ -1114,3 +1114,27 @@ table.grp-tbl th, table.grp-tbl td { padding: 6px 8px; }
   table.cin-kal td .badge { white-space: normal; text-align: left; }
 }
 .cin-dahil { margin-top: 4px; } .cin-dahil summary { cursor: pointer; color: var(--accent); }
+
+/* Takvim ay gorunumu: Apple Takvim tarzi (v3.75) — sag ustte gun numarasi, kutusuz tek satir hatirlatmalar,
+   halka + baslik + sagda saat; esit yukseklikte gunler, fazlasi "+N tane daha" */
+@media (min-width: 900px) {
+  .aj-takvim { box-shadow: none; border: 1px solid var(--line); }
+  .aj-tgun div { text-align: right; padding: 10px 10px 6px; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-2); }
+  .aj-tg { height: 132px; min-height: 0; padding: 6px 6px 4px; display: flex; flex-direction: column; gap: 1px; }
+  .aj-tg-no { align-self: flex-end; width: 28px; height: 28px; font-size: 15px; font-weight: 600; color: var(--text); margin: 0 0 3px; }
+  .aj-tg.diger .aj-tg-no { color: var(--text-3); font-weight: 500; }
+  .aj-tg.bugun .aj-tg-no { background: var(--red); color: #fff; }
+  .aj-tg.diger { background: transparent; }
+  .aj-tg.diger .aj-tp, .aj-tg.diger .aj-to { opacity: .55; }
+  .aj-tp { display: flex; align-items: center; gap: 5px; background: transparent; border: 0; padding: 1px 3px; margin: 0; border-radius: 5px; font-size: 12.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; -webkit-line-clamp: unset; }
+  .aj-tp:hover { background: var(--surface-2); }
+  .aj-tp-o { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid var(--aj-c, var(--orange)); box-sizing: border-box; }
+  .aj-tp.tamam .aj-tp-o { background: var(--aj-c, var(--orange)); }
+  .aj-tp.gec .aj-tp-o { border-color: var(--red); }
+  .aj-tp-t { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-line-clamp: unset; font-weight: 550; }
+  .aj-tp-s { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .aj-tp.sanal { opacity: .5; }
+  .aj-tp.tamam { text-decoration: none; opacity: .55; } .aj-tp.tamam .aj-tp-t { text-decoration: line-through; }
+  .aj-to { font-size: 12px; padding: 2px 7px; border-radius: 6px; margin: 0 0 1px; }
+  .aj-tp-daha { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 1px 3px 0 19px; }
+}

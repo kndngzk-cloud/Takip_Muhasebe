@@ -10022,6 +10022,7 @@ const ajAktif = (x) => !x.silindi && !x.arsiv;
 const ajGec = (x) => x.hatirlat && !x.tamam && new Date(x.hatirlat) < new Date();
 const ajBaslikYaz = (x) => (x.baslik || '').trim() || (x.icerik || '').trim().split('\n')[0].slice(0, 120) || (x.liste?.[0]?.m || '') || 'Başlıksız not';
 // takvim hucresi: basliktan sonra kalan icerik satirlari (baslik yoksa ilk satir zaten baslik olarak yazili)
+const AJ_TP_MAX = 5; // takvim gun kutusunda en fazla satir (Apple Takvim gibi: fazlasi "+N tane daha")
 // takvim hucresi: kisa ozet (kalan / biten madde sayisi); tum liste alttaki gun listesinde
 const ajTpOzet = (x) => { const n = ajListeSay(x); if (!n || n[1] < 2) return ''; const kalan = n[1] - n[0]; return `<div class="aj-tp-ic">${kalan ? `${kalan} madde kaldı` : 'hepsi bitti'}${n[0] && kalan ? ` · ✓${n[0]}` : ''}</div>`; };
 const ajTpSatir = (x) => { const bas = (x.baslik || '').trim(); let l = (x.icerik || '').trim().split('\n').map((z) => z.trim()).filter(Boolean);
@@ -10596,10 +10597,12 @@ function ajTakvimHtml(ui, odemeli) {
     const od = om.get(k) || [], odGel = od.filter((p) => p.yon === 'Tahsilat'), odGit = od.filter((p) => p.yon !== 'Tahsilat');
     const tGel = odGel.filter((p) => !p._tahsil).reduce((a, p) => a + tlTahmin(p), 0), tGit = odGit.reduce((a, p) => a + tlTahmin(p), 0);
     const tTah = odGel.filter((p) => p._tahsil).reduce((a, p) => a + tlTahmin(p), 0);
+    const pay = (tGel ? 1 : 0) + (tTah ? 1 : 0) + (tGit ? 1 : 0), yer = ls.length + pay > AJ_TP_MAX ? Math.max(1, AJ_TP_MAX - pay - 1) : ls.length;
     hucre.push(`<div class="aj-tg ${d.getMonth() !== ay.getMonth() ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k === sec ? 'sec' : ''}" data-gun="${k}">
       <div class="aj-tg-no">${d.getDate()}</div>
       ${tGel ? `<div class="aj-to gel ${k < bugunK ? 'gec' : ''}" title="Tahsil edilecek · ${fmtTL(tGel)}">+${ajKisa(tGel)}</div>` : ''}${tTah ? `<div class="aj-to gel tah" title="Tahsil edildi · ${fmtTL(tTah)}">✓+${ajKisa(tTah)}</div>` : ''}${tGit ? `<div class="aj-to git ${k < bugunK ? 'gec' : ''}" title="${odGit.length} ödeme · ${fmtTL(tGit)}">−${ajKisa(tGit)}</div>` : ''}
-      ${ls.map(({ x, d: z, sanal }) => { const { t: bas } = ajTpSatir(x); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`}><span class="aj-tp-t">${sanal ? icon('tekrar') : ''}<b>${ajSaatYaz(z)}</b> ${esc(bas)}</span>${ajTpOzet(x)}</div>`; }).join('')}
+      ${ls.slice(0, yer).map(({ x, d: z, sanal }) => { const bas = ajTpSatir(x).t.replace(/^[☐☑]\s*/, ''); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`} title="${esc(bas)}"><i class="aj-tp-o"></i><span class="aj-tp-t">${esc(bas)}</span><span class="aj-tp-s">${ajSaatYaz(z)}</span></div>`; }).join('')}
+      ${ls.length > yer ? `<div class="aj-tp-daha">+${ls.length - yer} tane daha</div>` : ''}
       ${ls.length || od.length ? `<div class="aj-tg-nok">${odGel.length ? '<i class="aj-on-gel"></i>' : ''}${odGit.length ? '<i class="aj-on-git"></i>' : ''}${ls.slice(0, 3).map(({ x, sanal }) => `<i class="aj-r-${x.renk || 'yok'} ${sanal ? 'sanal' : ''}"></i>`).join('')}</div>` : ''}
     </div>`);
   }
@@ -11137,7 +11140,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.74';
+const APP_V = '3.75';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
