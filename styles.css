@@ -262,7 +262,7 @@ textarea.input { min-height: 70px; resize: vertical; }
 .stat .v { font-size: 17px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .pos { color: var(--orange); } .neg { color: var(--accent); } .zero { color: var(--green); }
 
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
 .kv .k { color: var(--text-3); }
 
 /* ===================== MODAL ===================== */
@@ -434,7 +434,12 @@ html.koyu .rapor-k.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(-
 .quick[style*="repeat(3"] { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 .kpi, .quick button, .grid2 > *, .row .main-col { min-width: 0; }
 .quick button { overflow-wrap: anywhere; }
-.st, .tiny, .tbl td, .kv span, .sh-body p, .pt-es { overflow-wrap: anywhere; }
+.st, .tiny, .sh-body p, .pt-es { overflow-wrap: anywhere; }
+.kv span { overflow-wrap: break-word; }
+.row .amt { white-space: nowrap; }
+/* tablolarda 'anywhere' sutunu daraltip sayilari/kodlari harf harf boluyordu (3.45|4): sadece gercekten sigmayan uzun kelime bolunsun, sayilar tek satir */
+.tbl td { overflow-wrap: break-word; }
+.tbl td.r { white-space: nowrap; }
 @media (max-width: 380px) {
   .quick button { padding-left: 10px; padding-right: 10px; font-size: 14px; gap: 6px; }
   .kpi { padding: 10px 11px; }
