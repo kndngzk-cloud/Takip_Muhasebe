@@ -10022,6 +10022,8 @@ const ajAktif = (x) => !x.silindi && !x.arsiv;
 const ajGec = (x) => x.hatirlat && !x.tamam && new Date(x.hatirlat) < new Date();
 const ajBaslikYaz = (x) => (x.baslik || '').trim() || (x.icerik || '').trim().split('\n')[0].slice(0, 120) || (x.liste?.[0]?.m || '') || 'Başlıksız not';
 // takvim hucresi: basliktan sonra kalan icerik satirlari (baslik yoksa ilk satir zaten baslik olarak yazili)
+// takvim hucresi: kisa ozet (kalan / biten madde sayisi); tum liste alttaki gun listesinde
+const ajTpOzet = (x) => { const n = ajListeSay(x); if (!n || n[1] < 2) return ''; const kalan = n[1] - n[0]; return `<div class="aj-tp-ic">${kalan ? `${kalan} madde kaldı` : 'hepsi bitti'}${n[0] && kalan ? ` · ✓${n[0]}` : ''}</div>`; };
 const ajTpSatir = (x) => { const bas = (x.baslik || '').trim(); let l = (x.icerik || '').trim().split('\n').map((z) => z.trim()).filter(Boolean);
   if (!x.icerik && (x.liste || []).length) l = x.liste.map((i) => `${i.ok ? '☑' : '☐'} ${i.m}`);
   l = l.filter((z) => !z.startsWith('☑')); // isaretlenmis maddeler takvimde gosterilmez
@@ -10483,7 +10485,7 @@ function ajSatir(x, { gunGoster = true, tam = false } = {}) {
   ].filter(Boolean).join('');
   const ic = !tam && (x.baslik && x.icerik) ? x.icerik.trim().split('\n')[0].slice(0, 160) : '';
   // tam: notun tum icerigi (metin + onay kutulari) tiklamadan gorunur (takvim gun listesi)
-  const tamHtml = tam ? ajKartHtml(ajTemizle(ajHtml(x))) : '', basGoster = !tam || (x.baslik || '').trim() || !tamHtml;
+  const tamHtml = tam ? ajAcikMaddeler(ajTemizle(ajHtml(x))) : '', basGoster = !tam || (x.baslik || '').trim() || !tamHtml;
   return `<div class="aj-sat ${x.tamam ? 'tamam' : ''} ${gec ? 'gec' : ''} aj-r-${x.renk || 'yok'}" data-id="${x.id}">
     ${x.hatirlat || x.tamam ? `<button class="aj-cb aj-cbp${x.oncelik || 0}" data-tamam title="${x.tamam ? 'Geri al' : 'Tamamla'}">${icon('check')}</button>` : `<span class="aj-cb-bos" title="Not">${icon('note')}</span>`}
     <div class="aj-govde" data-ac>${basGoster ? `<div class="aj-t">${x.sabit ? `<span class="aj-pin">${icon('pin')}</span>` : ''}${x.oncelik === 3 ? '<span class="aj-p3">!</span> ' : ''}${esc(ajBaslikYaz(x))}</div>` : ''}
@@ -10515,6 +10517,13 @@ function ajKart(x, { surukle = false } = {}) {
       <button class="icon-btn" data-diger title="Diğer">${icon('more')}</button>
     </div>
   </div>`;
+}
+// takvim gun listesi: isaretli maddeler tamamen gizlenir
+function ajAcikMaddeler(html) {
+  if (!html.includes('aj-cl')) return html;
+  const d = document.createElement('div'); d.innerHTML = html;
+  d.querySelectorAll('ul.aj-cl').forEach((ul) => { ul.querySelectorAll(':scope > li[data-ok="1"]').forEach((li) => li.remove()); if (!ul.children.length) ul.remove(); });
+  return d.innerHTML;
 }
 // kart: isaretli maddeler gizlenir, "+N isaretli oge" yazar (Keep)
 function ajKartHtml(html) {
@@ -10590,7 +10599,7 @@ function ajTakvimHtml(ui, odemeli) {
     hucre.push(`<div class="aj-tg ${d.getMonth() !== ay.getMonth() ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k === sec ? 'sec' : ''}" data-gun="${k}">
       <div class="aj-tg-no">${d.getDate()}</div>
       ${tGel ? `<div class="aj-to gel ${k < bugunK ? 'gec' : ''}" title="Tahsil edilecek · ${fmtTL(tGel)}">+${ajKisa(tGel)}</div>` : ''}${tTah ? `<div class="aj-to gel tah" title="Tahsil edildi · ${fmtTL(tTah)}">✓+${ajKisa(tTah)}</div>` : ''}${tGit ? `<div class="aj-to git ${k < bugunK ? 'gec' : ''}" title="${odGit.length} ödeme · ${fmtTL(tGit)}">−${ajKisa(tGit)}</div>` : ''}
-      ${ls.map(({ x, d: z, sanal }) => { const { t: bas, ek } = ajTpSatir(x); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`}>${sanal ? icon('tekrar') : ''}<b>${ajSaatYaz(z)}</b> ${esc(bas)}${ek ? `<div class="aj-tp-ic">${esc(ek)}</div>` : ''}</div>`; }).join('')}
+      ${ls.map(({ x, d: z, sanal }) => { const { t: bas } = ajTpSatir(x); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`}><span class="aj-tp-t">${sanal ? icon('tekrar') : ''}<b>${ajSaatYaz(z)}</b> ${esc(bas)}</span>${ajTpOzet(x)}</div>`; }).join('')}
       ${ls.length || od.length ? `<div class="aj-tg-nok">${odGel.length ? '<i class="aj-on-gel"></i>' : ''}${odGit.length ? '<i class="aj-on-git"></i>' : ''}${ls.slice(0, 3).map(({ x, sanal }) => `<i class="aj-r-${x.renk || 'yok'} ${sanal ? 'sanal' : ''}"></i>`).join('')}</div>` : ''}
     </div>`);
   }
@@ -10616,7 +10625,7 @@ function ajTakvimHtml(ui, odemeli) {
     <div class="aj-takvim"><div class="aj-tgun">${['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((g) => `<div>${g}</div>`).join('')}</div><div class="aj-tgrid">${hucre.join('')}</div></div>
     <div class="aj-grup">${esc(ajGunBaslik(secD))} <span>${secLs.length + secOd.length}</span><button class="btn sm" data-gune-ekle="${sec}">${icon('plus')}Bu güne ekle</button></div>
     ${secOd.length ? `<div class="aj-liste" style="margin-bottom:8px">${secOd.map(odSatir).join('')}</div>` : ''}
-    ${secLs.length ? `<div class="aj-liste">${secLs.map(({ x, d: z, sanal }) => (sanal ? (() => { const th = ajKartHtml(ajTemizle(ajHtml(x))), bg = (x.baslik || '').trim() || !th; return `<div class="aj-sat sanal" data-id="${x.id}"><span class="aj-cb-bos">${icon('tekrar')}</span><div class="aj-govde" data-ac>${bg ? `<div class="aj-t">${esc(ajBaslikYaz(x))}</div>` : ''}${th ? `<div class="aj-ic-tam aj-rt-g">${th}</div>` : ''}<div class="aj-alt"><span>${icon('saat')}${ajSaatYaz(z)}</span><span>${icon('tekrar')}${AJ_TEKRAR[x.tekrar]} · tekrar eden</span></div></div></div>`; })() : ajSatir(x, { gunGoster: false, tam: true }))).join('')}</div>` : (secOd.length ? '' : `<div class="aj-bos" style="padding:22px"><span>Bu gün için ${odemeli ? 'çek ya da ' : ''}hatırlatma yok.</span></div>`)}
+    ${secLs.length ? `<div class="aj-liste">${secLs.map(({ x, d: z, sanal }) => (sanal ? (() => { const th = ajAcikMaddeler(ajTemizle(ajHtml(x))), bg = (x.baslik || '').trim() || !th; return `<div class="aj-sat sanal" data-id="${x.id}"><span class="aj-cb-bos">${icon('tekrar')}</span><div class="aj-govde" data-ac>${bg ? `<div class="aj-t">${esc(ajBaslikYaz(x))}</div>` : ''}${th ? `<div class="aj-ic-tam aj-rt-g">${th}</div>` : ''}<div class="aj-alt"><span>${icon('saat')}${ajSaatYaz(z)}</span><span>${icon('tekrar')}${AJ_TEKRAR[x.tekrar]} · tekrar eden</span></div></div></div>`; })() : ajSatir(x, { gunGoster: false, tam: true }))).join('')}</div>` : (secOd.length ? '' : `<div class="aj-bos" style="padding:22px"><span>Bu gün için ${odemeli ? 'çek ya da ' : ''}hatırlatma yok.</span></div>`)}
     <p class="tiny" style="margin:8px 4px">${odemeli ? 'Yeşil tutarlar o gün vadesi gelen, tahsil edilecek çek / senetler. Tahsil kaydı ve diğer ödemeler için Ödemeler ekranını kullanın. ' : ''}Hatırlatmayı başka bir güne sürükleyerek tarihini değiştirebilirsiniz (saat aynı kalır). Silik görünenler tekrar eden hatırlatmaların sonraki tarihleri.</p>`;
 }
 
@@ -11128,7 +11137,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.73';
+const APP_V = '3.74';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
