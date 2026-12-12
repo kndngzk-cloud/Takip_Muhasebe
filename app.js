@@ -3865,33 +3865,168 @@ async function raporNakit(el) {
 
 /* ---- 6) Tahsilatlar ---- */
 async function raporTahsilat(el, ui) {
-  el.innerHTML = `<div class="card"><h2>Tahsilatlar</h2>${tarihAraligiHtml(ui)}</div><div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
+  // filtreler (bu oturumda hatirlanir)
+  const F = ui.tah ||= { grp: 'Tümü', tip: 'Tümü', ft: 'Tümü', cari: '', kay: [], min: '', max: '', ara: '', gor: 'kaynak', sira: 'tarih-' };
+  el.innerHTML = `<div class="card"><h2>Tahsilatlar</h2>${tarihAraligiHtml(ui)}
+      <div class="grid3" style="margin-top:12px">
+        <div class="field"><label>Cari</label><input class="input" id="th-cari" list="th-cl" placeholder="Tüm cariler (ad yazın)" value="${esc(F.cari)}"><datalist id="th-cl"></datalist></div>
+        <div class="field"><label>Açıklama / belge no içinde ara</label><input class="input" id="th-ara" placeholder="ör. çek no, fiş no, not" value="${esc(F.ara)}"></div>
+        <div class="field"><label>Tutar aralığı (₺)</label><div style="display:flex;gap:6px"><input class="input" id="th-min" inputmode="decimal" placeholder="en az" value="${esc(F.min)}"><input class="input" id="th-max" inputmode="decimal" placeholder="en çok" value="${esc(F.max)}"></div></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label>Cari tipi</label><div class="seg" id="th-tip">${['Tümü', 'Toptan', 'Perakende'].map((v) => `<button type="button" data-v="${v}">${v}</button>`).join('')}</div></div>
+        <div class="field"><label>Fatura tipi</label><div class="seg" id="th-ft">${[['Tümü', 'Tümü'], ['R', 'Faturalı (R)'], ['GR', 'Faturasız (GR)']].map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('')}</div></div>
+        <div class="field"><label>Hesap grubu</label><div class="seg" id="th-grp">${['Tümü', ...GRUPLAR].map((v) => `<button type="button" data-v="${v}">${v === 'Tümü' ? 'GRADDE + LAMA' : v}</button>`).join('')}</div></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><label>Kaynak / ödeme şekli <span class="tiny" style="font-weight:500">birden çok seçebilirsiniz</span></label><div class="chips" id="th-kay" style="flex-wrap:wrap;margin-bottom:0"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn sm" id="th-temiz">${icon('x')}Filtreleri temizle</button>
+        <button class="btn sm primary" id="th-pdf" style="margin-left:auto">${icon('print')}PDF çıktı</button>
+      </div></div>
+    <div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
   el.querySelector('#r-ek').innerHTML = '';
   const [har, pls] = await Promise.all([
-    api.get('cari_hareketler', 'select=tarih,alacak,odeme_sekli,aciklama,siparis_id,cari_id,cariler(unvan,tip)&islem=eq.Tahsilat&limit=50000'),
+    api.get('cari_hareketler', 'select=id,tarih,alacak,odeme_sekli,belge_no,aciklama,fatura_tipi,hesap_grubu,para_birimi,doviz_tutar,siparis_id,cari_id,cariler(unvan,tip)&islem=eq.Tahsilat&order=tarih.desc,id.desc&limit=50000'),
     api.get('platform_siparisler', 'select=siparis_id,platform&siparis_id=not.is.null&limit=20000')
   ]);
   const pm = {}; pls.forEach((p) => { pm[p.siparis_id] = p.platform; });
   const kaynak = (h) => (h.siparis_id && pm[h.siparis_id] ? `${pm[h.siparis_id]} (platform)` : /^PayTR/i.test(h.aciklama || '') ? 'PayTR kart' : /otomatik tahsilat/i.test(h.aciklama || '') ? 'Perakende (sipariş anında)' : h.odeme_sekli || 'Diğer');
+  har.forEach((h) => { h._k = kaynak(h); h._c = h.cariler?.unvan || '—'; h._t = h.cariler?.tip === 'Perakende' ? 'Perakende' : 'Toptan'; });
   const AY = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const kucuk = (s) => String(s || '').toLocaleLowerCase('tr-TR');
+  $('#th-cl', el).innerHTML = [...new Set(har.map((h) => h._c))].sort((a, b) => a.localeCompare(b, 'tr')).map((c) => `<option value="${esc(c)}">`).join('');
+  const segAyarla = () => [['#th-tip', F.tip], ['#th-ft', F.ft], ['#th-grp', F.grp]].forEach(([s, v]) => $$(`${s} button`, el).forEach((b) => b.classList.toggle('on', b.dataset.v === v)));
+  // tarih disindaki filtreler (kaynak secenekleri tarih araligina gore listelenir)
+  const suz = (h, kaynakDahil = true) => {
+    if (!aralikta(h.tarih, ui)) return false;
+    if (F.tip !== 'Tümü' && h._t !== F.tip) return false;
+    if (F.ft !== 'Tümü' && (h.fatura_tipi || '') !== F.ft) return false;
+    if (F.grp !== 'Tümü' && (h.hesap_grubu || 'GRADDE') !== F.grp) return false;
+    if (F.cari && !kucuk(h._c).includes(kucuk(F.cari.trim()))) return false;
+    if (F.ara && !kucuk(`${h.aciklama || ''} ${h.belge_no || ''}`).includes(kucuk(F.ara.trim()))) return false;
+    const t = num(h.alacak);
+    if (F.min !== '' && t < parseNum(F.min)) return false;
+    if (F.max !== '' && t > parseNum(F.max)) return false;
+    if (kaynakDahil && F.kay.length && !F.kay.includes(h._k)) return false;
+    return true;
+  };
+  const grpla = (ls, fn) => { const o = {}; ls.forEach((h) => { const k = fn(h) || '—'; const x = o[k] ||= { k, n: 0, t: 0 }; x.n++; x.t += num(h.alacak); }); return Object.values(o); };
+  const GOR = { kaynak: ['Kaynağa göre', 'Kaynak', (h) => h._k], cari: ['Cariye göre', 'Cari', (h) => h._c], ay: ['Aya göre', 'Ay', (h) => h.tarih.slice(0, 7)], gun: ['Güne göre', 'Gün', (h) => h.tarih.slice(0, 10)] };
+  const grpSirali = (ls, g) => { const r = grpla(ls, GOR[g][2]); return g === 'ay' || g === 'gun' ? r.sort((a, b) => b.k.localeCompare(a.k)) : r.sort((a, b) => b.t - a.t); };
+  const grpAd = (g, k) => (g === 'ay' ? `${AY[+k.slice(5) - 1]} ${k.slice(0, 4)}` : g === 'gun' ? fmtD(k) : k);
+  const SIRA = { 'tarih-': (a, b) => b.tarih.localeCompare(a.tarih) || b.id - a.id, 'tarih+': (a, b) => a.tarih.localeCompare(b.tarih) || a.id - b.id, 'tutar-': (a, b) => num(b.alacak) - num(a.alacak), 'cari+': (a, b) => a._c.localeCompare(b._c, 'tr') || b.tarih.localeCompare(a.tarih) };
+  const filtreOzet = () => [
+    ui.bas || ui.bit ? `${ui.bas ? fmtD(ui.bas) : 'başlangıç'} – ${ui.bit ? fmtD(ui.bit) : 'bugün'}` : 'Tüm tarihler',
+    F.cari && `Cari: ${F.cari}`, F.tip !== 'Tümü' && `Cari tipi: ${F.tip}`, F.ft !== 'Tümü' && `Fatura tipi: ${F.ft}`, F.grp !== 'Tümü' && `Hesap grubu: ${F.grp}`,
+    F.kay.length && `Kaynak: ${F.kay.join(', ')}`, (F.min !== '' || F.max !== '') && `Tutar: ${F.min !== '' ? fmtTL(parseNum(F.min)) : '0'} – ${F.max !== '' ? fmtTL(parseNum(F.max)) : '∞'}`, F.ara && `Arama: “${F.ara}”`
+  ].filter(Boolean);
+  const LIM = 300;
+  let son = [];
   const run = () => {
-    const f = har.filter((h) => aralikta(h.tarih, ui));
+    segAyarla();
+    // kaynak secenekleri: diger filtrelere uyan kayitlardaki kaynaklar (secili olanlar her zaman listede)
+    const kayS = grpla(har.filter((h) => suz(h, false)), (h) => h._k).sort((a, b) => b.t - a.t);
+    F.kay.filter((k) => !kayS.some((x) => x.k === k)).forEach((k) => kayS.push({ k, n: 0, t: 0 }));
+    $('#th-kay', el).innerHTML = `<button class="chip ${F.kay.length ? '' : 'on'}" data-kay="">Tümü</button>` + kayS.map((x) => `<button class="chip ${F.kay.includes(x.k) ? 'on' : ''}" data-kay="${esc(x.k)}">${esc(x.k)} <span style="opacity:.7">· ${fmtN(x.n)}</span></button>`).join('');
+    const f = son = har.filter((h) => suz(h)).sort(SIRA[F.sira]);
     const top = f.reduce((a, h) => a + num(h.alacak), 0);
-    const grp = (fn) => { const o = {}; f.forEach((h) => { const k = fn(h) || '—'; const x = o[k] ||= { k, n: 0, t: 0 }; x.n++; x.t += num(h.alacak); }); return Object.values(o).sort((a, b) => b.t - a.t); };
-    const toptan = f.filter((h) => h.cariler?.tip !== 'Perakende');
-    const ay = {}; har.forEach((h) => { const k = h.tarih.slice(0, 7); ay[k] = (ay[k] || 0) + num(h.alacak); });
+    const toptan = f.filter((h) => h._t === 'Toptan'), tTop = toptan.reduce((a, h) => a + num(h.alacak), 0);
+    const cariN = new Set(f.map((h) => h.cari_id)).size;
+    const g = GOR[F.gor];
     el.querySelector('#r-out').innerHTML = `
       <div class="kpis">
-        ${kpi('Toplam tahsilat', fmtTL(top), `${f.length} kayıt`, 'green')}
-        ${kpi('Toptan carilerden', fmtTL(toptan.reduce((a, h) => a + num(h.alacak), 0)), `${toptan.length} kayıt`)}
-        ${kpi('Perakende / platform', fmtTL(top - toptan.reduce((a, h) => a + num(h.alacak), 0)), 'sipariş anında işlenen', 'purple')}
+        ${kpi('Toplam tahsilat', fmtTL(top), `${fmtN(f.length)} kayıt · ${fmtN(cariN)} cari`, 'green')}
+        ${kpi('Toptan carilerden', fmtTL(tTop), `${fmtN(toptan.length)} kayıt`)}
+        ${kpi('Perakende / platform', fmtTL(top - tTop), `${fmtN(f.length - toptan.length)} kayıt`, 'purple')}
+        ${kpi('Ortalama tahsilat', f.length ? fmtTL(top / f.length) : '–', f.length ? `en büyük ${fmtTL(Math.max(...f.map((h) => num(h.alacak))))}` : '')}
       </div>
-      ${rTablo('Kaynağa göre', ['Kaynak', 'Adet', 'Tutar', 'Pay'], grp(kaynak).map((x) => [`<b>${esc(x.k)}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]))}
-      ${rTablo('Toptan carilerden tahsilatlar', ['Cari', 'Adet', 'Tutar'], (() => { const o = {}; toptan.forEach((h) => { const k = h.cari_id; const x = o[k] ||= { id: k, ad: h.cariler?.unvan, n: 0, t: 0 }; x.n++; x.t += num(h.alacak); }); return Object.values(o).sort((a, b) => b.t - a.t).map((x) => [`<a href="#/cari/${x.id}"><b>${esc(x.ad)}</b></a>`, fmtN(x.n), fmtTL(x.t)]); })())}
-      ${rTablo('Aylık tahsilat (tüm zamanlar)', ['Ay', 'Tutar'], Object.keys(ay).sort().reverse().map((k) => [`<b>${AY[+k.slice(5) - 1]} ${k.slice(0, 4)}</b>`, fmtTL(ay[k])]))}`;
+      ${filtreOzet().length > 1 || F.kay.length ? `<p class="tiny" style="margin:0 4px 10px">Uygulanan filtreler: ${filtreOzet().map(esc).join(' · ')}</p>` : ''}
+      <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Özet<div class="seg" id="th-gor" style="margin-left:auto;font-size:13px">${Object.entries(GOR).map(([k, v]) => `<button type="button" data-v="${k}" class="${F.gor === k ? 'on' : ''}">${v[0]}</button>`).join('')}</div></div>
+      ${rTablo('', [g[1], 'Adet', 'Tutar', 'Pay'], grpSirali(f, F.gor).map((x) => [`<b>${esc(grpAd(F.gor, x.k))}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]), f.length ? ['<b>Toplam</b>', fmtN(f.length), `<b>${fmtTL(top)}</b>`, '100%'] : null)}
+      <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Tahsilat listesi <span class="tiny" style="text-transform:none;letter-spacing:0">${fmtN(f.length)} kayıt</span>
+        <select class="input" id="th-sira" style="margin-left:auto;width:auto;padding:6px 10px;font-size:13px">${[['tarih-', 'Yeniden eskiye'], ['tarih+', 'Eskiden yeniye'], ['tutar-', 'Tutar (büyükten)'], ['cari+', 'Cari adına göre']].map(([v, t]) => `<option value="${v}" ${F.sira === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="list"><div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>Cari</th><th>Kaynak</th><th>Belge / açıklama</th><th class="r">Tutar</th></tr></thead>
+        <tbody>${f.length ? f.slice(0, LIM).map((h) => `<tr><td class="w" style="white-space:nowrap">${fmtD(h.tarih)}</td><td data-l="Cari"><a href="#/cari/${h.cari_id}">${esc(h._c)}</a>${F.grp === 'Tümü' && h.hesap_grubu === 'LAMA' ? ' ' + grpBadge('LAMA') : ''}</td><td data-l="Kaynak">${esc(h._k)}</td><td data-l="Belge"><span class="tiny">${esc([h.belge_no, h.aciklama].filter(Boolean).join(' · ') || '–')}</span></td><td class="r" data-l="Tutar"><b>${fmtTL(h.alacak)}</b>${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? `<div class="tiny">${fmtPB(h.doviz_tutar, h.para_birimi)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Filtrelere uyan tahsilat yok</td></tr>'}</tbody>
+        ${f.length ? `<tfoot><tr><td class="w"><b>Toplam</b></td><td></td><td></td><td></td><td class="r"><b>${fmtTL(top)}</b></td></tr></tfoot>` : ''}</table></div></div>
+      ${f.length > LIM ? `<p class="tiny" style="margin:0 4px 10px">Ekranda ilk ${LIM} kayıt gösteriliyor; PDF çıktıda ${fmtN(f.length)} kaydın hepsi var.</p>` : ''}`;
   };
   tarihAraligiBagla(ui, run);
+  const segBag = (s, k) => { $(s, el).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; F[k] = b.dataset.v; run(); }; };
+  segBag('#th-tip', 'tip'); segBag('#th-ft', 'ft'); segBag('#th-grp', 'grp');
+  let zz; const yaz = (id, k) => { $(id, el).oninput = (e) => { F[k] = e.target.value; clearTimeout(zz); zz = setTimeout(run, 250); }; };
+  yaz('#th-cari', 'cari'); yaz('#th-ara', 'ara'); yaz('#th-min', 'min'); yaz('#th-max', 'max');
+  $('#th-kay', el).onclick = (e) => { const b = e.target.closest('[data-kay]'); if (!b) return; const k = b.dataset.kay; F.kay = !k ? [] : F.kay.includes(k) ? F.kay.filter((z) => z !== k) : [...F.kay, k]; run(); };
+  el.querySelector('#r-out').onclick = (e) => { const b = e.target.closest('#th-gor button'); if (b) { F.gor = b.dataset.v; run(); } };
+  el.querySelector('#r-out').onchange = (e) => { if (e.target.id === 'th-sira') { F.sira = e.target.value; run(); } };
+  $('#th-temiz', el).onclick = () => { Object.assign(F, { grp: 'Tümü', tip: 'Tümü', ft: 'Tümü', cari: '', kay: [], min: '', max: '', ara: '' }); ['#th-cari', '#th-ara', '#th-min', '#th-max'].forEach((s) => { $(s, el).value = ''; }); run(); };
+  $('#th-pdf', el).onclick = (e) => busy(e.currentTarget, async () => {
+    if (!son.length) return toast('Filtrelere uyan tahsilat yok', 'err');
+    await cache.ayarlar();
+    const pdf = canvasPdfSayfalar(tahsilatPdfSayfalar(son, { filtre: filtreOzet(), gor: F.gor, gorAd: GOR[F.gor][0], kolon: GOR[F.gor][1], ozet: grpSirali(son, F.gor).map((x) => ({ ...x, ad: grpAd(F.gor, x.k) })) }));
+    const ad = `Tahsilat-raporu-${ui.bas || 'tum'}_${ui.bit || today()}.pdf`;
+    etiketPdfGoster(pdf, ad, `Tahsilat raporu · ${fmtN(son.length)} kayıt`);
+  }).catch(fail);
   run();
+}
+/* Tahsilat raporu PDF: A4 sayfalar (baslik + filtreler + ozet tablo + tum kayitlar) */
+function tahsilatPdfSayfalar(rows, o) {
+  const W = 1240, H = 1754, pad = 56, rowH = 42;
+  const Fn = (w, sz) => `${w} ${sz}px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+  const sayfalar = []; let cv, x, y;
+  const kes = (t, w) => { t = String(t ?? ''); if (x.measureText(t).width <= w) return t; while (x.measureText(t + '…').width > w && t.length > 1) t = t.slice(0, -1); return t + '…'; };
+  const top = rows.reduce((a, h) => a + num(h.alacak), 0);
+  const firma = state.ayarlar?.firma_adi || '';
+  const yeni = () => {
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H; x = cv.getContext('2d'); sayfalar.push(cv);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
+    x.fillStyle = '#16213a'; x.fillRect(0, 0, W, 110); x.fillStyle = '#fff'; x.font = Fn(800, 38); x.fillText('Tahsilat Raporu', pad, 44);
+    x.font = Fn(500, 20); x.fillStyle = '#c9d2e6'; x.fillText(kes(firma, 600), pad, 82);
+    x.textAlign = 'right'; x.font = Fn(600, 20); x.fillText(`Hazırlanma: ${fmtD(today())} · sayfa ${sayfalar.length}`, W - pad, 44); x.textAlign = 'left';
+    y = 150;
+  };
+  const tasarsa = (h) => { if (y + h > H - 50) { yeni(); return true; } return false; };
+  yeni();
+  // filtreler
+  x.fillStyle = '#5b6578'; x.font = Fn(700, 18); x.fillText('FİLTRELER', pad, y); y += 32;
+  x.fillStyle = '#16213a'; x.font = Fn(500, 21);
+  o.filtre.forEach((t) => { x.fillText(kes('• ' + t, W - 2 * pad), pad, y); y += 30; });
+  y += 14;
+  // toplam kutulari
+  const kutu = (i, l, v) => { const bw = (W - 2 * pad - 45) / 4, bx = pad + i * (bw + 15); x.fillStyle = '#f1f4f9'; x.fillRect(bx, y, bw, 92); x.fillStyle = '#5b6578'; x.font = Fn(600, 18); x.fillText(l, bx + 18, y + 28); x.fillStyle = i ? '#16213a' : '#1e8a4c'; x.font = Fn(800, 26); x.fillText(kes(v, bw - 36), bx + 18, y + 64); };
+  const tTop = rows.filter((h) => h._t === 'Toptan').reduce((a, h) => a + num(h.alacak), 0);
+  kutu(0, 'TOPLAM TAHSİLAT', fmtTL(top)); kutu(1, `KAYIT · CARİ`, `${fmtN(rows.length)} · ${fmtN(new Set(rows.map((h) => h.cari_id)).size)}`); kutu(2, 'TOPTAN CARİLER', fmtTL(tTop)); kutu(3, 'PERAKENDE / PLATFORM', fmtTL(top - tTop));
+  y += 130;
+  // ozet tablo
+  const ozetBas = () => { x.fillStyle = '#f1f4f9'; x.fillRect(pad - 10, y - 22, W - 2 * pad + 20, 44); x.fillStyle = '#5b6578'; x.font = Fn(700, 18); x.fillText(o.kolon.toLocaleUpperCase('tr-TR'), pad, y); x.textAlign = 'right'; x.fillText('ADET', 800, y); x.fillText('TUTAR', 1010, y); x.fillText('PAY', W - pad, y); x.textAlign = 'left'; y += 42; };
+  x.fillStyle = '#16213a'; x.font = Fn(800, 26); x.fillText(`Özet · ${o.gorAd}`, pad, y); y += 42; ozetBas();
+  o.ozet.forEach((r) => {
+    if (tasarsa(rowH)) ozetBas();
+    x.fillStyle = '#16213a'; x.font = Fn(600, 20); x.fillText(kes(r.ad, 640), pad, y); x.textAlign = 'right'; x.font = Fn(500, 20); x.fillText(fmtN(r.n), 800, y); x.font = Fn(700, 20); x.fillText(fmtTL(r.t), 1010, y); x.font = Fn(500, 20); x.fillStyle = '#5b6578'; x.fillText(yuzde(r.t, top), W - pad, y); x.textAlign = 'left';
+    x.strokeStyle = '#e3e7ef'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(pad - 10, y + 20); x.lineTo(W - pad + 10, y + 20); x.stroke(); y += 38;
+  });
+  y += 30;
+  // tum kayitlar
+  const C = { tarih: pad, cari: pad + 140, kay: 640, tut: W - pad };
+  const listeBas = () => { x.fillStyle = '#f1f4f9'; x.fillRect(pad - 10, y - 22, W - 2 * pad + 20, 44); x.fillStyle = '#5b6578'; x.font = Fn(700, 18); x.fillText('TARİH', C.tarih, y); x.fillText('CARİ / BELGE · AÇIKLAMA', C.cari, y); x.fillText('KAYNAK', C.kay, y); x.textAlign = 'right'; x.fillText('TUTAR', C.tut, y); x.textAlign = 'left'; y += 46; };
+  if (tasarsa(140)) { /* yeni sayfa */ }
+  x.fillStyle = '#16213a'; x.font = Fn(800, 26); x.fillText(`Tahsilat listesi · ${fmtN(rows.length)} kayıt`, pad, y); y += 42; listeBas();
+  rows.forEach((h) => {
+    if (tasarsa(rowH + 6)) listeBas();
+    const alt = [h.belge_no, h.aciklama].filter(Boolean).join(' · '), dov = h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar, ust = alt || dov ? 8 : 0;
+    x.fillStyle = '#16213a'; x.font = Fn(500, 19); x.fillText(fmtD(h.tarih), C.tarih, y - ust);
+    x.font = Fn(600, 19); x.fillText(kes(h._c + (h.hesap_grubu === 'LAMA' ? ' · LAMA' : ''), C.kay - C.cari - 20), C.cari, y - ust);
+    if (alt) { x.fillStyle = '#7a8496'; x.font = Fn(500, 15); x.fillText(kes(alt, C.kay - C.cari - 20), C.cari, y + 13); }
+    x.fillStyle = '#3b4558'; x.font = Fn(500, 18); x.fillText(kes(h._k, 330), C.kay, y - ust);
+    x.textAlign = 'right'; x.fillStyle = '#1e8a4c'; x.font = Fn(700, 19); x.fillText(fmtTL(h.alacak), C.tut, y - ust);
+    if (dov) { x.fillStyle = '#7a8496'; x.font = Fn(500, 15); x.fillText(fmtPB(h.doviz_tutar, h.para_birimi), C.tut, y + 13); }
+    x.textAlign = 'left';
+    x.strokeStyle = '#e3e7ef'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(pad - 10, y + 24); x.lineTo(W - pad + 10, y + 24); x.stroke();
+    y += rowH + 6;
+  });
+  tasarsa(60);
+  x.strokeStyle = '#16213a'; x.lineWidth = 3; x.beginPath(); x.moveTo(pad, y - 18); x.lineTo(W - pad, y - 18); x.stroke(); y += 10;
+  x.fillStyle = '#16213a'; x.font = Fn(800, 24); x.fillText('TOPLAM', pad, y); x.textAlign = 'right'; x.fillText(fmtTL(top), W - pad, y); x.textAlign = 'left';
+  return sayfalar;
 }
 /* ------------------------------------------------------------------ */
 /* AYARLAR + DAHA                                                      */
@@ -11152,7 +11287,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.76';
+const APP_V = '3.77';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
