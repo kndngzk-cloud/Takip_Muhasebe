@@ -2772,6 +2772,7 @@ function cariHareketDuzenle(h, c) {
   modal({
     title: 'Cari hareketi düzenle',
     body: `<div class="field"><label>Cari</label><input class="input" value="${esc(c.unvan)}" readonly style="background:var(--surface-2)"></div>
+      ${h.islem === 'Tahsilat' && c.tip !== 'Tedarikçi' ? '<div id="hd-ith"></div>' : ''}
       <div class="field"><label>Kayıt türü</label><div class="seg" id="hd-is">${(['Alış', 'Ödeme'].includes(h.islem) ? [h.islem] : ['Tahsilat', 'Borç kaydı', 'Alacak kaydı', 'Açılış', 'Düzeltme']).map((x) => `<button type="button" data-v="${x}">${x === 'Açılış' ? 'Açılış bakiyesi' : x}</button>`).join('')}</div></div>
       <div class="field"><label>Hesap</label><div class="seg" id="hd-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
       ${c.tip === 'Tedarikçi' ? '' : grupSecHtml('hd-grp', GRUPLAR.includes(h.hesap_grubu) ? h.hesap_grubu : 'GRADDE')}
@@ -2798,6 +2799,25 @@ function cariHareketDuzenle(h, c) {
       const tlG = () => { const d = dv.get(); $('#hd-pbs', m.el).textContent = PB[d.pb]; const t = parseNum($('#hd-tut', m.el).value); $('#hd-tl', m.el).innerHTML = d.pb !== 'TRY' && t > 0 && d.kur > 0 ? `= <b>${fmtTL(t * d.kur)}</b>` : ''; };
       $('#hd-tut', m.el).oninput = tlG; tlG();
       grupBind($('#hd-grp', m.el));
+      // ithalat siparisi icin alinmis ama normal cariye dusmus tahsilat (ornegin PayTR link odemesi): siparise bagla / ayir
+      if ($('#hd-ith', m.el)) dovizSipGetir(c.id).then((ls) => {
+        const box = $('#hd-ith', m.el); if (!box) return;
+        const bagli = h.siparis_id ? ls.find((x) => x.id === h.siparis_id) : null;
+        const acik = ls.filter((x) => ithKalan(x) > 0.005);
+        if (bagli) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>Bu tahsilat <a href="#/siparis/${bagli.id}"><b>Fiş ${bagli.fis_no}</b></a> · ${esc(cinNo(bagli.cin_no, bagli.cin_kod))} ithalat siparişine ait${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? ` (${fmtPB(h.doviz_tutar, h.para_birimi)} düşüldü)` : ''}. <a href="#" id="hd-ith-kaldir">Siparişten ayır</a></span></div>`;
+        else if (h.siparis_id) box.innerHTML = '';
+        else if (acik.length) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>Bu ödeme bir ithalat siparişi için miydi? Normal cari bakiyeden düşmüş görünüyor. <a href="#" id="hd-ith-bagla"><b>İthalat siparişine bağla →</b></a></span></div>`;
+        $('#hd-ith-bagla', box)?.addEventListener('click', (e) => { e.preventDefault(); m.close(); ithalatTahsilatBagla(h, c, acik); });
+        $('#hd-ith-kaldir', box)?.addEventListener('click', async (e) => {
+          e.preventDefault();
+          if (!await confirmBox('Siparişten ayrılsın mı?', `Bu tahsilat Fiş ${bagli.fis_no} siparişinden ayrılır ve normal cari bakiyeden düşer.${h.para_birimi && h.para_birimi !== 'TRY' ? ' Döviz karşılığı ve kur farkı silinir.' : ''} Bu tahsilatla kapatılmış ödeme planı taksitleri yeniden açık olur.`, 'Ayır')) return;
+          try {
+            await api.update('cari_hareketler', `id=eq.${h.id}`, { siparis_id: null, ...(h.para_birimi && h.para_birimi !== 'TRY' ? { para_birimi: 'TRY', kur: 1, doviz_tutar: null } : {}) });
+            await api.update('odeme_plani', `cari_hareket_id=eq.${h.id}`, { odendi: false, odeme_tarihi: null, odeme_sekli: null, cari_hareket_id: null }).catch(() => {});
+            m.close(); cache.dirty('cariler'); toast('Tahsilat siparişten ayrıldı', 'ok'); render();
+          } catch (err) { fail(err); }
+        });
+      }).catch(() => {});
       $('#hd-ok', m.el).onclick = async (e) => {
         const t0 = parseNum($('#hd-tut', m.el).value);
         if (!(t0 > 0)) return toast('Tutar girin', 'err');
@@ -2953,6 +2973,57 @@ async function kasaIsle(kasa, { tl, pb = 'TRY', tutar = null, tarih, aciklama, k
   return h?.id || null;
 }
 // Musterinin acik taksitleri: tahsilat vade sirasiyla isaretlilere sayilir; kismi ise taksit bolunur
+/* Normal cariye dusmus tahsilati (ornegin PayTR karttan cekilen) musterinin ithalat siparisine bagla:
+   tahsilat siparisin kendi hesabina gecer (sevk edilene kadar normal cari bakiyesini etkilemez); dovizli sipariste
+   odeme gunu kuruyla doviz borcundan duser (kur farki sunucuda otomatik yazilir); istenirse siparisin tahsilat plani kapanir. */
+function ithalatTahsilatBagla(h, c, ls) {
+  const tl = num(h.alacak);
+  let sel = ls.length === 1 ? ls[0] : null, kur = 0, plan = [], secili = new Set();
+  modal({
+    title: 'İthalat siparişine bağla',
+    body: `<p class="small muted" style="margin-top:0"><b>${fmtD(h.tarih)}</b> · <b>${fmtTL(tl)}</b> ${esc(h.odeme_sekli || '')}${h.belge_no ? ` · ${esc(h.belge_no)}` : ''}<br>Bağlanınca bu tahsilat seçtiğin siparişin borcundan düşer; sipariş sevk edilene kadar normal cari bakiyesini etkilemez.</p>
+      <div class="field"><label>Hangi ithalat siparişi için?</label>${ls.map((x) => `<label class="check" style="margin:0 0 6px"><input type="radio" name="itb" value="${x.id}" ${sel?.id === x.id ? 'checked' : ''}> Fiş ${x.fis_no} · ${esc(cinNo(x.cin_no, x.cin_kod))} · ${fmtD(x.tarih)} · kalan <b>${ithDvz(x) ? fmtPB(x.doviz_kalan, x.para_birimi) : fmtTL(ithKalan(x))}</b>${x.durum === 'Sevk Edildi' ? ' <span class="badge b-green">sevk edildi</span>' : ''}</label>`).join('')}</div>
+      <div id="itb-dt"></div>`,
+    foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="itb-ok">${icon('check')}Siparişe bağla</button>`,
+    onMount: (m) => {
+      const dv = () => (sel && ithDvz(sel) && kur > 0 ? tl / kur : 0);
+      const planTL = () => (sel && ithDvz(sel) ? dv() * num(sel.kur) : tl); // plan tutarlari siparis kuruyla TL
+      const ciz = () => {
+        const box = $('#itb-dt', m.el); if (!sel) { box.innerHTML = ''; return; }
+        const fazla = ithDvz(sel) ? dv() > num(sel.doviz_kalan) + 0.01 : tl > ithKalan(sel) + 0.01;
+        let kalan = planTL();
+        const dag = plan.map((p) => { const a = secili.has(p.id) ? Math.max(0, Math.min(kalan, num(p.tutar_hesap))) : 0; kalan -= a; return { p, a }; });
+        box.innerHTML = `${ithDvz(sel) ? `<div class="grid2"><div class="field"><label>${sel.para_birimi} kuru (ödeme günü)</label><input class="input" id="itb-kur" inputmode="decimal" value="${kur ? fmtK(kur) : ''}"><div class="hint">Sipariş kuru ${fmtK(sel.kur)}; fark cariye “kur farkı” olarak yazılır</div></div>
+            <div class="field"><label>Siparişin borcundan düşecek</label><div style="padding-top:8px"><b>${dv() ? fmtPB(dv(), sel.para_birimi) : '–'}</b><div class="tiny">kalan ${fmtPB(num(sel.doviz_kalan) - dv(), sel.para_birimi)}</div></div></div></div>`
+          : `<div class="field"><label>Siparişin borcundan düşecek</label><b>${fmtTL(tl)}</b><div class="tiny">siparişin kalanı ${fmtTL(ithKalan(sel) - tl)}</div></div>`}
+          ${fazla ? '<div class="tiny" style="color:var(--red);margin:-4px 0 10px">Tutar siparişin kalan borcundan fazla; fazlası siparişte alacak olarak görünür.</div>' : ''}
+          ${sel.fatura_tipi && sel.fatura_tipi !== h.fatura_tipi ? `<div class="tiny" style="margin:-4px 0 10px">Tahsilat <b>${esc(h.fatura_tipi || '')}</b> hesabındaydı; siparişin hesabı olan <b>${esc(sel.fatura_tipi)}</b>’ye geçer.</div>` : ''}
+          ${plan.length ? `<div class="field"><label>Siparişin tahsilat planından kapansın</label>${dag.map(({ p, a }) => `<label class="check" style="margin:0 0 4px"><input type="checkbox" class="itb-p" value="${p.id}" ${secili.has(p.id) ? 'checked' : ''}> ${esc(p.aciklama || 'Taksit')} · vade ${p.vade ? fmtD(p.vade) : '—'} · <b>${fmtTL(p.tutar_hesap)}</b>${a > 0 ? ` <span class="badge b-green">${a >= num(p.tutar_hesap) - 0.01 ? 'kapanır' : `${fmtTL(a)} düşer`}</span>` : ''}</label>`).join('')}</div>` : ''}`;
+        const ki = $('#itb-kur', box); if (ki) ki.oninput = () => { kur = parseNum(ki.value) || 0; const p = ki.selectionStart; ciz(); const k2 = $('#itb-kur', m.el); k2.focus(); try { k2.setSelectionRange(p, p); } catch { /* */ } };
+        $$('.itb-p', box).forEach((cb) => { cb.onchange = () => { if (cb.checked) secili.add(+cb.value); else secili.delete(+cb.value); ciz(); }; });
+      };
+      const sec = async (x) => {
+        sel = x; plan = []; secili = new Set();
+        if (ithDvz(x)) { kur = tcmbKur(x.para_birimi) || guncelKur(x.para_birimi) || 0; }
+        ciz();
+        plan = await api.get('v_odeme_takvimi', `select=*&yon=eq.Tahsilat&odendi=is.false&siparis_id=eq.${x.id}&order=vade.asc.nullslast,id.asc`).catch(() => []);
+        if (sel !== x) return; secili = new Set(plan.map((p) => p.id)); ciz();
+      };
+      $$('input[name=itb]', m.el).forEach((r) => (r.onchange = () => sec(ls.find((x) => x.id === +r.value))));
+      if (sel) sec(sel);
+      $('#itb-ok', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+        if (!sel) return toast('Sipariş seçin', 'err');
+        if (ithDvz(sel) && !(kur > 0)) return toast(`${sel.para_birimi} kurunu girin`, 'err');
+        const patch = { siparis_id: sel.id, ...(sel.fatura_tipi ? { fatura_tipi: sel.fatura_tipi } : {}),
+          ...(ithDvz(sel) ? { para_birimi: sel.para_birimi, kur: Math.round(kur * 10000) / 10000, doviz_tutar: Math.round(dv() * 100) / 100 } : { para_birimi: 'TRY', kur: 1, doviz_tutar: null }) };
+        await api.update('cari_hareketler', `id=eq.${h.id}`, patch);
+        let kalan = planTL();
+        for (const p of plan) { if (!secili.has(p.id) || kalan <= 0.01) continue; const a = Math.min(kalan, num(p.tutar_hesap)); await api.rpc('taksit_tahsil', { p_plan_id: p.id, p_tutar: Math.round(a * 100) / 100, p_hareket_id: h.id, p_tarih: String(h.tarih).slice(0, 10), p_sekli: h.odeme_sekli || null }); kalan -= a; }
+        m.close(); cache.dirty('cariler'); toast(`Tahsilat Fiş ${sel.fis_no} siparişine bağlandı${ithDvz(sel) ? ` · ${fmtPB(patch.doviz_tutar, sel.para_birimi)} düşüldü` : ''}`, 'ok'); render();
+      }).catch(fail);
+    }
+  });
+}
 function taksitHtml(id) { return `<div id="${id}" class="dahil-sec" style="display:none;margin-bottom:12px"></div>`; }
 function taksitBind(root, id, getCari, getTL) {
   const box = $(`#${id}`, root); let liste = [], secili = new Set();
@@ -11287,7 +11358,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.77';
+const APP_V = '3.78';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
