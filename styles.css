@@ -805,6 +805,11 @@ html.koyu .aj-cz { background: #0b1020; }
 .aj-tp.sanal { opacity: .55; cursor: default; } .aj-tp.gec { border-left-color: var(--red); } .aj-tp.tamam { text-decoration: line-through; opacity: .6; }
 .aj-tp[draggable="true"] { cursor: grab; }
 .aj-tp-daha { font-size: 11px; font-weight: 700; color: var(--text-3); padding: 0 5px; }
+/* takvim: notun tamami tiklamadan gorunur (kisaltma yok, satir kayar) */
+.aj-tp { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.aj-tp-ic { font-size: 11px; line-height: 1.3; color: var(--text-2); white-space: pre-wrap; margin-top: 2px; }
+.aj-ic-tam { font-size: 14px; line-height: 1.5; color: var(--text); margin-top: 4px; word-break: break-word; }
+.aj-ic-tam ul.aj-cl { margin: 2px 0; }
 .aj-tg-nok { display: none; gap: 3px; justify-content: center; margin-top: 2px; }
 .aj-tg-nok i { width: 6px; height: 6px; border-radius: 50%; background: var(--aj-c, var(--accent)); } .aj-tg-nok i.sanal { opacity: .45; }
 .aj-sat.sanal { opacity: .7; }
