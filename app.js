@@ -10022,7 +10022,21 @@ const ajAktif = (x) => !x.silindi && !x.arsiv;
 const ajGec = (x) => x.hatirlat && !x.tamam && new Date(x.hatirlat) < new Date();
 const ajBaslikYaz = (x) => (x.baslik || '').trim() || (x.icerik || '').trim().split('\n')[0].slice(0, 120) || (x.liste?.[0]?.m || '') || 'Başlıksız not';
 // takvim hucresi: basliktan sonra kalan icerik satirlari (baslik yoksa ilk satir zaten baslik olarak yazili)
-const AJ_TP_MAX = 5; // takvim gun kutusunda en fazla satir (Apple Takvim gibi: fazlasi "+N tane daha")
+// Apple Takvim gibi: takvim pencereyi doldurur, her gun kutusuna sigabildigi kadar satir yazilir;
+// sigmazsa once yazi kuculur, yine sigmazsa kalanlar "+N tane daha" olur (gune tiklayinca altta hepsi)
+function ajTakvimSigdir() {
+  if (window.innerWidth < 900) return;
+  $$('.aj-tgrid .aj-tg').forEach((g) => {
+    g.classList.remove('sik'); g.querySelector('.aj-tp-daha')?.remove();
+    const tp = [...g.querySelectorAll('.aj-tp')]; tp.forEach((e) => { e.hidden = false; });
+    const tasar = () => g.scrollHeight > g.clientHeight + 1;
+    if (!tp.length || !tasar()) return;
+    g.classList.add('sik'); if (!tasar()) return;
+    const d = document.createElement('div'); d.className = 'aj-tp-daha'; g.appendChild(d);
+    let n = 0; for (let i = tp.length - 1; i >= 0 && tasar(); i--) { tp[i].hidden = true; n++; d.textContent = `+${n} tane daha`; }
+  });
+}
+let ajSigZ; window.addEventListener('resize', () => { clearTimeout(ajSigZ); ajSigZ = setTimeout(() => { if ($('.aj-tgrid')) ajTakvimSigdir(); }, 150); });
 // takvim hucresi: kisa ozet (kalan / biten madde sayisi); tum liste alttaki gun listesinde
 const ajTpOzet = (x) => { const n = ajListeSay(x); if (!n || n[1] < 2) return ''; const kalan = n[1] - n[0]; return `<div class="aj-tp-ic">${kalan ? `${kalan} madde kaldı` : 'hepsi bitti'}${n[0] && kalan ? ` · ✓${n[0]}` : ''}</div>`; };
 const ajTpSatir = (x) => { const bas = (x.baslik || '').trim(); let l = (x.icerik || '').trim().split('\n').map((z) => z.trim()).filter(Boolean);
@@ -10597,12 +10611,10 @@ function ajTakvimHtml(ui, odemeli) {
     const od = om.get(k) || [], odGel = od.filter((p) => p.yon === 'Tahsilat'), odGit = od.filter((p) => p.yon !== 'Tahsilat');
     const tGel = odGel.filter((p) => !p._tahsil).reduce((a, p) => a + tlTahmin(p), 0), tGit = odGit.reduce((a, p) => a + tlTahmin(p), 0);
     const tTah = odGel.filter((p) => p._tahsil).reduce((a, p) => a + tlTahmin(p), 0);
-    const pay = (tGel ? 1 : 0) + (tTah ? 1 : 0) + (tGit ? 1 : 0), yer = ls.length + pay > AJ_TP_MAX ? Math.max(1, AJ_TP_MAX - pay - 1) : ls.length;
     hucre.push(`<div class="aj-tg ${d.getMonth() !== ay.getMonth() ? 'diger' : ''} ${k === bugun ? 'bugun' : ''} ${k === sec ? 'sec' : ''}" data-gun="${k}">
       <div class="aj-tg-no">${d.getDate()}</div>
       ${tGel ? `<div class="aj-to gel ${k < bugunK ? 'gec' : ''}" title="Tahsil edilecek · ${fmtTL(tGel)}">+${ajKisa(tGel)}</div>` : ''}${tTah ? `<div class="aj-to gel tah" title="Tahsil edildi · ${fmtTL(tTah)}">✓+${ajKisa(tTah)}</div>` : ''}${tGit ? `<div class="aj-to git ${k < bugunK ? 'gec' : ''}" title="${odGit.length} ödeme · ${fmtTL(tGit)}">−${ajKisa(tGit)}</div>` : ''}
-      ${ls.slice(0, yer).map(({ x, d: z, sanal }) => { const bas = ajTpSatir(x).t.replace(/^[☐☑]\s*/, ''); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`} title="${esc(bas)}"><i class="aj-tp-o"></i><span class="aj-tp-t">${esc(bas)}</span><span class="aj-tp-s">${ajSaatYaz(z)}</span></div>`; }).join('')}
-      ${ls.length > yer ? `<div class="aj-tp-daha">+${ls.length - yer} tane daha</div>` : ''}
+      ${ls.map(({ x, d: z, sanal }) => { const bas = ajTpSatir(x).t.replace(/^[☐☑]\s*/, ''); return `<div class="aj-tp aj-r-${x.renk || 'yok'} ${x.tamam ? 'tamam' : ''} ${sanal ? 'sanal' : ''} ${!sanal && ajGec(x) ? 'gec' : ''}" ${sanal ? '' : `draggable="true" data-id="${x.id}"`} title="${esc(bas)}"><i class="aj-tp-o"></i><span class="aj-tp-t">${esc(bas)}</span><span class="aj-tp-s">${ajSaatYaz(z)}</span></div>`; }).join('')}
       ${ls.length || od.length ? `<div class="aj-tg-nok">${odGel.length ? '<i class="aj-on-gel"></i>' : ''}${odGit.length ? '<i class="aj-on-git"></i>' : ''}${ls.slice(0, 3).map(({ x, sanal }) => `<i class="aj-r-${x.renk || 'yok'} ${sanal ? 'sanal' : ''}"></i>`).join('')}</div>` : ''}
     </div>`);
   }
@@ -10686,7 +10698,7 @@ function ajIcerikCiz() {
     ${!hat ? `<div class="aj-seg sm" id="aj-duzen"><button class="${ui.duzen !== 'liste' ? 'on' : ''}" data-d="kart" title="Kart görünümü">${icon('grid')}</button><button class="${ui.duzen === 'liste' ? 'on' : ''}" data-d="liste" title="Liste görünümü">${icon('list')}</button></div>` : ''}</div>
     ${ui.g === 'cop' && !q && !ui.et ? '<p class="tiny" style="margin:-4px 4px 10px">Çöp kutusundaki notlar 30 gün sonra kalıcı olarak silinir.</p>' : ''}`;
   let govde = '';
-  if (ui.g === 'takvim' && !q && !ui.et) { $('#aj-icerik').innerHTML = ajTakvimHtml(ui, true); ajRozet(); ui._sira = null; ajOdemeYukle(); return; }
+  if (ui.g === 'takvim' && !q && !ui.et) { $('#aj-icerik').innerHTML = ajTakvimHtml(ui, true); ajTakvimSigdir(); ajRozet(); ui._sira = null; ajOdemeYukle(); return; }
   if (ui.g === 'muhasebe' && !q && !ui.et) { $('#aj-icerik').innerHTML = ajMuhasebeHtml(ui, ls); ajResimDoldur($('#aj-icerik')); ajRozet(); ui._sira = null; return; }
   if (hat && hmod === 'takvim') govde = ajTakvimHtml(ui);
   else if (!ls.length) {
@@ -11140,7 +11152,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.75';
+const APP_V = '3.76';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
