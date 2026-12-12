@@ -3377,7 +3377,7 @@ async function viewRaporlar() {
   $('#view').innerHTML = `
     <div class="rapor-sec" id="r-tur">${RAPORLAR.map(([k, t, d]) => `<button class="rapor-k ${ui.tur === k ? 'on' : ''}" data-k="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
     <div id="r-icerik"></div>`;
-  const ciz = () => { const el = $('#r-icerik'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
+  const ciz = () => { const el = document.createElement('div'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; $('#r-icerik').replaceChildren(el); /* her rapor kendi kutusuna yazar: raporlar arasi hizli geciste eski raporun gec gelen sonucu yenisinin ustune yazilmaz */ ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
   $('#r-tur').onclick = (e) => { const b = e.target.closest('.rapor-k'); if (!b) return; ui.tur = b.dataset.k; $$('#r-tur .rapor-k').forEach((x) => x.classList.toggle('on', x === b)); ciz(); };
   ciz();
 }
@@ -3388,13 +3388,13 @@ async function raporKar(el, ui) {
     <div class="card"><h2>Kâr raporu</h2>${tarihAraligiHtml(ui)}</div>
     <div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
   ui.grp ||= 'Tümü';
-  $('#r-ek').innerHTML = `<label>Maliyet yöntemi</label><div class="seg" id="r-y"><button type="button" data-v="SIP">Siparişe göre</button><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>
+  el.querySelector('#r-ek').innerHTML = `<label>Maliyet yöntemi</label><div class="seg" id="r-y"><button type="button" data-v="SIP">Siparişe göre</button><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>
     <label style="margin-top:8px">Hesap grubu</label><div class="seg" id="r-g">${['Tümü', ...GRUPLAR].map((g) => `<button type="button" data-v="${g}">${g === 'Tümü' ? 'GRADDE + LAMA' : g}</button>`).join('')}</div>`;
-  const segY = () => { $$('#r-y button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.yontem)); $$('#r-g button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.grp)); };
+  const segY = () => { el.querySelectorAll('#r-y button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.yontem)); el.querySelectorAll('#r-g button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.grp)); };
   segY();
   let tumRows = null;
   const run = async (yeniden = true) => {
-    $('#r-out').innerHTML = '<div class="loading"><div class="spinner"></div>Hesaplanıyor…</div>';
+    el.querySelector('#r-out').innerHTML = '<div class="loading"><div class="spinner"></div>Hesaplanıyor…</div>';
     try {
       if (yeniden || !tumRows) {
         tumRows = await api.rpc('kar_raporu', { p_baslangic: ui.bas || null, p_bitis: ui.bit || null, p_yontem: ui.yontem === 'SIP' ? null : ui.yontem });
@@ -3412,7 +3412,7 @@ async function raporKar(el, ui) {
       rows.forEach((r) => { const o = byU[r.urun_ad] ||= { ad: r.urun_ad, id: r.urun_id, miktar: 0, satis: 0, maliyet: 0, kar: 0, eksik: 0 }; o.miktar += num(r.miktar); o.satis += num(r.satis_tutari); o.maliyet += num(r.maliyet); o.kar += num(r.kar); o.eksik += num(r.maliyetsiz_miktar); });
       const tipT = (t) => { const a = rows.filter((r) => r.fatura_tipi === t); return { s: S('satis_tutari', a), k: S('kar', a) }; };
       const R = tipT('R'), G = tipT('GR');
-      $('#r-out').innerHTML = `
+      el.querySelector('#r-out').innerHTML = `
         ${ui.grp !== 'Tümü' ? `<div class="card tiny" style="margin-bottom:8px">Sadece ${grpBadge(ui.grp)} ürün grubu gösteriliyor.</div>` : ''}
         <div class="kpis">
           <div class="kpi"><div class="l">Satış (KDV hariç)</div><div class="v num">${fmtTL(satis)}</div><div class="s">R ${fmtTL(R.s)} · GR ${fmtTL(G.s)}${ui.grp === 'Tümü' && lamaVar ? `<br>GRADDE ${fmtTL(GG.s)} · LAMA ${fmtTL(GL.s)}` : ''}</div></div>
@@ -3428,12 +3428,12 @@ async function raporKar(el, ui) {
         </table></div></div>
         <p class="tiny" style="margin:0 4px 10px">Kâr, sevk tarihine göre ve sevk edilmiş satışlar üzerinden hesaplanır. Satış tutarları KDV hariçtir. İthalattan gelen malların maliyeti dolar maliyeti × sevk günündeki TCMB kuruyla hesaplanır. “Siparişe göre”: her satış kendi siparişinde seçilen FIFO/LIFO ile hesaplanır; FIFO veya LIFO seçerseniz tüm satışlar o yöntemle yeniden hesaplanır (karşılaştırma için).</p>
         <div id="r-bek"></div>`;
-      karBekleyen($('#r-bek'));
-    } catch (e) { $('#r-out').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+      karBekleyen(el.querySelector('#r-bek'));
+    } catch (e) { el.querySelector('#r-out').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   };
   tarihAraligiBagla(ui, run);
-  $('#r-y').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.yontem = b.dataset.v; segY(); run(); };
-  $('#r-g').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.grp = b.dataset.v; segY(); run(false); };
+  el.querySelector('#r-y').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.yontem = b.dataset.v; segY(); run(); };
+  el.querySelector('#r-g').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.grp = b.dataset.v; segY(); run(false); };
   run();
 }
 
@@ -3482,10 +3482,10 @@ const kpi = (l, v, sAlt = '', renk = '') => `<div class="kpi ${renk}"><div class
 /* ---- 2) Platform karliligi ---- */
 async function raporPlatform(el, ui) {
   el.innerHTML = `<div class="card"><h2>Platform kârlılığı</h2>${tarihAraligiHtml(ui)}</div><div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
-  $('#r-ek').innerHTML = '';
+  el.querySelector('#r-ek').innerHTML = '';
   const kdv = num(state.ayarlar?.kdv_orani ?? 0.2) || 0.2;
   const run = async () => {
-    $('#r-out').innerHTML = '<div class="loading"><div class="spinner"></div>Hesaplanıyor…</div>';
+    el.querySelector('#r-out').innerHTML = '<div class="loading"><div class="spinner"></div>Hesaplanıyor…</div>';
     const [rows, pls] = await Promise.all([
       api.rpc('kar_raporu', { p_baslangic: ui.bas || null, p_bitis: ui.bit || null, p_yontem: null }),
       api.get('platform_siparisler', 'select=siparis_id,platform,brut,komisyon,kargo_kesinti,kargo_tahmin&siparis_id=not.is.null&limit=20000')
@@ -3507,7 +3507,7 @@ async function raporPlatform(el, ui) {
     });
     const kl = Object.values(K).sort((a, b) => b.net - a.net);
     const T = kl.reduce((t, k) => ({ n: t.n + k.n, brut: t.brut + k.brut, kom: t.kom + k.kom, kargo: t.kargo + k.kargo, net: t.net + k.net, mal: t.mal + k.mal }), { n: 0, brut: 0, kom: 0, kargo: 0, net: 0, mal: 0 });
-    $('#r-out').innerHTML = `
+    el.querySelector('#r-out').innerHTML = `
       <div class="kpis">
         ${kpi('Satış (KDV dahil)', fmtTL(T.brut), `${T.n} sipariş`)}
         ${kpi('Platform kesintileri', fmtTL(T.kom + T.kargo), `komisyon ${fmtTL(T.kom)} · kargo ${fmtTL(T.kargo)}`, 'orange')}
@@ -3528,7 +3528,7 @@ async function raporPlatform(el, ui) {
 /* ---- 3) Satis analizi ---- */
 async function raporSatis(el, ui) {
   el.innerHTML = `<div class="card"><h2>Satış analizi</h2>${tarihAraligiHtml(ui)}</div><div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
-  $('#r-ek').innerHTML = '';
+  el.querySelector('#r-ek').innerHTML = '';
   const [sp, kal] = await Promise.all([
     api.get('v_siparisler', `select=id,tarih,fis_no,cari_id,cari_unvan,cari_tip,sevk_sehri,gonderim_sekli,fatura_tipi,ara_toplam,genel_toplam,platform&durum=neq.${encodeURIComponent('İptal')}&limit=20000`),
     api.get('siparis_kalemleri', 'select=siparis_id,miktar,tutar,urunler(kod,ad)&limit=50000')
@@ -3543,7 +3543,7 @@ async function raporSatis(el, ui) {
     const U = {}; kal.forEach((k) => { if (!ids.has(k.siparis_id)) return; const ad = k.urunler?.ad || '?'; const u = U[ad] ||= { ad, kod: k.urunler?.kod, adet: 0, t: 0, n: new Set() }; u.adet += num(k.miktar); u.t += num(k.tutar); u.n.add(k.siparis_id); });
     const ay = {}; sp.forEach((s) => { const k = s.tarih.slice(0, 7); const o = ay[k] ||= { n: 0, r: 0, gr: 0, top: 0, p: 0 }; o.n++; o[s.fatura_tipi === 'R' ? 'r' : 'gr'] += num(s.ara_toplam); o.top += num(s.genel_toplam); if (s.platform) o.p += num(s.genel_toplam); });
     const kn = grp(kanal);
-    $('#r-out').innerHTML = `
+    el.querySelector('#r-out').innerHTML = `
       <div class="kpis">
         ${kpi('Satış (KDV dahil)', fmtTL(top), `${f.length} sipariş`)}
         ${kpi('Ortalama sipariş', fmtTL(f.length ? top / f.length : 0), 'sipariş başına', 'purple')}
@@ -3629,7 +3629,7 @@ async function raporStok(el, ui) {
     const D = { acil: ['b-red', 'Hemen sipariş verin'], siparis: ['b-red', 'Sipariş zamanı'], yakinda: ['b-orange', 'Yakında'], iyi: ['b-green', 'Yeterli'] };
     const gunY = (g) => (isFinite(g) ? `${fmtN(Math.floor(g))} gün` : '–');
     const deger = L.reduce((a, x) => a + x.deger, 0), hDeger = hareketsiz.reduce((a, x) => a + x.deger, 0);
-    $('#r-out').innerHTML = `
+    el.querySelector('#r-out').innerHTML = `
       <div class="kpis">
         ${kpi('Stok değeri', fmtTL(deger), 'son alış fiyatıyla')}
         ${kpi('Sipariş verilmesi gereken', fmtN(aktif.filter((x) => ['acil', 'siparis'].includes(x.durum)).length), 'ürün', 'red')}
@@ -3866,7 +3866,7 @@ async function raporNakit(el) {
 /* ---- 6) Tahsilatlar ---- */
 async function raporTahsilat(el, ui) {
   el.innerHTML = `<div class="card"><h2>Tahsilatlar</h2>${tarihAraligiHtml(ui)}</div><div id="r-out"><div class="loading"><div class="spinner"></div></div></div>`;
-  $('#r-ek').innerHTML = '';
+  el.querySelector('#r-ek').innerHTML = '';
   const [har, pls] = await Promise.all([
     api.get('cari_hareketler', 'select=tarih,alacak,odeme_sekli,aciklama,siparis_id,cari_id,cariler(unvan,tip)&islem=eq.Tahsilat&limit=50000'),
     api.get('platform_siparisler', 'select=siparis_id,platform&siparis_id=not.is.null&limit=20000')
@@ -3880,7 +3880,7 @@ async function raporTahsilat(el, ui) {
     const grp = (fn) => { const o = {}; f.forEach((h) => { const k = fn(h) || '—'; const x = o[k] ||= { k, n: 0, t: 0 }; x.n++; x.t += num(h.alacak); }); return Object.values(o).sort((a, b) => b.t - a.t); };
     const toptan = f.filter((h) => h.cariler?.tip !== 'Perakende');
     const ay = {}; har.forEach((h) => { const k = h.tarih.slice(0, 7); ay[k] = (ay[k] || 0) + num(h.alacak); });
-    $('#r-out').innerHTML = `
+    el.querySelector('#r-out').innerHTML = `
       <div class="kpis">
         ${kpi('Toplam tahsilat', fmtTL(top), `${f.length} kayıt`, 'green')}
         ${kpi('Toptan carilerden', fmtTL(toptan.reduce((a, h) => a + num(h.alacak), 0)), `${toptan.length} kayıt`)}
@@ -11016,9 +11016,9 @@ async function raporGrafik(el) {
     const v = RG_VERI[ui.veri];
     if (!v.olcu[ui.olcu]) ui.olcu = Object.keys(v.olcu)[0];
     if (!v.kir[ui.kir]) ui.kir = Object.keys(v.kir)[1] || 'yok';
-    $('#rg-olcu').innerHTML = Object.entries(v.olcu).map(([k, [t]]) => `<option value="${k}" ${ui.olcu === k ? 'selected' : ''}>${t}</option>`).join('');
-    $('#rg-kir').innerHTML = Object.entries(v.kir).map(([k, t]) => `<option value="${k}" ${ui.kir === k ? 'selected' : ''}>${t}</option>`).join('');
-    $('#rg-acik').textContent = `${v.t}: ${v.d}.`;
+    el.querySelector('#rg-olcu').innerHTML = Object.entries(v.olcu).map(([k, [t]]) => `<option value="${k}" ${ui.olcu === k ? 'selected' : ''}>${t}</option>`).join('');
+    el.querySelector('#rg-kir').innerHTML = Object.entries(v.kir).map(([k, t]) => `<option value="${k}" ${ui.kir === k ? 'selected' : ''}>${t}</option>`).join('');
+    el.querySelector('#rg-acik').textContent = `${v.t}: ${v.d}.`;
   };
   const ciz = () => {
     const v = RG_VERI[ui.veri], [olcuAd, birim] = v.olcu[ui.olcu], kirAd = v.kir[ui.kir];
@@ -11046,10 +11046,10 @@ async function raporGrafik(el) {
     const enIyi = ayTop.reduce((b, x, i) => (x > ayTop[b] ? i : b), 0), sonD = ayTop[ayTop.length - 1], onceD = ayTop[ayTop.length - 2];
     const degisim = aylar.length > 1 && onceD ? ((sonD - onceD) / Math.abs(onceD)) * 100 : null;
     son = { aylar, seriler, birim, olcuAd, kirAd, v, ayTop, genelTop };
-    $('#rg-mod').innerHTML = ui.kir === 'yok' ? '' : [[5, 'İlk 5'], [8, 'İlk 8']].map(([k, t]) => `<button type="button" data-n="${k}" class="${ui.mod !== 'sec' && ui.n === k ? 'on' : ''}">${t}</button>`).join('') + `<button type="button" data-n="sec" class="${ui.mod === 'sec' ? 'on' : ''}">Seçtiklerim${ui.secili.length ? ` (${ui.secili.length})` : ''}</button>`;
-    $('#rg-sec').hidden = ui.kir === 'yok';
-    if (!tum.length) { $('#rg-out').innerHTML = `<div class="card empty">${esc(rgAyAd(aylar[0], true))} – ${esc(rgAyAd(aylar[aylar.length - 1], true))} arasında bu veri için kayıt yok.</div>`; return; }
-    $('#rg-out').innerHTML = `
+    el.querySelector('#rg-mod').innerHTML = ui.kir === 'yok' ? '' : [[5, 'İlk 5'], [8, 'İlk 8']].map(([k, t]) => `<button type="button" data-n="${k}" class="${ui.mod !== 'sec' && ui.n === k ? 'on' : ''}">${t}</button>`).join('') + `<button type="button" data-n="sec" class="${ui.mod === 'sec' ? 'on' : ''}">Seçtiklerim${ui.secili.length ? ` (${ui.secili.length})` : ''}</button>`;
+    el.querySelector('#rg-sec').hidden = ui.kir === 'yok';
+    if (!tum.length) { el.querySelector('#rg-out').innerHTML = `<div class="card empty">${esc(rgAyAd(aylar[0], true))} – ${esc(rgAyAd(aylar[aylar.length - 1], true))} arasında bu veri için kayıt yok.</div>`; return; }
+    el.querySelector('#rg-out').innerHTML = `
       <div class="kpis">
         ${kpi(`Toplam · ${esc(olcuAd.toLocaleLowerCase('tr-TR'))}`, esc(rgDeger(genelTop, birim)), `${aylar.length} ay${ui.kir !== 'yok' && ui.mod !== 'sec' ? ` · ${tum.length} ${esc(kirAd.toLocaleLowerCase('tr-TR'))}` : ''}`)}
         ${kpi('Aylık ortalama', esc(rgDeger(genelTop / aylar.length, birim)), 'seçili dönemde', 'purple')}
@@ -11065,26 +11065,26 @@ async function raporGrafik(el) {
       <div class="card rg-tablo-kap"><div class="table-wrap"><table class="tbl rg-tablo"><thead><tr><th>${esc(ui.kir === 'yok' ? olcuAd : kirAd)}</th>${aylar.map((a) => `<th class="r">${rgAyAd(a)}</th>`).join('')}<th class="r">Toplam</th></tr></thead>
         <tbody>${seriler.map((s) => `<tr><td class="w">${s.k !== '__diger' && seriler.length > 1 ? `<i class="rg-kare" style="background:${renk(s.k)}"></i>` : ''}${ui.kir === 'cari' && s.k !== '__diger' && /^\d+$/.test(s.k) ? `<a href="#/cari/${s.k}">${esc(s.ad)}</a>` : ui.kir === 'urun' && s.k !== '__diger' && /^\d+$/.test(s.k) ? `<a href="#/urun/${s.k}">${esc(s.ad)}</a>` : esc(s.ad)}</td>${aylar.map((a) => `<td class="r">${s.ay[a] ? esc(rgDeger(s.ay[a], birim)) : '<span class="tiny">–</span>'}</td>`).join('')}<td class="r"><b>${esc(rgDeger(s.top, birim))}</b></td></tr>`).join('')}</tbody>
         ${seriler.length > 1 ? `<tfoot><tr><td><b>Toplam</b></td>${ayTop.map((t) => `<td class="r"><b>${esc(rgDeger(t, birim))}</b></td>`).join('')}<td class="r"><b>${esc(rgDeger(genelTop, birim))}</b></td></tr></tfoot>` : ''}</table></div></div>`;
-    const grafigiCiz = () => { const k = $('#rg-grafik'); if (k) rgCiz(k, aylar, gorunen.length ? gorunen : seriler, ui.tur, birim, renk); };
+    const grafigiCiz = () => { const k = el.querySelector('#rg-grafik'); if (k) rgCiz(k, aylar, gorunen.length ? gorunen : seriler, ui.tur, birim, renk); };
     grafigiCiz();
-    $('#rg-lejant')?.addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s; ui.gizli = ui.gizli.includes(k) ? ui.gizli.filter((x) => x !== k) : [...ui.gizli, k]; if (ui.gizli.length >= seriler.length) ui.gizli = []; sakla(); ciz(); });
+    el.querySelector('#rg-lejant')?.addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s; ui.gizli = ui.gizli.includes(k) ? ui.gizli.filter((x) => x !== k) : [...ui.gizli, k]; if (ui.gizli.length >= seriler.length) ui.gizli = []; sakla(); ciz(); });
     son.yeniden = grafigiCiz;
   };
   const yukle = async () => {
-    $('#rg-out').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
-    try { satirlar = await rgYukle(ui.veri); } catch (e) { $('#rg-out').innerHTML = `<div class="card empty">Veri alınamadı: ${esc(e.message)}</div>`; return; }
+    el.querySelector('#rg-out').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    try { satirlar = await rgYukle(ui.veri); } catch (e) { el.querySelector('#rg-out').innerHTML = `<div class="card empty">Veri alınamadı: ${esc(e.message)}</div>`; return; }
     ciz();
   };
   const degis = (yeniVeri) => { ui.gizli = []; if (yeniVeri) { ui.secili = []; } sakla(); if (yeniVeri) { secenekleriYaz(); yukle(); } else ciz(); };
   secenekleriYaz();
-  $('#rg-veri').onchange = (e) => { ui.veri = e.target.value; degis(true); };
-  $('#rg-olcu').onchange = (e) => { ui.olcu = e.target.value; degis(); };
-  $('#rg-kir').onchange = (e) => { ui.kir = e.target.value; ui.secili = []; ui.mod = 'en'; degis(); };
-  $('#rg-donem').onchange = (e) => { ui.donem = e.target.value; $('#rg-ozel').hidden = ui.donem !== 'ozel'; if (ui.donem === 'ozel' && !ui.bas) { const [a, b] = rgDonem({ donem: '12' }, satirlar); ui.bas = a; ui.bit = b; $('#rg-bas').value = a; $('#rg-bit').value = b; } degis(); };
-  $('#rg-bas').onchange = (e) => { ui.bas = e.target.value; degis(); }; $('#rg-bit').onchange = (e) => { ui.bit = e.target.value; degis(); };
-  $('#rg-tur').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ui.tur = b.dataset.v; $$('#rg-tur button').forEach((x) => x.classList.toggle('on', x === b)); sakla(); son?.yeniden?.(); };
-  $('#rg-mod').onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; if (b.dataset.n === 'sec') { if (!ui.secili.length) return secPencere(); ui.mod = 'sec'; } else { ui.mod = 'en'; ui.n = +b.dataset.n; } degis(); };
-  $('#rg-hazir').onclick = (e) => { const b = e.target.closest('[data-h]'); if (!b) return; const [, h] = RG_HAZIR[+b.dataset.h]; const yeniVeri = h.veri !== ui.veri; Object.assign(ui, h, { secili: [], gizli: [] }); $('#rg-veri').value = ui.veri; $$('#rg-tur button').forEach((x) => x.classList.toggle('on', x.dataset.v === ui.tur)); secenekleriYaz(); sakla(); if (yeniVeri) yukle(); else ciz(); };
+  el.querySelector('#rg-veri').onchange = (e) => { ui.veri = e.target.value; degis(true); };
+  el.querySelector('#rg-olcu').onchange = (e) => { ui.olcu = e.target.value; degis(); };
+  el.querySelector('#rg-kir').onchange = (e) => { ui.kir = e.target.value; ui.secili = []; ui.mod = 'en'; degis(); };
+  el.querySelector('#rg-donem').onchange = (e) => { ui.donem = e.target.value; el.querySelector('#rg-ozel').hidden = ui.donem !== 'ozel'; if (ui.donem === 'ozel' && !ui.bas) { const [a, b] = rgDonem({ donem: '12' }, satirlar); ui.bas = a; ui.bit = b; el.querySelector('#rg-bas').value = a; el.querySelector('#rg-bit').value = b; } degis(); };
+  el.querySelector('#rg-bas').onchange = (e) => { ui.bas = e.target.value; degis(); }; el.querySelector('#rg-bit').onchange = (e) => { ui.bit = e.target.value; degis(); };
+  el.querySelector('#rg-tur').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ui.tur = b.dataset.v; el.querySelectorAll('#rg-tur button').forEach((x) => x.classList.toggle('on', x === b)); sakla(); son?.yeniden?.(); };
+  el.querySelector('#rg-mod').onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; if (b.dataset.n === 'sec') { if (!ui.secili.length) return secPencere(); ui.mod = 'sec'; } else { ui.mod = 'en'; ui.n = +b.dataset.n; } degis(); };
+  el.querySelector('#rg-hazir').onclick = (e) => { const b = e.target.closest('[data-h]'); if (!b) return; const [, h] = RG_HAZIR[+b.dataset.h]; const yeniVeri = h.veri !== ui.veri; Object.assign(ui, h, { secili: [], gizli: [] }); el.querySelector('#rg-veri').value = ui.veri; el.querySelectorAll('#rg-tur button').forEach((x) => x.classList.toggle('on', x.dataset.v === ui.tur)); secenekleriYaz(); sakla(); if (yeniVeri) yukle(); else ciz(); };
   // secim penceresi: grafikte gosterilecek musteri / urun / platform...
   const secPencere = () => {
     const v = RG_VERI[ui.veri], [ilk, sonAy] = rgDonem(ui, satirlar), ayS = new Set(rgAylar(ilk, sonAy)), T = new Map();
@@ -11105,9 +11105,9 @@ async function raporGrafik(el) {
       }
     });
   };
-  $('#rg-sec').onclick = secPencere;
+  el.querySelector('#rg-sec').onclick = secPencere;
   // Excel'de acilan CSV (Turkce: noktali virgul, ondalik virgul)
-  $('#rg-csv').onclick = () => {
+  el.querySelector('#rg-csv').onclick = () => {
     if (!son) return;
     const sayi = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
     const satir = (a) => a.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';');
@@ -11117,12 +11117,12 @@ async function raporGrafik(el) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `grafik-${son.v.t}-${son.olcuAd}-${today()}.csv`.replace(/[ğĞ]/g, 'g').replace(/[üÜ]/g, 'u').replace(/[şŞ]/g, 's').replace(/[öÖ]/g, 'o').replace(/[çÇ]/g, 'c').replace(/[ıİ]/g, 'i').replace(/[^\w.-]+/g, '_'); /* bazi tarayicilar Turkce karakterli dosya adini reddeder */ document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
   // ekran boyutu degisince grafigi yeniden ciz
-  let zz = 0; const boyut = () => { if (!$('#rg-grafik')) return removeEventListener('resize', boyut); clearTimeout(zz); zz = setTimeout(() => son?.yeniden?.(), 150); };
+  let zz = 0; const boyut = () => { if (!el.querySelector('#rg-grafik')) return removeEventListener('resize', boyut); clearTimeout(zz); zz = setTimeout(() => son?.yeniden?.(), 150); };
   addEventListener('resize', boyut);
   yukle();
 }
 
-const APP_V = '3.70';
+const APP_V = '3.71';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
