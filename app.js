@@ -606,6 +606,7 @@ const ROUTES = [
   [/^#\/platform-siparisler$/, 'siparis', viewPlatformSiparisler],
   [/^#\/faturalar$/, 'siparis', viewFaturalar],
   [/^#\/sorular$/, 'soru', viewSorular],
+  [/^#\/yedek-parca$/, 'siparis', viewYedekParca],
   [/^#\/stok$/, 'stok', viewStok],
   [/^#\/stok\/hareketler$/, 'stok', viewStokHareketleri],
   [/^#\/alis\/yeni(?:\?urun=(\d+))?$/, 'stok', viewMalAlisi],
@@ -4620,7 +4621,7 @@ function platformKartBagla(root, yenile) {
   }));
 }
 
-const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ...(isAdmin() ? [['#/faturalar', 'fat', 'Faturalar']] : []), ['#/sorular', 'soru', 'Müşteri soruları']].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
+const siparisTabs = (k, n = 0) => { setTimeout(soruSayac, 0); return `<div class="chips" style="margin-bottom:10px">${[['#/siparisler', 'sip', 'Siparişler'], ['#/platform-siparisler', 'pl', 'Platform siparişleri'], ...(isAdmin() ? [['#/faturalar', 'fat', 'Faturalar']] : []), ['#/sorular', 'soru', 'Müşteri soruları'], ['#/yedek-parca', 'yp', 'Yedek parça']].map(([h, kk, t]) => `<a class="chip ${k === kk ? 'on' : ''}" href="${h}">${t}${kk === 'pl' && n ? ` <span class="badge b-red" style="margin-left:6px">${n}</span>` : ''}${kk === 'soru' ? '<span class="soru-say"></span>' : ''}</a>`).join('')}</div>`; };
 
 /* Kesilen faturalar (Logo Isbasi) ve faturasi kesilmemis R siparisler */
 async function viewFaturalar() {
@@ -4858,6 +4859,161 @@ function soruRow(q) {
       <div class="st">${plBadge(q.platform)} <span class="badge ${SORU_RENK[q.durum] ?? ''}">${esc(q.durum)}</span>${q.durum === 'Bekliyor' ? soruKalan(q.son_tarih) : ''}<span>${esc(soruZaman(q.soru_tarih))}</span>${q.musteri ? `<span>${esc(q.musteri)}</span>` : ''}${(() => { const n = ms.reduce((t, m) => t + (m.ekler?.length || 0), 0); return n ? `<span>📎 ${n} ek</span>` : ''; })()}</div>
       <div class="tiny" style="margin-top:3px">${esc([q.urun, soruKonu(q.konu)].filter(Boolean).join(' · ').slice(0, 110))}</div></div></div>`;
 }
+/* ------------------------------------------------------------------ */
+/* Yedek parca gonderimleri (Siparisler > Yedek parca)                 */
+/* ------------------------------------------------------------------ */
+const ypAdres = (y) => [y.adres, [y.ilce, y.sehir].filter(Boolean).join(' / ')].filter(Boolean).join(', ');
+const ypUcret = (y) => (y.ucretli ? `<span class="badge b-blue">Ücretli${y.tutar ? ' · ' + fmtTL(y.tutar) : ''}</span>` : '<span class="badge">Ücretsiz</span>');
+const ypDurum = (y) => `<span class="badge ${y.durum === 'Bekliyor' ? 'b-orange' : 'b-green'}">${esc(y.durum)}</span>`;
+async function viewYedekParca() {
+  topbar('Yedek Parça', { back: !wideScr(), actions: `<button class="tb-btn" id="yp-yaz" title="Bekleyenleri A4'e yazdır">${icon('print')}Bekleyenleri yazdır</button><button class="tb-btn" id="yp-yeni">${icon('plus')}Yeni</button>` });
+  const ui = state.ui.yp ||= { f: 'Bekliyor', q: '' };
+  const data = await api.get('yedek_parca', 'select=*&order=tarih.desc,id.desc&limit=3000');
+  const bek = data.filter((y) => y.durum === 'Bekliyor');
+  $('#view').innerHTML = `${siparisTabs('yp')}
+    <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Müşteri, parça, telefon ara…" value="${esc(ui.q)}"></div></div>
+    <div class="chips" id="yp-c">${[['Bekliyor', `Bekleyen${bek.length ? ` (${bek.length})` : ''}`], ['Sevk Edildi', 'Sevk edilen'], ['Tümü', 'Tümü']].map(([v, t]) => `<button class="chip ${ui.f === v ? 'on' : ''}" data-f="${v}">${t}</button>`).join('')}</div>
+    <div class="list" id="lst"></div>
+    <div class="tiny" style="margin:10px 4px">Bir kayda dokununca özeti açılır. "Bekleyenleri yazdır" bekleyen gönderimleri A4 sayfaya 6'şar kutu olarak basar.</div>`;
+  const draw = () => {
+    const q = norm(ui.q);
+    const f = data.filter((y) => (ui.f === 'Tümü' || y.durum === ui.f) && (!q || norm(`${y.musteri} ${y.yetkili || ''} ${y.telefon || ''} ${y.parca} ${y.urun_ilgili || ''} ${y.sehir || ''} ${y.notlar || ''}`).includes(q)));
+    if (ui.f === 'Bekliyor') f.sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)) || a.id - b.id);
+    $('#lst').innerHTML = f.length ? f.map((y) => `<div class="row" data-yp="${y.id}" style="cursor:pointer;align-items:flex-start">
+        <div class="main-col"><div class="t">${esc(y.musteri)}</div>
+          <div class="small" style="white-space:normal;margin:2px 0">${esc(y.parca)}${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}</div>
+          <div class="st">${ypDurum(y)} ${ypUcret(y)}<span>${fmtD(y.tarih)}</span>${y.sehir ? `<span>${esc(y.sehir)}</span>` : ''}</div></div></div>`).join('')
+      : `<div class="empty">${ui.f === 'Bekliyor' ? 'Bekleyen yedek parça gönderimi yok' : 'Kayıt bulunamadı'}</div>`;
+  };
+  $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
+  $('#yp-c').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.f = b.dataset.f; $$('#yp-c .chip').forEach((c) => c.classList.toggle('on', c.dataset.f === ui.f)); draw(); };
+  $('#lst').onclick = (e) => { const r = e.target.closest('[data-yp]'); if (r) ypGoster(data.find((y) => y.id === +r.dataset.yp)); };
+  $('#yp-yeni').onclick = () => ypForm(null);
+  $('#yp-yaz').onclick = () => { if (!bek.length) return toast('Bekleyen gönderim yok', 'err'); ypYazdir([...bek].sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)) || a.id - b.id)); };
+  draw();
+}
+// goruntule: ayni sayfada kucuk pencerede ozet
+function ypGoster(y) {
+  if (!y) return;
+  const sat = (k, v) => (v ? `<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)"><div class="tiny" style="width:92px;flex:none;padding-top:2px">${k}</div><div style="min-width:0;white-space:pre-wrap">${v}</div></div>` : '');
+  modal({
+    title: `Yedek parça #${y.id}`,
+    body: `<div style="margin-bottom:8px">${ypDurum(y)} ${ypUcret(y)}</div>
+      ${sat('Tarih', fmtD(y.tarih))}
+      ${sat('Müşteri', `<b>${esc(y.musteri)}</b>${y.yetkili ? `<br>${esc(y.yetkili)}` : ''}`)}
+      ${sat('Telefon', y.telefon ? `<a href="tel:${esc(y.telefon)}">${esc(y.telefon)}</a>` : '')}
+      ${sat('E-posta', esc(y.eposta || ''))}
+      ${sat('Adres', esc(ypAdres(y)))}
+      ${sat('Parça', `<b>${esc(y.parca)}</b>${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}`)}
+      ${sat('İlgili ürün', esc(y.urun_ilgili || ''))}
+      ${sat('Sevk', y.durum === 'Sevk Edildi' ? esc([fmtD(y.sevk_tarihi), y.kargo, y.takip_no && 'takip ' + y.takip_no].filter((x) => x && x !== '–').join(' · ')) : '')}
+      ${sat('Not', esc(y.notlar || ''))}`,
+    foot: `<button class="btn" id="yp-tek" title="Bu kaydın kutusunu yazdır">${icon('print')}</button><button class="btn" id="yp-dz">Düzenle</button>${y.durum === 'Bekliyor' ? '<button class="btn primary" id="yp-sevk">Sevk edildi</button>' : '<button class="btn" id="yp-geri">Bekliyora al</button>'}<button class="btn" data-close>Kapat</button>`,
+    onMount: (m) => {
+      $('#yp-tek', m.el).onclick = () => ypYazdir([y]);
+      $('#yp-dz', m.el).onclick = () => { m.close(); ypForm(y); };
+      $('#yp-sevk', m.el)?.addEventListener('click', () => { m.close(); ypSevk(y); });
+      $('#yp-geri', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        try { await api.update('yedek_parca', `id=eq.${y.id}`, { durum: 'Bekliyor', sevk_tarihi: null, guncelleme: new Date().toISOString() }); m.close(); toast('Bekleyenlere alındı', 'ok'); render(); } catch (err) { fail(err); }
+      }));
+    }
+  });
+}
+function ypSevk(y) {
+  modal({
+    title: 'Sevk edildi',
+    body: `<p class="small" style="margin:0 0 10px">${esc(y.musteri)} · ${esc(y.parca)}</p>
+      <div class="field"><label>Sevk tarihi</label><input class="input" id="s-t" type="date" value="${today()}"></div>
+      <div class="grid2"><div class="field"><label>Kargo firması</label><input class="input" id="s-k" value="${esc(y.kargo || '')}" placeholder="İsteğe bağlı"></div>
+        <div class="field"><label>Takip no</label><input class="input" id="s-n" value="${esc(y.takip_no || '')}" placeholder="İsteğe bağlı"></div></div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="s-ok">Kaydet</button>',
+    onMount: (m) => { $('#s-ok', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+      try { await api.update('yedek_parca', `id=eq.${y.id}`, { durum: 'Sevk Edildi', sevk_tarihi: $('#s-t', m.el).value || today(), kargo: $('#s-k', m.el).value.trim() || null, takip_no: $('#s-n', m.el).value.trim() || null, guncelleme: new Date().toISOString() }); m.close(); toast('Sevk edildi olarak işaretlendi', 'ok'); render(); } catch (err) { fail(err); }
+    }); }
+  });
+}
+async function ypForm(y) {
+  const cariler = await cache.cariler().catch(() => []);
+  const d = y || { tarih: today(), cari_id: null, musteri: '', yetkili: '', telefon: '', eposta: '', sehir: '', ilce: '', adres: '', parca: '', adet: 1, urun_ilgili: '', ucretli: false, tutar: null, durum: 'Bekliyor', notlar: '' };
+  let cariId = d.cari_id, ucretli = !!d.ucretli;
+  modal({
+    title: y ? `Yedek parça #${y.id} · düzenle` : 'Yeni yedek parça gönderimi',
+    body: `<div class="grid2"><div class="field"><label>Tarih</label><input class="input" id="y-t" type="date" value="${esc(d.tarih || today())}"></div>
+        <div class="field"><label>Ücret</label><div class="chips" id="y-u" style="margin:0"><button type="button" class="chip ${ucretli ? '' : 'on'}" data-u="0">Ücretsiz</button><button type="button" class="chip ${ucretli ? 'on' : ''}" data-u="1">Ücretli</button></div></div></div>
+      <div class="field" id="y-tw" style="${ucretli ? '' : 'display:none'}"><label>Tutar (₺)</label><input class="input" id="y-tu" inputmode="decimal" value="${d.tutar ?? ''}"></div>
+      <div class="field"><label>Müşteri</label><div class="picker"><input class="input" id="y-m" autocomplete="off" value="${esc(d.musteri || '')}" placeholder="Cari seçin ya da adı yazın"></div>
+        <div class="hint" id="y-mh">${cariId ? 'Cariden seçildi' : 'Cari seçilirse telefon ve adres otomatik dolar'}</div></div>
+      <div class="grid2"><div class="field"><label>Yetkili / alıcı</label><input class="input" id="y-y" value="${esc(d.yetkili || '')}"></div>
+        <div class="field"><label>Telefon</label><input class="input" id="y-tel" type="tel" value="${esc(d.telefon || '')}"></div></div>
+      <div class="grid2"><div class="field"><label>Şehir</label><input class="input" id="y-s" value="${esc(d.sehir || '')}"></div>
+        <div class="field"><label>İlçe</label><input class="input" id="y-i" value="${esc(d.ilce || '')}"></div></div>
+      <div class="field"><label>Adres</label><textarea class="input" id="y-a" rows="2">${esc(d.adres || '')}</textarea></div>
+      <div class="field"><label>E-posta</label><input class="input" id="y-e" type="email" value="${esc(d.eposta || '')}"></div>
+      <div class="field"><label>Yedek parça</label><textarea class="input" id="y-p" rows="2" placeholder="Örn. süzgeç seti, batarya kartuşu…">${esc(d.parca || '')}</textarea></div>
+      <div class="grid2"><div class="field"><label>Adet</label><input class="input" id="y-ad" inputmode="decimal" value="${d.adet ?? 1}"></div>
+        <div class="field"><label>İlgili ürün / sipariş</label><input class="input" id="y-ui" value="${esc(d.urun_ilgili || '')}" placeholder="İsteğe bağlı"></div></div>
+      ${y ? `<div class="field"><label>Durum</label><select class="input" id="y-d">${['Bekliyor', 'Sevk Edildi'].map((v) => `<option ${d.durum === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` : ''}
+      <div class="field"><label>Not</label><textarea class="input" id="y-n" rows="2">${esc(d.notlar || '')}</textarea></div>`,
+    foot: `${y && isAdmin() ? '<button class="btn red" id="y-sil" style="margin-right:auto">Sil</button>' : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="y-ok">Kaydet</button>`,
+    onMount: (m) => {
+      const q = (s) => $(s, m.el);
+      q('#y-u').onclick = (e) => { const b = e.target.closest('[data-u]'); if (!b) return; ucretli = b.dataset.u === '1'; $$('#y-u .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); q('#y-tw').style.display = ucretli ? '' : 'none'; if (ucretli) q('#y-tu').focus(); };
+      picker(q('#y-m'), { items: () => cariler.filter((c) => c.aktif), label: (c) => c.unvan, sub: (c) => esc([c.kod, c.sehir, c.telefon].filter(Boolean).join(' · ')),
+        onPick: (c) => {
+          cariId = c.id; q('#y-m').value = c.unvan; q('#y-mh').textContent = 'Cariden seçildi';
+          const dol = (s, v) => { if (v && !q(s).value.trim()) q(s).value = v; };
+          dol('#y-y', c.yetkili); dol('#y-tel', c.telefon); dol('#y-s', c.sehir); dol('#y-i', c.ilce); dol('#y-a', c.adres); dol('#y-e', c.eposta);
+        },
+        onAdd: (v) => { cariId = null; q('#y-m').value = v; q('#y-mh').textContent = 'Cari kaydı olmadan yazıldı'; }, addText: 'Bu adla devam et' });
+      q('#y-m').addEventListener('input', () => { if (cariId) { cariId = null; q('#y-mh').textContent = 'Cari kaydı olmadan yazıldı'; } });
+      q('#y-ok').onclick = (e) => busy(e.currentTarget, async () => {
+        const v = (s) => q(s).value.trim();
+        const row = { tarih: v('#y-t') || today(), cari_id: cariId, musteri: v('#y-m'), yetkili: v('#y-y') || null, telefon: v('#y-tel') || null, eposta: v('#y-e') || null, sehir: v('#y-s') || null, ilce: v('#y-i') || null, adres: v('#y-a') || null,
+          parca: v('#y-p'), adet: parseNum(v('#y-ad')) || 1, urun_ilgili: v('#y-ui') || null, ucretli, tutar: ucretli ? parseNum(v('#y-tu')) || null : null, notlar: v('#y-n') || null, guncelleme: new Date().toISOString() };
+        if (!row.musteri) return toast('Müşteri adı girin', 'err');
+        if (!row.parca) return toast('Yedek parçayı yazın', 'err');
+        if (y) { const dd = q('#y-d').value; row.durum = dd; if (dd === 'Sevk Edildi' && !y.sevk_tarihi) row.sevk_tarihi = today(); if (dd === 'Bekliyor') row.sevk_tarihi = null; }
+        try { y ? await api.update('yedek_parca', `id=eq.${y.id}`, row) : await api.insert('yedek_parca', [row]); m.close(); toast('Kaydedildi', 'ok'); if (location.hash !== '#/yedek-parca') location.hash = '#/yedek-parca'; else render(); } catch (err) { fail(err); }
+      });
+      q('#y-sil')?.addEventListener('click', async () => {
+        if (!(await confirmBox('Kaydı sil', `${esc(d.musteri)} · ${esc(d.parca)} kaydı silinsin mi?`, 'Sil', true))) return;
+        try { await api.del('yedek_parca', `id=eq.${y.id}`); m.close(); toast('Silindi', 'ok'); render(); } catch (err) { fail(err); }
+      });
+    }
+  });
+}
+// A4'e 2 x 3 = 6 kutu; az kayit olsa da kutu boyu ayni kalir
+function ypYazdir(list) {
+  const firma = state.ayarlar?.firma_adi || 'GRADDE';
+  const kutu = (y) => `<div class="yp-k">
+      <div class="yp-ust"><b>YEDEK PARÇA</b><span>#${y.id} · ${fmtD(y.tarih)}</span></div>
+      <div class="yp-et">ALICI</div>
+      <div class="yp-ad">${esc(y.musteri)}</div>
+      ${y.yetkili ? `<div>${esc(y.yetkili)}</div>` : ''}
+      ${y.telefon ? `<div><b>Tel:</b> ${esc(y.telefon)}</div>` : ''}
+      <div class="yp-adr">${esc(ypAdres(y))}</div>
+      <div class="yp-et">PARÇA</div>
+      <div class="yp-p">${esc(y.parca)}${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}</div>
+      ${y.urun_ilgili ? `<div class="yp-k2">İlgili: ${esc(y.urun_ilgili)}</div>` : ''}
+      ${y.notlar ? `<div class="yp-k2">Not: ${esc(y.notlar)}</div>` : ''}
+      <div class="yp-alt"><span class="yp-u">${y.ucretli ? `ÜCRETLİ${y.tutar ? ' · ' + fmtTL(y.tutar) : ''}` : 'ÜCRETSİZ'}</span><span>Gönderen: ${esc(firma)}</span></div></div>`;
+  const sayfalar = []; for (let i = 0; i < list.length; i += 6) sayfalar.push(list.slice(i, i + 6));
+  $('#print-root').innerHTML = `<style>@page { size: A4; margin: 8mm }
+    #print-root .yp-s { width: 194mm; height: 280mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 4mm; box-sizing: border-box; font-family: Arial, sans-serif; color: #000; }
+    #print-root .yp-s:not(:last-child) { break-after: page; page-break-after: always; }
+    #print-root .yp-k { border: 1.4px solid #000; border-radius: 3mm; padding: 4mm; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; font-size: 10pt; line-height: 1.3; min-height: 0; }
+    #print-root .yp-ust { display: flex; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 1.5mm; margin-bottom: 1mm; font-size: 9pt; }
+    #print-root .yp-et { font-size: 7.5pt; letter-spacing: .08em; color: #444; margin-top: 1.5mm; }
+    #print-root .yp-ad { font-size: 13pt; font-weight: 700; line-height: 1.2; }
+    #print-root .yp-adr { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+    #print-root .yp-p { font-size: 11.5pt; font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+    #print-root .yp-k2 { font-size: 8.5pt; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    #print-root .yp-alt { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
+    #print-root .yp-u { font-weight: 700; font-size: 10pt; border: 1px solid #000; border-radius: 2mm; padding: .5mm 2mm; }
+  </style>${sayfalar.map((s) => `<div class="yp-s">${s.map(kutu).join('')}</div>`).join('')}`;
+  setTimeout(() => window.print(), 50);
+}
+
 async function viewSorular() {
   topbar('Müşteri Soruları', { back: !wideScr(), actions: isAdmin() ? `<button class="tb-btn" id="sr-cek">${icon('download')}Şimdi çek</button>` : '' });
   const ui = state.ui.soru ||= { f: 'Bekliyor', pl: '', q: '' };
@@ -11358,7 +11514,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.78';
+const APP_V = '3.79';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
