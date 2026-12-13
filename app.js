@@ -5012,7 +5012,7 @@ async function ypForm(y) {
 }
 // A4'e 2 x 3 = 6 kutu; az kayit olsa da kutu boyu ayni kalir
 function ypYazdir(list) {
-  const firma = state.ayarlar?.firma_adi || 'GRADDE';
+  const firma = 'GRADDE LTD ŞTİ'; // yedek parca etiketinde gonderen sabit
   const kutu = (y) => `<div class="yp-k">
       <div class="yp-ust"><b>YEDEK PARÇA</b><span>#${y.id} · ${fmtD(y.tarih)}</span></div>
       <div class="yp-ic"><div class="yp-et">ALICI</div>
@@ -11566,7 +11566,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.82';
+const APP_V = '3.83';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
