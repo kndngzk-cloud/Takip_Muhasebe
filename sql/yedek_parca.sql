@@ -25,3 +25,4 @@ create policy ekleme on public.yedek_parca for insert to authenticated with chec
 create policy guncelleme on public.yedek_parca for update to authenticated using (true) with check (true);
 create policy "admin silme" on public.yedek_parca for delete to authenticated using ((select private.is_admin()));
 grant select, insert, update, delete on public.yedek_parca to authenticated;
+alter table public.yedek_parca add column if not exists kargo_odeme text check (kargo_odeme in ('Alıcı ödemeli','Peşin')); -- 13.12.2026

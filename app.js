@@ -4882,7 +4882,7 @@ async function viewYedekParca() {
     $('#lst').innerHTML = f.length ? f.map((y) => `<div class="row" data-yp="${y.id}" style="cursor:pointer;align-items:flex-start">
         <div class="main-col"><div class="t">${esc(y.musteri)}</div>
           <div class="small" style="white-space:normal;margin:2px 0">${esc(y.parca)}${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}</div>
-          <div class="st">${ypDurum(y)} ${ypUcret(y)}<span>${fmtD(y.tarih)}</span>${y.sehir ? `<span>${esc(y.sehir)}</span>` : ''}${y.durum === 'Sevk Edildi' && y.sevk_tarihi ? `<span>sevk ${fmtD(y.sevk_tarihi)}</span>` : ''}</div></div>
+          <div class="st">${ypDurum(y)} ${ypUcret(y)}${y.kargo_odeme ? `<span class="badge">${esc(y.kargo_odeme)}</span>` : ''}<span>${fmtD(y.tarih)}</span>${y.sehir ? `<span>${esc(y.sehir)}</span>` : ''}${y.durum === 'Sevk Edildi' && y.sevk_tarihi ? `<span>sevk ${fmtD(y.sevk_tarihi)}</span>` : ''}</div></div>
         ${y.durum === 'Bekliyor' ? `<div class="btn-row" style="align-self:center"><button class="btn sm primary" data-ysevk="${y.id}">✓ Sevk edildi</button></div>` : ''}</div>`).join('')
       : `<div class="empty">${ui.f === 'Bekliyor' ? 'Bekleyen yedek parça gönderimi yok' : 'Kayıt bulunamadı'}</div>`;
   };
@@ -4920,6 +4920,7 @@ function ypGoster(y) {
       ${sat('Telefon', y.telefon ? `<a href="tel:${esc(y.telefon)}">${esc(y.telefon)}</a>` : '')}
       ${sat('E-posta', esc(y.eposta || ''))}
       ${sat('Adres', esc(ypAdres(y)))}
+      ${sat('Kargo', y.kargo_odeme ? `<b>${esc(y.kargo_odeme)}</b>` : '')}
       ${sat('Parça', `<b>${esc(y.parca)}</b>${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}`)}
       ${sat('İlgili ürün', esc(y.urun_ilgili || ''))}
       ${sat('Sevk', y.durum === 'Sevk Edildi' ? esc([fmtD(y.sevk_tarihi), y.kargo, y.takip_no && 'takip ' + y.takip_no].filter((x) => x && x !== '–').join(' · ')) : '')}
@@ -4950,8 +4951,8 @@ function ypSevk(y) {
 }
 async function ypForm(y) {
   const cariler = await cache.cariler().catch(() => []);
-  const d = y || { tarih: today(), cari_id: null, musteri: '', yetkili: '', telefon: '', eposta: '', sehir: '', ilce: '', adres: '', parca: '', adet: 1, urun_ilgili: '', ucretli: false, tutar: null, durum: 'Bekliyor', notlar: '' };
-  let cariId = d.cari_id, ucretli = !!d.ucretli;
+  const d = y || { tarih: today(), cari_id: null, musteri: '', yetkili: '', telefon: '', eposta: '', sehir: '', ilce: '', adres: '', parca: '', adet: 1, urun_ilgili: '', ucretli: false, tutar: null, kargo_odeme: null, durum: 'Bekliyor', notlar: '' };
+  let cariId = d.cari_id, ucretli = !!d.ucretli, kargoOd = d.kargo_odeme || '';
   modal({
     title: y ? `Yedek parça #${y.id} · düzenle` : 'Yeni yedek parça gönderimi',
     body: `<div class="grid2"><div class="field"><label>Tarih</label><input class="input" id="y-t" type="date" value="${esc(d.tarih || today())}"></div>
@@ -4964,6 +4965,7 @@ async function ypForm(y) {
       <div class="grid2"><div class="field"><label>Şehir</label><input class="input" id="y-s" value="${esc(d.sehir || '')}"></div>
         <div class="field"><label>İlçe</label><input class="input" id="y-i" value="${esc(d.ilce || '')}"></div></div>
       <div class="field"><label>Adres</label><textarea class="input" id="y-a" rows="2">${esc(d.adres || '')}</textarea></div>
+      <div class="field"><label>Kargo ödemesi</label><div class="chips" id="y-ko" style="margin:0">${['Alıcı ödemeli', 'Peşin'].map((v) => `<button type="button" class="chip ${kargoOd === v ? 'on' : ''}" data-ko="${v}">${v}</button>`).join('')}</div></div>
       <div class="field"><label>E-posta</label><input class="input" id="y-e" type="email" value="${esc(d.eposta || '')}"></div>
       <div class="field"><label>Yedek parça</label><textarea class="input" id="y-p" rows="2" placeholder="Örn. süzgeç seti, batarya kartuşu…">${esc(d.parca || '')}</textarea></div>
       <div class="grid2"><div class="field"><label>Adet</label><input class="input" id="y-ad" inputmode="decimal" value="${d.adet ?? 1}"></div>
@@ -4975,6 +4977,7 @@ async function ypForm(y) {
     foot: `${y && isAdmin() ? '<button class="btn red" id="y-sil" style="margin-right:auto">Sil</button>' : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="y-ok">Kaydet</button>`,
     onMount: (m) => {
       const q = (s) => $(s, m.el);
+      q('#y-ko').onclick = (e) => { const b = e.target.closest('[data-ko]'); if (!b) return; kargoOd = b.dataset.ko; $$('#y-ko .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); };
       q('#y-u').onclick = (e) => { const b = e.target.closest('[data-u]'); if (!b) return; ucretli = b.dataset.u === '1'; $$('#y-u .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); q('#y-tw').style.display = ucretli ? '' : 'none'; if (ucretli) q('#y-tu').focus(); };
       picker(q('#y-m'), { items: () => cariler.filter((c) => c.aktif), label: (c) => c.unvan, sub: (c) => esc([c.kod, c.sehir, c.telefon].filter(Boolean).join(' · ')),
         onPick: (c) => {
@@ -4987,9 +4990,10 @@ async function ypForm(y) {
       q('#y-ok').onclick = (e) => busy(e.currentTarget, async () => {
         const v = (s) => q(s).value.trim();
         const row = { tarih: v('#y-t') || today(), cari_id: cariId, musteri: v('#y-m'), yetkili: v('#y-y') || null, telefon: v('#y-tel') || null, eposta: v('#y-e') || null, sehir: v('#y-s') || null, ilce: v('#y-i') || null, adres: v('#y-a') || null,
-          parca: v('#y-p'), adet: parseNum(v('#y-ad')) || 1, urun_ilgili: v('#y-ui') || null, ucretli, tutar: ucretli ? parseNum(v('#y-tu')) || null : null, notlar: v('#y-n') || null, guncelleme: new Date().toISOString() };
+          parca: v('#y-p'), adet: parseNum(v('#y-ad')) || 1, urun_ilgili: v('#y-ui') || null, ucretli, tutar: ucretli ? parseNum(v('#y-tu')) || null : null, kargo_odeme: kargoOd || null, notlar: v('#y-n') || null, guncelleme: new Date().toISOString() };
         if (!row.musteri) return toast('Müşteri adı girin', 'err');
         if (!row.parca) return toast('Yedek parçayı yazın', 'err');
+        if (!row.kargo_odeme) return toast('Kargo ödemesini seçin: Alıcı ödemeli / Peşin', 'err');
         if (y) { const dd = q('#y-d').value; row.durum = dd; row.kargo = v('#y-k') || null; row.takip_no = v('#y-tn') || null; if (dd === 'Sevk Edildi' && !y.sevk_tarihi) row.sevk_tarihi = today(); if (dd === 'Bekliyor') row.sevk_tarihi = null; }
         try { y ? await api.update('yedek_parca', `id=eq.${y.id}`, row) : await api.insert('yedek_parca', [row]); m.close(); toast('Kaydedildi', 'ok'); if (location.hash !== '#/yedek-parca') location.hash = '#/yedek-parca'; else render(); } catch (err) { fail(err); }
       });
@@ -5005,29 +5009,33 @@ function ypYazdir(list) {
   const firma = state.ayarlar?.firma_adi || 'GRADDE';
   const kutu = (y) => `<div class="yp-k">
       <div class="yp-ust"><b>YEDEK PARÇA</b><span>#${y.id} · ${fmtD(y.tarih)}</span></div>
-      <div class="yp-et">ALICI</div>
+      <div class="yp-ic"><div class="yp-et">ALICI</div>
       <div class="yp-ad">${esc(y.musteri)}</div>
       ${y.yetkili ? `<div>${esc(y.yetkili)}</div>` : ''}
       ${y.telefon ? `<div><b>Tel:</b> ${esc(y.telefon)}</div>` : ''}
       <div class="yp-adr">${esc(ypAdres(y))}</div>
+      ${y.kargo_odeme ? `<div class="yp-ko">KARGO: ${esc(y.kargo_odeme.toLocaleUpperCase('tr-TR'))}</div>` : ''}
       <div class="yp-et">PARÇA</div>
       <div class="yp-p">${esc(y.parca)}${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}</div>
       ${y.urun_ilgili ? `<div class="yp-k2">İlgili: ${esc(y.urun_ilgili)}</div>` : ''}
-      ${y.notlar ? `<div class="yp-k2">Not: ${esc(y.notlar)}</div>` : ''}
-      <div class="yp-alt"><span class="yp-u">${y.ucretli ? `ÜCRETLİ${y.tutar ? ' · ' + fmtTL(y.tutar) : ''}` : 'ÜCRETSİZ'}</span><span>Gönderen: ${esc(firma)}</span></div></div>`;
+      ${y.notlar ? `<div class="yp-k2">Not: ${esc(y.notlar)}</div>` : ''}</div>
+      <div class="yp-alt"><span class="yp-u">${y.ucretli ? 'ÜCRETLİ' : 'ÜCRETSİZ'}</span><span>Gönderen: ${esc(firma)}</span></div></div>`;
   const sayfalar = []; for (let i = 0; i < list.length; i += 6) sayfalar.push(list.slice(i, i + 6));
   $('#print-root').innerHTML = `<style>@page { size: A4; margin: 0 }
     @media print { html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; } #print-root { margin: 0 !important; padding: 0 !important; } }
-    #print-root .yp-s { width: 210mm; height: 296mm; padding: 10mm 9mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 5mm; box-sizing: border-box; overflow: hidden; font-family: Arial, sans-serif; color: #000; }
+    #print-root .yp-s { width: 210mm; height: 296mm; padding: 10mm 9mm; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5mm; box-sizing: border-box; overflow: hidden; font-family: Arial, sans-serif; color: #000; }
     #print-root .yp-s:not(:last-child) { break-after: page; page-break-after: always; }
-    #print-root .yp-k { border: 1.4px solid #000; border-radius: 3mm; padding: 4mm; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; font-size: 10pt; line-height: 1.3; min-height: 0; }
+    #print-root .yp-k { border: 1.4px solid #000; border-radius: 3mm; padding: 4mm; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; font-size: 9.5pt; line-height: 1.25; min-height: 0; }
+    #print-root .yp-ic { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .6mm; }
+    #print-root .yp-ic > * { flex: none; }
     #print-root .yp-ust { display: flex; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 1.5mm; margin-bottom: 1mm; font-size: 9pt; }
-    #print-root .yp-et { font-size: 7.5pt; letter-spacing: .08em; color: #444; margin-top: 1.5mm; }
-    #print-root .yp-ad { font-size: 13pt; font-weight: 700; line-height: 1.2; }
-    #print-root .yp-adr { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-    #print-root .yp-p { font-size: 11.5pt; font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+    #print-root .yp-et { font-size: 7pt; letter-spacing: .08em; color: #444; margin-top: 1mm; }
+    #print-root .yp-ad { font-size: 12pt; font-weight: 700; line-height: 1.2; }
+    #print-root .yp-adr { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+    #print-root .yp-ko { font-weight: 700; font-size: 11pt; margin-top: .5mm; }
+    #print-root .yp-p { font-size: 11pt; font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
     #print-root .yp-k2 { font-size: 8.5pt; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-    #print-root .yp-alt { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
+    #print-root .yp-alt { flex: none; margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
     #print-root .yp-u { font-weight: 700; font-size: 10pt; border: 1px solid #000; border-radius: 2mm; padding: .5mm 2mm; }
   </style>${sayfalar.map((s) => `<div class="yp-s">${s.map(kutu).join('')}</div>`).join('')}`;
   window.scrollTo(0, 0);
@@ -11534,7 +11542,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.80';
+const APP_V = '3.81';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
