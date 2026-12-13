@@ -952,7 +952,7 @@ async function viewSiparisDetay(id) {
   ]);
   if (!s) { $('#view').innerHTML = '<div class="card empty">Sipariş bulunamadı</div>'; return; }
   topbar(`Fiş ${s.fis_no}`, { back: true, actions: `<button class="tb-btn" id="prt" title="Yazdır / PDF">${icon('print')}Çıktı</button>` });
-  $('#view').innerHTML = `${notKart('siparisler', s.id)}
+  $('#view').innerHTML = `<div id="cin-disi"></div>${notKart('siparisler', s.id)}
     <div class="card">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
         <div><div style="font-size:19px;font-weight:800"><a href="#/cari/${s.cari_id}">${esc(s.cari_unvan)}</a></div>
@@ -1000,6 +1000,10 @@ async function viewSiparisDetay(id) {
       ${s.durum !== 'İptal' ? `<button class="btn primary" id="b-duz">${icon('edit')}Düzenle</button>` : ''}
       ${s.durum !== 'İptal' ? `<button class="btn red" id="b-iptal">${icon('x')}Siparişi iptal et</button>` : ''}
     </div>`;
+  if (s.cin_siparis_id && s.durum === 'Beklemede') cinDisiUrunler(s.cin_siparis_id, kal.map((k) => ({ urun_id: k.urun_id, ad: k.urunler?.ad || `#${k.urun_id}` }))).then((d) => {
+    const el = $('#cin-disi'); if (!el || !d.length) return;
+    el.innerHTML = `<div class="card" style="border-left:4px solid var(--orange);margin-bottom:10px"><b style="color:var(--orange)">⚠ İthalatta olmayan ürün</b><div class="small" style="margin-top:4px">Bu sipariş ${esc(cinNo(s.cin_no, s.cin_kod))} ithalatına bağlı, ama <b>${d.map((x) => esc(x.ad)).join(', ')}</b> o ithalatta yok. Bu ürünler ithalatla gelmeyecek (stoktan ya da başka yerden verilecek).</div></div>`;
+  }).catch(() => {});
   $('#b-sevk')?.addEventListener('click', async () => {
     if (s.cin_siparis_id && s.cin_durum !== 'Teslim Alındı' && !await confirmBox('Mal henüz depoya gelmedi', `Bu sipariş ${cinNo(s.cin_no, s.cin_kod)} ithalat siparişine bağlı ve o sipariş henüz teslim alınmadı. Yine de sevk edilsin mi?`, 'Devam et')) return;
     sevkEt(s.id, s.fis_no);
@@ -2019,6 +2023,8 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
       if (t > 100.001) return toast(`Taksit oranları toplamı %${fmtN(t)}; %100'ü geçemez`, 'err');
     }
     const btn = e.currentTarget;
+    { const cid = cin?.id || (editId && es?.cin_siparis_id);
+      if (cid && !(await cinDisiOnay(cid, lines.map((l) => ({ urun_id: l.urun.id, ad: l.urun.ad })), cin ? cinNo(cin.no, cin.kod) : cinNo(es.cin_no, es.cin_kod)))) return; }
     try {
       const r = await busy(btn, async () => {
         const ortak = {
@@ -6407,6 +6413,17 @@ async function viewCinDetay(id) {
   });
 }
 
+/* Ithalata bagli sipariste ithalatta olmayan urun: uyari (o urun stoktan ya da baska yerden verilecekse sorun yok) */
+async function cinDisiUrunler(cinId, kalemler) {
+  const k = await api.get('cin_kalemler', `select=urun_id,dahil_urun_ids&cin_siparis_id=eq.${cinId}`);
+  const var_ = new Set(); k.forEach((x) => { var_.add(x.urun_id); (x.dahil_urun_ids || []).forEach((d) => var_.add(d)); });
+  const g = new Set(); return kalemler.filter((x) => !var_.has(x.urun_id) && !g.has(x.urun_id) && g.add(x.urun_id));
+}
+async function cinDisiOnay(cinId, kalemler, cinAd, okText = 'Yine de kaydet') {
+  let d; try { d = await cinDisiUrunler(cinId, kalemler); } catch { return true; }
+  if (!d.length) return true;
+  return confirmBox('İthalatta olmayan ürün var', `Bu sipariş <b>${esc(cinAd)}</b> ithalatına bağlı, ama şu ürünler o ithalatta yok:<ul style="margin:8px 0 6px;padding-left:20px">${d.map((x) => `<li><b>${esc(x.ad)}</b></li>`).join('')}</ul>Bu ürünler ithalatla gelmeyecek; stoktan ya da başka bir ithalattan verilecekse devam edin. Değilse siparişi ayırın veya doğru ithalata bağlayın.`, okText, true);
+}
 /* Normal musteri siparisini ithalat siparisine bagla (iki yonden) */
 async function ithalataBagla(s) {
   let cinler; try { cinler = (await api.get('v_cin_siparisler', `select=*&durum=neq.${encodeURIComponent('İptal')}&order=no.desc&limit=200`)); } catch (e) { return fail(e); }
@@ -6416,7 +6433,11 @@ async function ithalataBagla(s) {
       <div class="list" style="margin:0">${cinler.length ? cinler.map((c) => `<div class="row" data-c="${c.id}"><div class="main-col"><div class="t">${cinNo(c.no, c.kod)} · ${esc(c.fabrika_ad)}</div><div class="st">${cinBadge(c.durum)}${c.tahmini_varis ? `<span>tahmini varış ${fmtD(c.tahmini_varis)}</span>` : ''}</div></div><div class="end"><div class="amt">${fmtPB(c.toplam, c.para_birimi)}</div></div></div>`).join('') : '<div class="empty">İthalat siparişi yok</div>'}</div>`,
     onMount: (m) => {
       $$('[data-c]', m.el).forEach((el) => el.onclick = async () => {
-        try { await api.update('siparisler', `id=eq.${s.id}`, { cin_siparis_id: +el.dataset.c }); m.close(); toast('İthalat siparişine bağlandı', 'ok'); render(); } catch (e) { fail(e); }
+        try {
+          const c = cinler.find((x) => x.id === +el.dataset.c);
+          const kl = (await api.get('siparis_kalemleri', `select=urun_id,urunler(ad)&siparis_id=eq.${s.id}`)).map((k) => ({ urun_id: k.urun_id, ad: k.urunler?.ad || `#${k.urun_id}` }));
+          if (!(await cinDisiOnay(+el.dataset.c, kl, c ? cinNo(c.no, c.kod) : 'seçilen', 'Yine de bağla'))) return;
+          await api.update('siparisler', `id=eq.${s.id}`, { cin_siparis_id: +el.dataset.c }); m.close(); toast('İthalat siparişine bağlandı', 'ok'); render(); } catch (e) { fail(e); }
       });
     }
   });
@@ -6434,7 +6455,10 @@ async function siparisBagla(c) {
         const f = sp.filter((s) => !q || norm(`${s.cari_unvan} ${s.fis_no}`).includes(q)).slice(0, 100);
         $('#sb-l', m.el).innerHTML = f.length ? f.map((s) => `<div class="row" data-s="${s.id}"><div class="main-col"><div class="t">${esc(s.cari_unvan)}</div><div class="st"><span>Fiş ${s.fis_no}</span><span>${fmtD(s.tarih)}</span>${tipBadge(s.fatura_tipi)}</div></div><div class="end"><div class="amt">${fmtTL(s.genel_toplam)}</div></div></div>`).join('') : '<div class="empty">Bağlanabilecek sipariş yok</div>';
         $$('[data-s]', m.el).forEach((el) => el.onclick = async () => {
-          try { await api.update('siparisler', `id=eq.${el.dataset.s}`, { cin_siparis_id: c.id }); m.close(); toast('Sipariş bağlandı', 'ok'); render(); } catch (e) { fail(e); }
+          try {
+            const kl = (await api.get('siparis_kalemleri', `select=urun_id,urunler(ad)&siparis_id=eq.${el.dataset.s}`)).map((k) => ({ urun_id: k.urun_id, ad: k.urunler?.ad || `#${k.urun_id}` }));
+            if (!(await cinDisiOnay(c.id, kl, cinNo(c.no, c.kod), 'Yine de bağla'))) return;
+            await api.update('siparisler', `id=eq.${el.dataset.s}`, { cin_siparis_id: c.id }); m.close(); toast('Sipariş bağlandı', 'ok'); render(); } catch (e) { fail(e); }
         });
       };
       $('#sb-q', m.el).oninput = draw; draw();
@@ -11542,7 +11566,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.81';
+const APP_V = '3.82';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
