@@ -4882,12 +4882,28 @@ async function viewYedekParca() {
     $('#lst').innerHTML = f.length ? f.map((y) => `<div class="row" data-yp="${y.id}" style="cursor:pointer;align-items:flex-start">
         <div class="main-col"><div class="t">${esc(y.musteri)}</div>
           <div class="small" style="white-space:normal;margin:2px 0">${esc(y.parca)}${+y.adet !== 1 ? ` × ${fmtN(y.adet)}` : ''}</div>
-          <div class="st">${ypDurum(y)} ${ypUcret(y)}<span>${fmtD(y.tarih)}</span>${y.sehir ? `<span>${esc(y.sehir)}</span>` : ''}</div></div></div>`).join('')
+          <div class="st">${ypDurum(y)} ${ypUcret(y)}<span>${fmtD(y.tarih)}</span>${y.sehir ? `<span>${esc(y.sehir)}</span>` : ''}${y.durum === 'Sevk Edildi' && y.sevk_tarihi ? `<span>sevk ${fmtD(y.sevk_tarihi)}</span>` : ''}</div></div>
+        ${y.durum === 'Bekliyor' ? `<div class="btn-row" style="align-self:center"><button class="btn sm primary" data-ysevk="${y.id}">✓ Sevk edildi</button></div>` : ''}</div>`).join('')
       : `<div class="empty">${ui.f === 'Bekliyor' ? 'Bekleyen yedek parça gönderimi yok' : 'Kayıt bulunamadı'}</div>`;
   };
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
   $('#yp-c').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.f = b.dataset.f; $$('#yp-c .chip').forEach((c) => c.classList.toggle('on', c.dataset.f === ui.f)); draw(); };
-  $('#lst').onclick = (e) => { const r = e.target.closest('[data-yp]'); if (r) ypGoster(data.find((y) => y.id === +r.dataset.yp)); };
+  $('#lst').onclick = async (e) => {
+    const sb = e.target.closest('[data-ysevk]');
+    if (sb) { // listeden tek dokunusla: bugunun tarihiyle sevk edildi
+      e.stopPropagation(); const y = data.find((x) => x.id === +sb.dataset.ysevk); if (!y) return;
+      sb.disabled = true; sb.textContent = '…';
+      try {
+        await api.update('yedek_parca', `id=eq.${y.id}`, { durum: 'Sevk Edildi', sevk_tarihi: today(), guncelleme: new Date().toISOString() });
+        Object.assign(y, { durum: 'Sevk Edildi', sevk_tarihi: today() });
+        const i = bek.indexOf(y); if (i >= 0) bek.splice(i, 1);
+        const c = $('#yp-c [data-f="Bekliyor"]'); if (c) c.textContent = `Bekleyen${bek.length ? ` (${bek.length})` : ''}`;
+        toast(`${y.musteri} · sevk edildi`, 'ok'); draw();
+      } catch (err) { sb.disabled = false; sb.textContent = '✓ Sevk edildi'; fail(err); }
+      return;
+    }
+    const r = e.target.closest('[data-yp]'); if (r) ypGoster(data.find((y) => y.id === +r.dataset.yp));
+  };
   $('#yp-yeni').onclick = () => ypForm(null);
   $('#yp-yaz').onclick = () => { if (!bek.length) return toast('Bekleyen gönderim yok', 'err'); ypYazdir([...bek].sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)) || a.id - b.id)); };
   draw();
@@ -4952,7 +4968,9 @@ async function ypForm(y) {
       <div class="field"><label>Yedek parça</label><textarea class="input" id="y-p" rows="2" placeholder="Örn. süzgeç seti, batarya kartuşu…">${esc(d.parca || '')}</textarea></div>
       <div class="grid2"><div class="field"><label>Adet</label><input class="input" id="y-ad" inputmode="decimal" value="${d.adet ?? 1}"></div>
         <div class="field"><label>İlgili ürün / sipariş</label><input class="input" id="y-ui" value="${esc(d.urun_ilgili || '')}" placeholder="İsteğe bağlı"></div></div>
-      ${y ? `<div class="field"><label>Durum</label><select class="input" id="y-d">${['Bekliyor', 'Sevk Edildi'].map((v) => `<option ${d.durum === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` : ''}
+      ${y ? `<div class="field"><label>Durum</label><select class="input" id="y-d">${['Bekliyor', 'Sevk Edildi'].map((v) => `<option ${d.durum === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="grid2"><div class="field"><label>Kargo firması</label><input class="input" id="y-k" value="${esc(d.kargo || '')}"></div>
+        <div class="field"><label>Takip no</label><input class="input" id="y-tn" value="${esc(d.takip_no || '')}"></div></div>` : ''}
       <div class="field"><label>Not</label><textarea class="input" id="y-n" rows="2">${esc(d.notlar || '')}</textarea></div>`,
     foot: `${y && isAdmin() ? '<button class="btn red" id="y-sil" style="margin-right:auto">Sil</button>' : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="y-ok">Kaydet</button>`,
     onMount: (m) => {
@@ -4972,7 +4990,7 @@ async function ypForm(y) {
           parca: v('#y-p'), adet: parseNum(v('#y-ad')) || 1, urun_ilgili: v('#y-ui') || null, ucretli, tutar: ucretli ? parseNum(v('#y-tu')) || null : null, notlar: v('#y-n') || null, guncelleme: new Date().toISOString() };
         if (!row.musteri) return toast('Müşteri adı girin', 'err');
         if (!row.parca) return toast('Yedek parçayı yazın', 'err');
-        if (y) { const dd = q('#y-d').value; row.durum = dd; if (dd === 'Sevk Edildi' && !y.sevk_tarihi) row.sevk_tarihi = today(); if (dd === 'Bekliyor') row.sevk_tarihi = null; }
+        if (y) { const dd = q('#y-d').value; row.durum = dd; row.kargo = v('#y-k') || null; row.takip_no = v('#y-tn') || null; if (dd === 'Sevk Edildi' && !y.sevk_tarihi) row.sevk_tarihi = today(); if (dd === 'Bekliyor') row.sevk_tarihi = null; }
         try { y ? await api.update('yedek_parca', `id=eq.${y.id}`, row) : await api.insert('yedek_parca', [row]); m.close(); toast('Kaydedildi', 'ok'); if (location.hash !== '#/yedek-parca') location.hash = '#/yedek-parca'; else render(); } catch (err) { fail(err); }
       });
       q('#y-sil')?.addEventListener('click', async () => {
@@ -4998,8 +5016,9 @@ function ypYazdir(list) {
       ${y.notlar ? `<div class="yp-k2">Not: ${esc(y.notlar)}</div>` : ''}
       <div class="yp-alt"><span class="yp-u">${y.ucretli ? `ÜCRETLİ${y.tutar ? ' · ' + fmtTL(y.tutar) : ''}` : 'ÜCRETSİZ'}</span><span>Gönderen: ${esc(firma)}</span></div></div>`;
   const sayfalar = []; for (let i = 0; i < list.length; i += 6) sayfalar.push(list.slice(i, i + 6));
-  $('#print-root').innerHTML = `<style>@page { size: A4; margin: 8mm }
-    #print-root .yp-s { width: 194mm; height: 280mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 4mm; box-sizing: border-box; font-family: Arial, sans-serif; color: #000; }
+  $('#print-root').innerHTML = `<style>@page { size: A4; margin: 0 }
+    @media print { html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; } #print-root { margin: 0 !important; padding: 0 !important; } }
+    #print-root .yp-s { width: 210mm; height: 296mm; padding: 10mm 9mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 5mm; box-sizing: border-box; overflow: hidden; font-family: Arial, sans-serif; color: #000; }
     #print-root .yp-s:not(:last-child) { break-after: page; page-break-after: always; }
     #print-root .yp-k { border: 1.4px solid #000; border-radius: 3mm; padding: 4mm; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; font-size: 10pt; line-height: 1.3; min-height: 0; }
     #print-root .yp-ust { display: flex; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 1.5mm; margin-bottom: 1mm; font-size: 9pt; }
@@ -5011,7 +5030,8 @@ function ypYazdir(list) {
     #print-root .yp-alt { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
     #print-root .yp-u { font-weight: 700; font-size: 10pt; border: 1px solid #000; border-radius: 2mm; padding: .5mm 2mm; }
   </style>${sayfalar.map((s) => `<div class="yp-s">${s.map(kutu).join('')}</div>`).join('')}`;
-  setTimeout(() => window.print(), 50);
+  window.scrollTo(0, 0);
+  setTimeout(() => window.print(), 80);
 }
 
 async function viewSorular() {
@@ -11514,7 +11534,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.79';
+const APP_V = '3.80';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
