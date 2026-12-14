@@ -1102,6 +1102,23 @@ async function faturaPdf(fid, btn) {
   });
 }
 
+/* Isbasi API'si calismazken fatura Isbasi'nin kendi ekraninda kesilir; programda "kesildi" isaretlenir (kesilmeyenlerden duser) */
+function faturaElleIsaretle(s, sonra) {
+  modal({
+    title: `Fiş ${s.fis_no} · İşbaşı’nda kesildi`,
+    body: `<p class="small" style="margin:0 0 10px">${esc(s.cari_unvan || '')} · ${fmtTL(s.genel_toplam)}<br>Faturayı İşbaşı’nın kendi ekranında kestiyseniz işaretleyin; sipariş “Kesilmeyen” listesinden düşer ve programdan tekrar kesilmez.</p>
+      <div class="grid2"><div class="field"><label>Fatura no</label><input class="input" id="fe-no" placeholder="İsteğe bağlı, ör. GIB2026…"></div>
+        <div class="field"><label>Fatura tarihi</label><input class="input" type="date" id="fe-t" value="${today()}"></div></div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="fe-ok">Kesildi olarak işaretle</button>',
+    onMount: (m) => { $('#fe-ok', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+      try { await api.rpc('fatura_elle_kesildi', { p_siparis_id: s.id, p_fatura_no: $('#fe-no', m.el).value.trim() || null, p_tarih: $('#fe-t', m.el).value || null }); m.close(); toast('Fatura kesildi olarak işaretlendi', 'ok'); sonra?.(); } catch (err) { fail(err); }
+    }); }
+  });
+}
+async function faturaElleGeriAl(f, sonra) {
+  if (!(await confirmBox('İşareti geri al', 'Bu sipariş tekrar “Kesilmeyen” listesine döner. İşbaşı’nda kestiğiniz fatura etkilenmez.', 'Geri al', true))) return;
+  try { await api.rpc('fatura_elle_geri_al', { p_id: f.id }); toast('İşaret geri alındı', 'ok'); sonra?.(); } catch (err) { fail(err); }
+}
 async function faturaKart(s, pls) {
   const el = $('#fatura-kart'); if (!el) return;
   const pl = pls[0]?.platform;
@@ -1112,7 +1129,8 @@ async function faturaKart(s, pls) {
   if (sq !== renderSeq || !$('#fatura-kart')) return;
   const kes = fat.find((f) => f.durum === 'Kesildi'), son = fat[0];
   const zaman = (iso) => `${fmtD(String(iso).slice(0, 10))} ${String(new Date(iso).toTimeString()).slice(0, 5)}`;
-  const canli = kes && kes.ortam !== 'test';
+  const elle = kes && kes.tur === 'Elle (İşbaşı)'; // Isbasi ekraninda elle kesilip programda isaretlenen
+  const canli = kes && kes.ortam !== 'test' && !elle;
   const gibSatir = !canli ? '' : kes.gib_durum === 'Gönderildi' ? `<span style="color:var(--green)">✓ İşbaşı’nda imzalandı, GİB’e iletildi</span>`
     : kes.gib_durum === 'Hata' ? `<span style="color:var(--red)">GİB’e iletilemedi: ${esc(kes.gib_hata || '')}</span>`
     : kes.gib_durum === 'Bekliyor' ? `<span style="color:var(--orange)">${kes.gib_hata === 'GİB sonucu bekleniyor' ? 'İmzaya gönderildi, GİB sonucu bekleniyor' : `İşbaşı’nda imza bekliyor${kes.gib_hata ? ' · ' + esc(kes.gib_hata) : ''}`}</span>` : '<span class="muted">İmza / GİB durumu henüz okunmadı</span>';
@@ -1121,15 +1139,18 @@ async function faturaKart(s, pls) {
       <div><b>Fatura (Logo İşbaşı)</b> ${kes ? `<span class="badge b-green">Kesildi${kes.ortam === 'test' ? ' · TEST' : ''}</span>` : son?.durum === 'Hata' ? '<span class="badge b-red">Kesilemedi</span>' : '<span class="badge">Kesilmedi</span>'}
         <div class="tiny" style="margin-top:4px">${kes ? esc([kes.fatura_no ? 'No ' + kes.fatura_no : null, kes.tur, kes.ettn ? 'ETTN ' + kes.ettn : null, zaman(kes.olusturma)].filter(Boolean).join(' · '))
           : son?.durum === 'Hata' ? `<span style="color:var(--red)">${esc(son.hata || '')}</span> · ${zaman(son.olusturma)}` : `${pl ? esc(pl) + ' siparişi · e-Arşiv internet satışı' : 'Müşteri e-Fatura mükellefiyse e-Fatura, değilse e-Arşiv'} · ${fmtTL(s.genel_toplam)}`}</div>
+        ${elle ? '<div class="tiny" style="margin-top:4px;color:var(--green)">✓ İşbaşı’nın kendi ekranında kesildi, programda elle işaretlendi</div>' : ''}
         ${canli ? `<div class="tiny" style="margin-top:4px">${gibSatir}</div><div class="tiny" style="margin-top:2px">${kes.eposta_durum === 'Gönderildi' ? `<span style="color:var(--green)">✓ Fatura e-postayla gönderildi: ${esc(kes.eposta_adres || '')} · ${zaman(kes.eposta_zaman)}</span>`
           : kes.eposta_durum === 'Hata' ? `<span style="color:var(--red)">E-posta gönderilemedi: ${esc(kes.eposta_hata || '')}</span>`
           : kes.eposta_durum === 'Adres yok' ? '<span style="color:var(--orange)">Müşterinin e-posta adresi yok; e-posta gönderilmedi</span>'
           : kes.eposta ? `Müşteri e-postası: ${esc(kes.eposta)}${kes.gib_durum === 'Gönderildi' ? ' · fatura e-postası birkaç dakika içinde gider' : ' · imzalanınca fatura e-postayla gider'}` : '<span style="color:var(--orange)">Faturada müşteri e-postası yok</span>'}</div>` : ''}</div>
-      <div class="btn-row" style="margin:0">${kes ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli ? `<button class="btn sm ${kes.gib_durum === 'Gönderildi' ? 'green' : ''}" id="b-pdf">PDF / müşteriye gönder</button>` : ''}${canli && kes.gib_durum === 'Gönderildi' ? `<button class="btn sm" id="b-eposta">${kes.eposta_durum === 'Gönderildi' ? 'E-postayı tekrar gönder' : 'E-postayla gönder'}</button>` : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button>${kes.gib_hata === 'GİB sonucu bekleniyor' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`}` : ''}${canli ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
+      <div class="btn-row" style="margin:0">${elle ? '<button class="btn sm" id="b-elle-geri">İşareti geri al</button>' : ''}${!kes ? '<button class="btn sm" id="b-elle">İşbaşı’nda kestim</button>' : ''}${kes && !elle ? '<button class="btn sm" id="b-onizle">Önizle</button>' : ''}${canli ? `<button class="btn sm ${kes.gib_durum === 'Gönderildi' ? 'green' : ''}" id="b-pdf">PDF / müşteriye gönder</button>` : ''}${canli && kes.gib_durum === 'Gönderildi' ? `<button class="btn sm" id="b-eposta">${kes.eposta_durum === 'Gönderildi' ? 'E-postayı tekrar gönder' : 'E-postayla gönder'}</button>` : ''}${canli && kes.gib_durum !== 'Gönderildi' ? `<button class="btn sm" id="b-durum">Durumu yenile</button>${kes.gib_hata === 'GİB sonucu bekleniyor' ? '' : `<button class="btn sm primary" id="b-gib">${kes.gib_durum === 'Hata' ? 'GİB’e tekrar gönder' : 'İmzala, GİB’e gönder'}</button>`}` : ''}${canli || elle ? '' : `<button class="btn sm primary" id="b-fatura">${son?.durum === 'Hata' ? 'Tekrar dene' : kes ? 'Canlıda kes' : 'Fatura kes'}</button>`}</div>
     </div></div>`;
   const cagir = async (govde) => (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })).json();
   const isbasiHata = (h) => (/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h);
   $('#b-pdf')?.addEventListener('click', (e) => faturaPdf(kes.id, e.currentTarget));
+  $('#b-elle')?.addEventListener('click', () => faturaElleIsaretle(s, () => faturaKart(s, pls)));
+  $('#b-elle-geri')?.addEventListener('click', () => faturaElleGeriAl(kes, () => faturaKart(s, pls)));
   $('#b-eposta')?.addEventListener('click', (e) => faturaEpostaGonder(kes.id, e.currentTarget, kes.eposta_adres || kes.eposta, () => faturaKart(s, pls)));
   // kesilmis fatura: Isbasi'na gonderilen bilgilerden onizleme
   $('#b-onizle')?.addEventListener('click', () => (async () => {
@@ -4657,7 +4678,7 @@ async function viewFaturalar() {
       top = L.reduce((a, f) => a + num(f.tutar), 0);
       satir = L.map((f) => { const x = S[f.siparis_id] || {}; const d = new Date(f.olusturma); return { ay: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, tutar: num(f.tutar), html: `<div class="row" data-go="#/siparis/${f.siparis_id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
         <div class="st"><b class="num">${esc(f.fatura_no || 'numara bekleniyor')}</b> · ${fmtD(String(f.olusturma).slice(0, 10))} ${String(new Date(f.olusturma).toTimeString()).slice(0, 5)} · ${esc(f.tur || '')} · <span class="num">Fiş ${x.fis_no ?? '?'}</span></div>
-        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div><button class="btn sm" data-pdf="${f.id}" style="margin-top:4px">PDF</button></div></div>` }; });
+        ${f.ettn ? `<div class="tiny num">ETTN ${esc(f.ettn)}</div>` : ''}</div><div class="end"><div class="amt">${fmtTL(f.tutar)}</div>${f.tur === 'Elle (İşbaşı)' ? `<button class="btn sm" data-elgeri="${f.id}" style="margin-top:4px" title="İşaretlemeyi geri al">Geri al</button>` : `<button class="btn sm" data-pdf="${f.id}" style="margin-top:4px">PDF</button>`}</div></div>` }; });
     } else {
       const L = (ui.f === 'Hatalı' ? Object.values(sonHata).map((f) => ({ ...(S[f.siparis_id] || { id: f.siparis_id }), _h: f })) : bekleyen.map((x) => ({ ...x, _h: sonHata[x.id] })))
         .filter((x) => x.fis_no !== undefined || x._h).filter((x) => !q || norm(`${x.cari_unvan || ''} ${x.platform || ''} fis ${x.fis_no || ''}`).includes(q));
@@ -4665,7 +4686,7 @@ async function viewFaturalar() {
       satir = L.map((x) => ({ ay: String(x.tarih || x._h?.olusturma || '').slice(0, 7), tutar: num(x.genel_toplam ?? x._h?.tutar), html: `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">${esc(x.cari_unvan || '–')}${x.platform ? ` <span class="tiny">${esc(x.platform)}</span>` : ''}</div>
         <div class="st"><span class="num">Fiş ${x.fis_no ?? '?'}</span> · ${x.tarih ? fmtD(x.tarih) : ''} ${x.durum ? durumBadge(x.durum) : ''}</div>
         ${x._h ? `<div class="tiny" style="color:var(--red)">Kesilemedi (${fmtD(String(x._h.olusturma).slice(0, 10))}): ${esc(String(x._h.hata || '').slice(0, 160))}</div>` : ''}</div>
-        <div class="end"><div class="amt">${fmtTL(x.genel_toplam ?? x._h?.tutar)}</div><div class="tiny">aç ve kes ›</div></div></div>` }));
+        <div class="end"><div class="amt">${fmtTL(x.genel_toplam ?? x._h?.tutar)}</div>${x.fis_no !== undefined ? `<button class="btn sm" data-elle="${x.id}" style="margin-top:4px">İşbaşı’nda kestim</button>` : '<div class="tiny">aç ve kes ›</div>'}</div></div>` }));
     }
     $('#ft-sum').innerHTML = `${satir.length} kayıt · toplam <b>${fmtTL(top)}</b> (KDV dahil)${ui.f === 'Kesilmeyen' ? ' · R (faturalı), iptal edilmemiş; pazaryeri siparişleri (Hepsiburada, Trendyol, Koçtaş, N11) hariç' : ''}`;
     // ay ay gruplanir (en yeni ay ustte); her ayin basliginda kayit sayisi ve toplam
@@ -4675,6 +4696,8 @@ async function viewFaturalar() {
       <div class="list">${aylar[k].map((r) => r.html).join('')}</div>`).join('') : `<div class="list"><div class="empty">${ui.f === 'Kesilen' ? `Kesilmiş fatura yok` : 'Kayıt yok'}</div></div>`;
     bindRows($('#ft-l'));
     $$('#ft-l [data-pdf]').forEach((x) => (x.onclick = (e) => { e.stopPropagation(); faturaPdf(+x.dataset.pdf, x); }));
+    $$('#ft-l [data-elle]').forEach((x) => (x.onclick = (e) => { e.stopPropagation(); faturaElleIsaretle(S[+x.dataset.elle], render); }));
+    $$('#ft-l [data-elgeri]').forEach((x) => (x.onclick = (e) => { e.stopPropagation(); faturaElleGeriAl(fat.find((f) => f.id === +x.dataset.elgeri), render); }));
   };
   $('#view').innerHTML = `${siparisTabs('fat')}
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Müşteri, fatura no, fiş no ara…" value="${esc(ui.q)}"></div></div>
@@ -11566,7 +11589,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.83';
+const APP_V = '3.84';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
