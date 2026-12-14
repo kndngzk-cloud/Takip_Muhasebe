@@ -1360,7 +1360,7 @@ function gorselPaylas(baslik, ad, cv0, opt = {}) {
 }
 
 /* Cari ekstresi: tarih araligi + R/GR secilip musteriye gorsel olarak gonderilir */
-function ekstreGonder(c, eks, tip0 = 'Tümü', grp0 = 'Tümü') {
+function ekstreGonder(c, eks, tip0 = 'Tümü', grp0 = 'Tümü', gizle = null) {
   const ilk = eks.length ? eks[0].tarih : today();
   const uc = new Date(); uc.setMonth(uc.getMonth() - 3); const ucAy = uc.toISOString().slice(0, 10);
   modal({
@@ -1387,7 +1387,8 @@ function ekstreGonder(c, eks, tip0 = 'Tümü', grp0 = 'Tümü') {
         // grup secildiyse karisik siparisler payina gore bolunmus satirlar kullanilir
         let kay = eks;
         if (grp !== 'Tümü') { try { kay = await busy(ev.currentTarget, () => api.get('v_cari_ekstre_grup', `select=*&cari_id=eq.${c.id}&hesap_grubu=eq.${grp}&order=tarih.asc,id.asc&limit=5000`)); } catch (er) { return fail(er); } }
-        const rows = kay.filter((h) => !h.sevk_bekliyor && (tip === 'Tümü' || h.fatura_tipi === tip));
+        // iptal edilen siparislerin kayitlari ekranda gizliyse ekstreye de girmez (toplamlari sifir, bakiye degismez)
+        const rows = kay.filter((h) => !h.sevk_bekliyor && (tip === 'Tümü' || h.fatura_tipi === tip) && !(gizle && gizle(h)));
         const devir = rows.filter((h) => h.tarih < bas).reduce((a, h) => a + num(h.borc) - num(h.alacak), 0);
         const ic = rows.filter((h) => h.tarih >= bas && h.tarih <= bit);
         mm.close();
@@ -2632,16 +2633,23 @@ async function viewCariDetay(id) {
   topbar('Cari', { back: true });
   const ui = state.ui.ekstre ||= { tip: 'Tümü', grp: 'Tümü' };
   ui.grp ||= 'Tümü';
-  const [[c], eks, mf, acikTk, bekSip, cekler, dvzSip] = await Promise.all([
+  const [[c], eks, mf, acikTk, bekSip, cekler, dvzSip, iptalSip] = await Promise.all([
     api.get('v_cariler', `select=*&id=eq.${id}`),
     api.get('v_cari_ekstre', `select=*&cari_id=eq.${id}&order=tarih.asc,id.asc&limit=5000`),
     api.get('musteri_fiyatlari', `select=*,urunler(ad,kod,satis_fiyati)&cari_id=eq.${id}&order=tarih.desc`),
     api.get('v_odeme_takvimi', `select=*&cari_id=eq.${id}&odendi=is.false&order=vade.asc.nullslast,id.asc`).catch(() => []),
     api.get('v_siparisler', `select=*&cari_id=eq.${id}&durum=eq.Beklemede&order=tarih.desc`).catch(() => []),
     api.get('v_nakit_girisleri', `select=*&cari_id=eq.${id}&tur=neq.Platform&order=vade.desc&limit=30`).catch(() => []),
-    dovizSipGetir(id)
+    dovizSipGetir(id),
+    api.get('siparisler', `select=id&cari_id=eq.${id}&durum=eq.${encodeURIComponent('İptal')}`).catch(() => [])
   ]);
   if (!c) { $('#view').innerHTML = '<div class="card empty">Cari bulunamadı</div>'; return; }
+  // Iptal edilen siparisin otomatik kayitlari (satis + ters kayit; platform tahsilat / duzeltme ciftleri) ekstrede varsayilan gizli.
+  // Sadece toplami sifir olan siparisler gizlenir: bakiye degismez. Elle girilen kayitlar (tahsilat vb.) her zaman gorunur.
+  const iptalNet = {}; const iptalIds = new Set(iptalSip.map((x) => x.id));
+  eks.forEach((h) => { if (h.otomatik && iptalIds.has(h.siparis_id)) iptalNet[h.siparis_id] = (iptalNet[h.siparis_id] || 0) + num(h.borc) - num(h.alacak); });
+  const iptalGizli = new Set(Object.keys(iptalNet).filter((k) => Math.abs(iptalNet[k]) < 0.005).map(Number));
+  const iptalKayit = (h) => !!h.otomatik && iptalGizli.has(h.siparis_id);
   topbar(c.unvan, { back: true, actions: `<button class="tb-btn" id="ed">${icon('edit')}Düzenle</button>` });
   $('#view').innerHTML = `
     <div class="card">
@@ -2690,6 +2698,7 @@ async function viewCariDetay(id) {
     <div class="section-title">Cari ekstre</div>
     <div class="chips" id="c1">${['Tümü', 'R', 'GR'].map((t) => `<button class="chip ${ui.tip === t ? 'on' : ''}" data-t="${t}">${t === 'Tümü' ? 'R + GR' : t + ' hareketleri'}</button>`).join('')}</div>
     <div class="chips" id="c2">${['Tümü', ...GRUPLAR].map((t) => `<button class="chip ${ui.grp === t ? 'on' : ''}" data-g="${t}">${t === 'Tümü' ? 'GRADDE + LAMA' : t}</button>`).join('')}</div>
+    ${iptalGizli.size ? `<div class="chips" id="c3"><button class="chip ${ui.iptalGoster ? 'on' : ''}" id="ip-g">${ui.iptalGoster ? 'İptal edilen siparişler gösteriliyor' : 'İptal edilen siparişleri göster'} (${iptalGizli.size})</button></div>` : ''}
     <div class="list" id="eks"></div>
     <div class="section-title">Müşteriye özel fiyatlar <a href="#" id="mf-add">+ Fiyat ekle</a></div>
     <div class="list">${mf.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Müşteri fiyatı</th><th class="r">Liste fiyatı</th><th>Koşul</th><th>Tarih</th><th></th></tr></thead>
@@ -2697,7 +2706,7 @@ async function viewCariDetay(id) {
         <td class="push" style="white-space:nowrap"><button class="icon-btn mf-ed" data-id="${x.id}">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn mf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">Bu müşteri için özel fiyat yok. Siparişte girdiğiniz fiyatlar burada otomatik birikir.</div>'}</div>`;
 
-  $('#b-eks').onclick = () => ekstreGonder(c, eks, ui.tip, ui.grp);
+  $('#b-eks').onclick = () => ekstreGonder(c, eks, ui.tip, ui.grp, ui.iptalGoster ? null : iptalKayit);
   $('#b-ajn').onclick = async () => { await ajYukle().catch(() => {}); ajDuzenle(null, { onay: { cari_id: c.id } }).catch(fail); };
   // bu cariye bagli acik notlar / hatirlatmalar (kisisel)
   api.get('ajanda', `select=*&cari_id=eq.${c.id}&tamam=is.false&arsiv=is.false&silindi=is.null&order=hatirlat.asc.nullslast&limit=20`).then((ls) => {
@@ -2728,8 +2737,14 @@ async function viewCariDetay(id) {
   const drawEks = async () => {
     if (ui.grp !== 'Tümü' && !eksG) { $('#eks').innerHTML = '<div class="empty">Yükleniyor…</div>'; try { eksG = await api.get('v_cari_ekstre_grup', `select=*&cari_id=eq.${c.id}&order=tarih.asc,id.asc&limit=10000`); } catch (er) { eksG = null; ui.grp = 'Tümü'; $$('#c2 .chip').forEach((x) => x.classList.toggle('on', x.dataset.g === 'Tümü')); fail(er); } }
     const kay = ui.grp === 'Tümü' ? eks : eksG.filter((h) => h.hesap_grubu === ui.grp);
-    const rows = kay.filter((h) => ui.tip === 'Tümü' || h.fatura_tipi === ui.tip);
-    const yb = (h) => (ui.tip === 'Tümü' ? h.yuruyen_bakiye : h.yuruyen_bakiye_tip);
+    // iptal kayitlari gizliyken yuruyen bakiye, gizlenen satirlarin o ana kadarki toplami dusulerek duzeltilir
+    const rows = [], gizDus = new Map(); let gizKum = 0;
+    kay.filter((h) => ui.tip === 'Tümü' || h.fatura_tipi === ui.tip).forEach((h) => {
+      if (!ui.iptalGoster && iptalKayit(h)) { gizKum += num(h.borc) - num(h.alacak); return; }
+      if (gizKum) gizDus.set(h, gizKum);
+      rows.push(h);
+    });
+    const yb = (h) => num(ui.tip === 'Tümü' ? h.yuruyen_bakiye : h.yuruyen_bakiye_tip) - (gizDus.get(h) || 0);
     const say = rows.filter((h) => !h.sevk_bekliyor);
     const tb = say.reduce((a, h) => a + num(h.borc), 0), ta = say.reduce((a, h) => a + num(h.alacak), 0);
     $('#eks').innerHTML = rows.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>İşlem</th><th>Belge</th><th class="r">Matrah</th><th class="r">KDV</th><th class="r">Borç</th><th class="r">Alacak</th><th class="r">Bakiye</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
@@ -2755,6 +2770,7 @@ async function viewCariDetay(id) {
   };
   $('#c1').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.tip = b.dataset.t; $$('#c1 .chip').forEach((x) => x.classList.toggle('on', x === b)); drawEks(); };
   $('#c2').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; ui.grp = b.dataset.g; $$('#c2 .chip').forEach((x) => x.classList.toggle('on', x === b)); drawEks(); };
+  $('#ip-g')?.addEventListener('click', (e) => { ui.iptalGoster = !ui.iptalGoster; const b = e.currentTarget; b.classList.toggle('on', ui.iptalGoster); b.textContent = `${ui.iptalGoster ? 'İptal edilen siparişler gösteriliyor' : 'İptal edilen siparişleri göster'} (${iptalGizli.size})`; drawEks(); });
   drawEks();
   $('#ed').onclick = () => cariForm(c, null, () => { cache.dirty('cariler'); render(); });
   $('#b-tah').onclick = () => tahsilat(c);
@@ -11589,7 +11605,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.84';
+const APP_V = '3.85';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
