@@ -11132,6 +11132,7 @@ function ajIcerikCiz() {
   const etler = {}; tum.filter((x) => !x.silindi).forEach((x) => (x.etiketler || []).forEach((e) => { etler[e] = (etler[e] || 0) + 1; }));
   const yl = (k) => { const g = AJ_GORUNUM[k]; return `<button class="aj-yl ${ui.g === k && !ui.et && !q ? 'on' : ''}" data-g="${k}">${icon(g.i)}<span>${g.t}</span>${k === 'hatirlatma' && bugunN ? `<b class="${gecN ? 'kirmizi' : 'mavi'}" title="bugün / geciken">${bugunN}</b>` : ''}</button>`; };
   $('#aj-yan').innerHTML = yl('notlar') + yl('hatirlatma') + yl('takvim') + yl('muhasebe')
+    + `<button class="aj-yl" data-git="#/ev-planlama" title="Harcamalar, yapılacaklar, mutfak / ev eksikleri">${icon('home')}<span>Gizem Ev Planlama</span></button>` // ayri sayfaya gider
     + Object.keys(etler).sort((a, b) => a.localeCompare(b, 'tr')).map((e) => `<button class="aj-yl ${ui.et === e && !q ? 'on' : ''}" data-et="${esc(e)}">${icon('tag')}<span>${esc(e)}</span><b>${etler[e]}</b></button>`).join('')
     + `<button class="aj-yl" data-etd>${icon('edit')}<span>Etiketleri düzenle</span></button><div class="aj-yayr"></div>` + yl('arsiv') + yl('cop');
   const hat = ui.g === 'hatirlatma' && !q && !ui.et, hmod = ui.hmod || 'kart';
@@ -11214,7 +11215,7 @@ async function viewAjanda(sorgu) {
   // arama
   $('#aj-ara').addEventListener('input', (e) => { ui.ara = e.target.value; ajIcerikCiz(); });
   // yan menu
-  $('#aj-yan').addEventListener('click', (e) => { if (e.target.closest('[data-etd]')) return ajEtiketDuzenle(); const b = e.target.closest('[data-g],[data-et]'); if (!b) return; if (b.dataset.g) { ui.g = b.dataset.g; ui.et = null; try { localStorage.setItem('aj_gorunum', ui.g); } catch { /* */ } } else ui.et = b.dataset.et; ui.ara = ''; $('#aj-ara').value = ''; ajIcerikCiz(); if (!wideScr()) $('#aj-icerik').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('#aj-yan').addEventListener('click', (e) => { const gt = e.target.closest('[data-git]'); if (gt) return go(gt.dataset.git); if (e.target.closest('[data-etd]')) return ajEtiketDuzenle(); const b = e.target.closest('[data-g],[data-et]'); if (!b) return; if (b.dataset.g) { ui.g = b.dataset.g; ui.et = null; try { localStorage.setItem('aj_gorunum', ui.g); } catch { /* */ } } else ui.et = b.dataset.et; ui.ara = ''; $('#aj-ara').value = ''; ajIcerikCiz(); if (!wideScr()) $('#aj-icerik').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   // icerik olaylari
   $('#aj-icerik').addEventListener('click', async (e) => {
     try {
@@ -11605,7 +11606,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.85';
+const APP_V = '3.86';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
