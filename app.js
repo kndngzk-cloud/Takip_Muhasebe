@@ -279,7 +279,7 @@ if (CEV) {
    ayni sirayla sunucuya gonderilir. Cevrimdisi olusan kayitlara gecici (eksi) numara verilir; gonderirken gercek
    numarayla degistirilir, bu yuzden ayni kayda bagli sonraki islemler de dogru kayda gider. */
 /* ------------------------------------------------------------------ */
-const OKUMA_RPC = new Set(['cin_maliyet', 'entegrasyon_alanlar', 'kar_raporu', 'panel_ozet', 'sermaye_ozet', 'siparis_maliyet', 'yedek_tam']);
+const OKUMA_RPC = new Set(['perakende_bagsiz', 'cin_maliyet', 'entegrasyon_alanlar', 'kar_raporu', 'panel_ozet', 'sermaye_ozet', 'siparis_maliyet', 'yedek_tam']);
 const GECICI_RE = /-1\d{9}/g; // gecici numaralar: -1000000001, -1000000002 ...
 const cevrim = {
   _db: null, cevrimdisi: !navigator.onLine,
@@ -327,7 +327,7 @@ const cevrim = {
   }
 };
 const TABLO_AD = { siparisler: 'Sipariş', siparis_kalemleri: 'Sipariş kalemi', cari_hareketler: 'Cari hareketi', cariler: 'Cari', urunler: 'Ürün', stok_hareketleri: 'Stok hareketi', kasa: 'Kasa', kasa_hareketleri: 'Kasa hareketi', nakit_girisleri: 'Çek / ödeme', odeme_plani: 'Ödeme planı', cin_siparisler: 'İthalat siparişi', cin_kalemler: 'İthalat kalemi', musteri_fiyatlari: 'Müşteri fiyatı', notlar: 'Not', fabrikalar: 'Fabrika', platform_siparisler: 'Platform siparişi', ayarlar: 'Ayarlar' };
-const RPC_AD = { siparis_kaydet: 'Yeni sipariş', siparis_guncelle: 'Sipariş düzenleme', siparis_sevk: 'Sipariş sevki', siparis_iptal: 'Sipariş iptali', siparis_iskonto: 'Sipariş iskontosu', siparis_doviz: 'Sipariş döviz bilgisi', taksit_tahsil: 'Taksit tahsilatı', platform_urun_sec: 'Platform ürün eşleştirme', platform_siparis_aktar: 'Platform siparişi aktarma', platform_siparis_bagla: 'Platform siparişi bağlama', platform_siparis_bagla_kaldir: 'Platform bağlantısı kaldırma', platform_iade_teslim: 'İade teslim alma', paytr_eslestir: 'PayTR eşleştirme', paytr_eslesme_kaldir: 'PayTR eşleşme kaldırma', entegrasyon_kaydet: 'Entegrasyon ayarı' };
+const RPC_AD = { siparis_kaydet: 'Yeni sipariş', siparis_guncelle: 'Sipariş düzenleme', siparis_sevk: 'Sipariş sevki', siparis_iptal: 'Sipariş iptali', siparis_iskonto: 'Sipariş iskontosu', siparis_odeme: 'Sipariş ödeme seçimi', perakende_tahsilat_bagla: 'Ödemeyi siparişe bağlama', siparis_doviz: 'Sipariş döviz bilgisi', taksit_tahsil: 'Taksit tahsilatı', platform_urun_sec: 'Platform ürün eşleştirme', platform_siparis_aktar: 'Platform siparişi aktarma', platform_siparis_bagla: 'Platform siparişi bağlama', platform_siparis_bagla_kaldir: 'Platform bağlantısı kaldırma', platform_iade_teslim: 'İade teslim alma', paytr_eslestir: 'PayTR eşleştirme', paytr_eslesme_kaldir: 'PayTR eşleşme kaldırma', entegrasyon_kaydet: 'Entegrasyon ayarı' };
 function kuyrukAciklama(it) {
   if (it.path.startsWith('rpc/')) return RPC_AD[it.path.slice(4)] || it.path.slice(4);
   const t = it.path.split('?')[0], ad = TABLO_AD[t] || t;
@@ -840,10 +840,12 @@ function sonKargoBadge(t, kisa = false) {
 // ithalat siparisine bagli ve mal henuz depoya gelmemis (yolda) bekleyen siparis
 const yoldaMi = (s) => s.durum === 'Beklemede' && !!s.cin_siparis_id && s.cin_durum !== 'Teslim Alındı';
 // ozet: true -> toptan sipariste de urun ozeti (adet × urun) ismin yaninda, tam haliyle (ithalat siparisindeki musteri siparisleri)
+// perakende siparis linkle odenecek ve parasi henuz (tam) gelmedi
+const odemeBekler = (s) => s.perakende_odeme === 'Linkle' && s.durum !== 'İptal' && num(s.hesap_kalan) > 0.005;
 function siparisRow(s, sevkBtn = false, ozet = false) {
   return `<div class="row" data-go="#/siparis/${s.id}">
     <div class="main-col"><div class="t">${esc(s.cari_unvan)}${ozet && s.urun_ozet && s.cari_tip !== 'Perakende' ? ` <span class="sp-ozet sp-ozet-tam">${esc(s.urun_ozet)}</span>` : ''}${s.cari_tip === 'Perakende' && (s.urun_ozet || s.platform) ? ` <span class="sp-ozet">${s.platform ? `<b style="color:${PL_RENK[s.platform] || 'inherit'}">${esc(s.platform)}</b>${s.urun_ozet ? ' · ' : ''}` : ''}${esc(s.urun_ozet || '')}</span>` : ''}</div>
-      <div class="st"><span class="num">Fiş ${s.fis_no}</span>· ${fmtD(s.tarih)} ${tipBadge(s.fatura_tipi)} ${durumBadge(s.durum)}${s.durum === 'Beklemede' ? sonKargoBadge(s.son_kargo) : ''}${s.cin_no ? ` <span class="badge b-blue">${cinNo(s.cin_no, s.cin_kod)}${s.cin_durum !== 'Teslim Alındı' ? ' · yolda' : ''}</span>` : ''} ${s.gonderim_sekli ? `<span class="tiny">${esc(s.gonderim_sekli)}</span>` : ''}</div>${notSatir('siparisler', s.id)}</div>
+      <div class="st"><span class="num">Fiş ${s.fis_no}</span>· ${fmtD(s.tarih)} ${tipBadge(s.fatura_tipi)} ${durumBadge(s.durum)}${odemeBekler(s) ? ' <span class="badge b-red">Ödeme bekleniyor</span>' : ''}${s.durum === 'Beklemede' ? sonKargoBadge(s.son_kargo) : ''}${s.cin_no ? ` <span class="badge b-blue">${cinNo(s.cin_no, s.cin_kod)}${s.cin_durum !== 'Teslim Alındı' ? ' · yolda' : ''}</span>` : ''} ${s.gonderim_sekli ? `<span class="tiny">${esc(s.gonderim_sekli)}</span>` : ''}</div>${notSatir('siparisler', s.id)}</div>
     <div class="end"><div class="amt">${fmtTL(s.genel_toplam)}</div>
       ${sevkBtn && s.durum === 'Beklemede' ? `<button class="btn sm green" style="margin-top:6px" data-sevk="${s.id}" data-fis="${s.fis_no}">${icon('truck')}Sevk et</button>` : ''}</div>
   </div>`;
@@ -972,6 +974,9 @@ async function viewSiparisDetay(id) {
         ${s.aciklama ? `<span class="k">Açıklama</span><span>${esc(s.aciklama)}</span>` : ''}
       </div>
     </div>
+    ${odemeBekler(s) ? `<div class="card" style="border-left:4px solid var(--red)"><b style="color:var(--red)">Ödeme bekleniyor · ${fmtTL(s.hesap_kalan)}</b>
+      <div class="small muted" style="margin:4px 0 10px">Linkle ödeyecek seçildi. Link ödemesi gelince tahsilat bu siparişe kendiliğinden işlenir. Para başka yoldan geldiyse “Ödeme alındı” deyin.</div>
+      <div class="btn-row" style="margin:0"><button class="btn sm primary" id="po-link">${icon('cash')}Kartla ödeme linki</button><button class="btn sm green" id="po-al">Ödeme alındı</button></div></div>` : ''}
     ${pls.map((p) => platformKart(p)).join('')}
     <div id="fatura-kart"></div>
     ${pts.map((p) => `<div class="card" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>PayTR kart ödemesi</b> <span class="badge b-green">Ödendi</span>
@@ -1009,6 +1014,12 @@ async function viewSiparisDetay(id) {
     sevkEt(s.id, s.fis_no);
   });
   platformKartBagla($('#view'), render);
+  $('#po-link')?.addEventListener('click', async () => { try { const [c] = await api.get('v_cariler', `select=*&id=eq.${s.cari_id}`); await odemeLinkleri(c); } catch (err) { fail(err); } });
+  $('#po-al')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (!await confirmBox('Ödeme alındı mı?', `Fiş ${s.fis_no} için kalan ${fmtTL(s.hesap_kalan)} tahsil edilmiş sayılır ve bakiye sıfırlanır.`, 'Ödeme alındı')) return;
+    try { await busy(btn, () => api.rpc('siparis_odeme', { p_siparis_id: s.id, p_odeme: 'Alındı' })); cache.dirty('cariler'); toast('Ödeme alındı olarak işaretlendi', 'ok'); render(); } catch (err) { fail(err); }
+  });
   $('#cin-bagla')?.addEventListener('click', (e) => { e.preventDefault(); ithalataBagla(s); });
   $('#d-dtah')?.addEventListener('click', async (e) => { e.preventDefault(); try { const [c] = await api.get('v_cariler', `select=*&id=eq.${s.cari_id}`); tahsilat(c, s.id); } catch (err) { fail(err); } });
   $('#cin-kaldir')?.addEventListener('click', async (e) => {
@@ -1273,10 +1284,13 @@ function maliyetKart(s, rows, kal) {
 function sevkEt(id, fis) {
   modal({
     title: `Fiş ${fis} sevk edilsin mi?`,
-    body: `<p class="muted small" style="margin-top:0">Sevk edilince ürünler real stoktan düşer.</p>
+    body: `<p class="muted small" style="margin-top:0">Sevk edilince ürünler real stoktan düşer.</p><div id="sv-od"></div>
       <div class="field"><label>Sevk tarihi</label><input class="input" type="date" id="sv-t" value="${today()}"></div>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn green" id="sv-ok">${icon('truck')}Sevk et</button>`,
     onMount: (m) => {
+      api.get('v_siparisler', `select=durum,perakende_odeme,hesap_kalan&id=eq.${id}`).then(([x]) => {
+        if (x && odemeBekler(x) && $('#sv-od', m.el)) $('#sv-od', m.el).innerHTML = `<div class="card" style="border-left:4px solid var(--red);margin:0 0 12px"><b style="color:var(--red)">Ödemesi henüz gelmedi</b><div class="small">Linkle ödenecek ${fmtTL(x.hesap_kalan)} bekleniyor.</div></div>`;
+      }).catch(() => {});
       $('#sv-ok', m.el).onclick = async (e) => {
         try {
           await busy(e.currentTarget, () => api.rpc('siparis_sevk', { p_siparis_id: id, p_sevk_tarihi: $('#sv-t', m.el).value || today() }));
@@ -1788,14 +1802,14 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
   }
   const cinMik = {}; cinKal.filter((k) => !k.dahil_urun_ids?.length).forEach((k) => { cinMik[k.urun_id] = (cinMik[k.urun_id] || 0) + num(k.miktar) - num(k.devreden); });
   const sablonlar = cin ? MUSTERI_SABLON_CIN : MUSTERI_SABLON;
-  const f = { nakTip: '', nakB: 'toplam', nak: '', iskTip: '%', isk: '', pb: 'TRY', kur: 1, yon: ayar.maliyet_yontemi || 'FIFO', cari: null, tip: 'R', gonderim: '', tarih: today(), kdv: num(ayar.kdv_orani) * 100, aciklama: '', sevk: false, fiyatKaydet: true, lines: [], mf: {}, orig: {} };
+  const f = { nakTip: '', nakB: 'toplam', nak: '', iskTip: '%', isk: '', pb: 'TRY', kur: 1, yon: ayar.maliyet_yontemi || 'FIFO', cari: null, tip: 'R', gonderim: '', tarih: today(), kdv: num(ayar.kdv_orani) * 100, aciklama: '', odeme: 'Alındı', sevk: false, fiyatKaydet: true, lines: [], mf: {}, orig: {} };
   let es = null, ekal = [];
   if (editId) {
     [[es], ekal] = await Promise.all([api.get('v_siparisler', `select=*&id=eq.${editId}`), api.get('siparis_kalemleri', `select=*&siparis_id=eq.${editId}&order=id.asc`)]);
     if (!es) { $('#view').innerHTML = '<div class="card empty">Sipariş bulunamadı</div>'; return; }
     if (es.durum === 'İptal') { $('#view').innerHTML = '<div class="card empty">İptal edilmiş sipariş düzenlenemez</div>'; return; }
     topbar(`Fiş ${es.fis_no} · düzenle`, { back: true });
-    Object.assign(f, { pb: es.para_birimi || 'TRY', kur: num(es.kur) || 1, yon: es.maliyet_yontemi || f.yon, tip: es.fatura_tipi, tarih: es.tarih, kdv: es.fatura_tipi === 'R' ? num(es.kdv_orani) * 100 : f.kdv, aciklama: es.aciklama || '', iskTip: es.iskonto_tip || '%', isk: num(es.iskonto_deger) > 0 ? num(es.iskonto_deger) : '', nakTip: es.nakliye_tip ? '1' : '', nakB: es.nakliye_tip || 'toplam', nak: num(es.nakliye_deger) > 0 ? num(es.nakliye_deger) : '' });
+    Object.assign(f, { odeme: es.perakende_odeme || 'Alındı', pb: es.para_birimi || 'TRY', kur: num(es.kur) || 1, yon: es.maliyet_yontemi || f.yon, tip: es.fatura_tipi, tarih: es.tarih, kdv: es.fatura_tipi === 'R' ? num(es.kdv_orani) * 100 : f.kdv, aciklama: es.aciklama || '', iskTip: es.iskonto_tip || '%', isk: num(es.iskonto_deger) > 0 ? num(es.iskonto_deger) : '', nakTip: es.nakliye_tip ? '1' : '', nakB: es.nakliye_tip || 'toplam', nak: num(es.nakliye_deger) > 0 ? num(es.nakliye_deger) : '' });
     ekal.forEach((k) => { f.orig[k.urun_id] = (f.orig[k.urun_id] || 0) + num(k.miktar); });
   }
   const avail = (u) => num(u.sevk_sonrasi_stok) + (f.orig[u.id] || 0) + (cin ? num(u.yolda) - num(u.bekleyen_yolda) : 0); // ithalata bagli bekleyenler yoldaki maldan duser
@@ -1816,6 +1830,8 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         <div class="field"><label>Gönderim şekli</label><select class="input" id="f-gon"><option value="">Seçin…</option>${(ayar.gonderim_sekilleri || []).map((g) => `<option>${esc(g)}</option>`).join('')}</select></div>
         <div class="field"><label>Sipariş tarihi</label><input class="input" type="date" id="f-tarih" value="${f.tarih}"></div>
       </div>
+      <div class="field" id="f-od-f" style="display:none"><label>Ödeme</label><div class="seg" id="f-od"><button type="button" data-v="Alındı">Ödeme alındı</button><button type="button" data-v="Linkle">Linkle ödeyecek</button></div>
+        <div class="hint" id="f-od-h"></div></div>
       <div class="field" style="margin-bottom:0"><label>Kâr hesabı yöntemi</label><div class="seg" id="f-yon"><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>
         <div class="hint">FIFO: önce en eski alış partisinin maliyeti düşülür · LIFO: önce en son alışın maliyeti düşülür</div></div>
     </div>
@@ -1862,14 +1878,22 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
     } else { f.pb = yeni.pb; f.kur = yeni.kur; drawTotals(); }
   });
 
+  // perakende: odeme secimi (platform siparisinde para platformdan gelir, secim yok)
+  const odemeVar = () => f.cari?.tip === 'Perakende' && (!editId || (!!es.perakende_odeme && !es.platform));
+  const setOdeme = (v) => {
+    f.odeme = v; $('#f-od-f').style.display = odemeVar() ? '' : 'none';
+    $$('#f-od button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('#f-od-h').textContent = v === 'Linkle' ? 'Şimdi tahsilat yazılmaz; müşteri linkle ödeyince tahsilat bu siparişe kendiliğinden işlenir.' : 'Aynı tutarda tahsilat otomatik girilir, bakiye sıfır kalır.';
+  };
+  $('#f-od').onclick = (e) => { const b = e.target.closest('button'); if (b) { setOdeme(b.dataset.v); drawTotals(); } };
   // risk: bu siparisin tutari carinin acik borcuna eklenir (duzenlemede eski tutar zaten icinde oldugu icin farki)
   const riskEk = () => { if (f.cari?.tip === 'Perakende') return 0; const t = parseNum(($('#totals .tr.big span:last-child')?.textContent || '').replace('₺', '')) || 0; return t - (editId && es ? num(es.genel_toplam) : 0); };
   const drawRisk = () => { const el = $('#f-risk'); if (!el) return; el.innerHTML = f.cari ? riskAlarm(f.cari, riskEk(), riskDurum(f.cari).asim ? 'RİSK LİMİTİ AŞILDI' : 'BU SİPARİŞLE RİSK LİMİTİ AŞILIYOR') : ''; };
   const setCari = async (c) => {
     f.cari = c;
     $('#f-cari').value = c.unvan;
-    drawRisk();
-    $('#cari-info').innerHTML = `${c.tip === 'Perakende' ? '<span class="badge">Perakende · otomatik tahsilat</span>' : '<span class="badge b-blue">Toptan</span>'} ${esc(c.sehir || '')} · Bakiye <b class="${balCls(c.bakiye)}">${fmtTL(c.bakiye)}</b> (R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)})`;
+    drawRisk(); setOdeme(f.odeme);
+    $('#cari-info').innerHTML = `${c.tip === 'Perakende' ? '<span class="badge">Perakende</span>' : '<span class="badge b-blue">Toptan</span>'} ${esc(c.sehir || '')} · Bakiye <b class="${balCls(c.bakiye)}">${fmtTL(c.bakiye)}</b> (R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)})`;
     if (c.tip === 'Perakende') { $('#f-mf').checked = false; if (!$('#f-gon').value && ayar.perakende_gonderimler?.[0]) $('#f-gon').value = ayar.perakende_gonderimler[0]; }
     else $('#f-mf').checked = true;
     try {
@@ -1955,7 +1979,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         <div class="tr"><span class="muted"><b>Net satış</b> · kâr bunun üzerinden hesaplanır</span><span><b>${fmtTL(ara - nakTL())}</b></span></div>
         ${nakTL() > ara + 0.001 ? '<div class="tiny" style="color:var(--red)">Nakliye ara toplamdan büyük olamaz</div>' : ''}` : ''}
       ${dv ? `<div class="tiny">${fmtPB((araD - iskD) * (1 + kdvO), f.pb)} × ${fmtN(f.kur)} = ${fmtTL(ara + kdv)} cariye TL olarak işlenir</div>` : ''}
-      ${f.cari?.tip === 'Perakende' ? '<div class="tiny">Perakende cari: aynı tutarda tahsilat otomatik girilir, bakiye sıfır kalır.</div>' : ''}`;
+      ${f.cari?.tip === 'Perakende' ? `<div class="tiny">${odemeVar() && f.odeme === 'Linkle' ? 'Linkle ödeyecek: ödeme gelene kadar tahsilat yazılmaz.' : 'Perakende cari: aynı tutarda tahsilat otomatik girilir, bakiye sıfır kalır.'}</div>` : ''}`;
     drawRisk();
   };
   $('#f-kdv').oninput = drawTotals;
@@ -2058,6 +2082,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         if (dv.pb !== 'TRY' || (editId && es.para_birimi !== 'TRY')) await api.rpc('siparis_doviz', { p_siparis_id: res.id, p_para_birimi: dv.pb, p_kur: dv.kur, p_fiyatlar: lines.map((l) => num(l.fiyat)) });
         if (f.isk !== '' || (editId && num(es.iskonto_tutar) > 0)) Object.assign(res, await api.rpc('siparis_iskonto', { p_siparis_id: res.id, p_tip: f.isk !== '' ? f.iskTip : null, p_deger: f.isk !== '' ? num(f.isk) : null }));
         if (f.nakTip || (editId && es.nakliye_tip)) await api.update('siparisler', `id=eq.${res.id}`, f.nakTip ? { nakliye_tip: f.nakB, nakliye_deger: num(f.nak), nakliye_tutar: nakTL() } : { nakliye_tip: null, nakliye_deger: null, nakliye_tutar: null });
+        if (odemeVar() && (!editId || f.odeme !== es.perakende_odeme)) await api.rpc('siparis_odeme', { p_siparis_id: res.id, p_odeme: f.odeme });
         if (cin) await api.update('siparisler', `id=eq.${res.id}`, { cin_siparis_id: cin.id });
         const plan = !editId && $('#f-plan')?.value;
         if (plan === 'elle') {
@@ -2685,6 +2710,7 @@ async function viewCariDetay(id) {
       ${c.aranacak_tarih ? '' : `<button class="btn" id="b-ara">${icon('tel')}Aranacaklara ekle</button>`}
       <button class="btn" id="b-ajn">${icon('bell')}Hatırlatma / not</button>
     </div>
+    <div id="cd-bagsiz"></div>
     <div id="cd-ajanda"></div>
     ${acikTk.length ? (() => { const tl = (p) => num(p.tutar_tl) || (p.para_birimi === 'TRY' ? num(p.tutar_hesap) : tlTahmin(p)); const ta = acikTk.filter((p) => p.yon === 'Tahsilat').reduce((a, p) => a + tl(p), 0), od = acikTk.filter((p) => p.yon === 'Ödeme').reduce((a, p) => a + tl(p), 0);
       return `<div class="section-title">Açık taksit / ödemeler <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ${acikTk.length} kalem${ta ? ` · tahsil edilecek ${fmtTL(ta)}` : ''}${od ? ` · ödenecek ${fmtTL(od)}` : ''}</span></div>
@@ -2706,6 +2732,16 @@ async function viewCariDetay(id) {
         <td class="push" style="white-space:nowrap"><button class="icon-btn mf-ed" data-id="${x.id}">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn mf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">Bu müşteri için özel fiyat yok. Siparişte girdiğiniz fiyatlar burada otomatik birikir.</div>'}</div>`;
 
+  // perakende: hangi siparisin oldugu belli olmayan kart odemesi sorulur (otomatik tahsilatla cift sayilmasin)
+  if (c.tip === 'Perakende') api.rpc('perakende_bagsiz', { p_cari_id: c.id }).then((ls) => {
+    const el = $('#cd-bagsiz'); if (!el || !ls?.length) return;
+    el.innerHTML = ls.map((h) => `<div class="card" style="border-left:4px solid var(--orange)"><b>${fmtTL(h.tutar)} kart ödemesi hangi siparişin?</b>
+      <div class="small muted" style="margin:4px 0 10px">${fmtD(h.tarih)} · ${esc(h.belge_no || '')}. Siparişi seçince otomatik tahsilatın yerine bu ödeme geçer, çift sayılmaz.</div>
+      <div class="btn-row" style="margin:0">${h.adaylar.map((a) => `<button class="btn sm" data-bh="${h.id}" data-bs="${a.siparis_id}">Fiş ${a.fis_no} · ${fmtD(a.tarih)} · ${fmtTL(a.acik)}</button>`).join('')}<button class="btn sm" data-bh="${h.id}" data-bs="">Hiçbiri</button></div></div>`).join('');
+    $$('[data-bh]', el).forEach((b) => (b.onclick = async () => {
+      try { await busy(b, () => api.rpc('perakende_tahsilat_bagla', { p_hareket_id: +b.dataset.bh, p_siparis_id: b.dataset.bs ? +b.dataset.bs : null })); cache.dirty('cariler'); toast(b.dataset.bs ? 'Ödeme siparişe bağlandı' : 'Siparişsiz ödeme olarak işaretlendi', 'ok'); render(); } catch (err) { fail(err); }
+    }));
+  }).catch(() => {});
   $('#b-eks').onclick = () => ekstreGonder(c, eks, ui.tip, ui.grp, ui.iptalGoster ? null : iptalKayit);
   $('#b-ajn').onclick = async () => { await ajYukle().catch(() => {}); ajDuzenle(null, { onay: { cari_id: c.id } }).catch(fail); };
   // bu cariye bagli acik notlar / hatirlatmalar (kisisel)
@@ -2908,7 +2944,7 @@ function cariForm(c = null, preset = null, onSaved = null) {
     body: `
       <div class="field"><label>Ünvan / ad soyad</label><input class="input" id="c-un" value="${esc(d.unvan)}"></div>
       <div class="field"><label>Tip</label><div class="seg" id="c-tip"><button type="button" data-v="Toptan">Toptan</button><button type="button" data-v="Perakende">Perakende</button><button type="button" data-v="Tedarikçi">Tedarikçi</button></div>
-        <div class="hint">Perakende: her satışta aynı tutarda tahsilat otomatik girilir, bakiye sıfır kalır. Tedarikçi: mal aldığınız firma; alışlar borç olarak işlenir, eksi bakiye = sizin borcunuz.</div></div>
+        <div class="hint">Perakende: satışta aynı tutarda tahsilat otomatik girilir, bakiye sıfır kalır; siparişte “Linkle ödeyecek” seçilirse tahsilat link ödemesi gelince yazılır. Tedarikçi: mal aldığınız firma; alışlar borç olarak işlenir, eksi bakiye = sizin borcunuz.</div></div>
       <div class="grid2"><div class="field"><label>Yetkili</label><input class="input" id="c-yet" value="${esc(d.yetkili || '')}"></div>
         <div class="field"><label>Telefon</label><input class="input" id="c-tel" type="tel" value="${esc(d.telefon || '')}"></div></div>
       <div class="grid2"><div class="field"><label>Şehir</label><input class="input" id="c-seh" value="${esc(d.sehir || '')}"></div>
@@ -3125,7 +3161,8 @@ async function odemeLinkleri(c) {
   const odemeler = linkler.length ? await api.get('odeme_link_odemeleri', `select=id,link_id,tutar,toplam,odeme_zamani,makbuz_no&link_id=in.(${linkler.map((l) => l.id).join(',')})&durum=eq.${encodeURIComponent('Ödendi')}&order=odeme_zamani.desc&limit=50`) : [];
   const firma = state.ayarlar?.firma_adi || '';
   const mesaj = (l) => `Merhaba,${firma ? ` ${firma}` : ''} cari hesabınıza kredi / banka kartıyla ödeme yapmak için bu linki kullanabilirsiniz:\n${odemeLinkUrl(l.token)}`;
-  const tip0 = num(c.bakiye_gr) > num(c.bakiye_r) ? 'GR' : 'R';
+  const bekOd = c.tip === 'Perakende' ? (await api.get('v_siparisler', `select=fatura_tipi,durum,perakende_odeme,hesap_kalan&cari_id=eq.${c.id}&perakende_odeme=eq.Linkle&order=id.desc&limit=20`).catch(() => [])).find(odemeBekler) : null;
+  const tip0 = bekOd ? bekOd.fatura_tipi : num(c.bakiye_gr) > num(c.bakiye_r) ? 'GR' : 'R';
   const linkSatir = (l) => {
     const od = odemeler.filter((o) => o.link_id === l.id), top = od.reduce((a, o) => a + num(o.tutar), 0);
     const tel = waTel(c.telefon);
@@ -11606,7 +11643,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.86';
+const APP_V = '3.87';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
