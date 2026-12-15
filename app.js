@@ -3897,7 +3897,7 @@ async function sermayeTrend(kutu, K) {
   let t1 = addDays(son, -29) < ilk ? ilk : addDays(son, -29), t2 = son, mod = 'kalem';
   const gizli = new Set();
   const seri = () => (mod === 'kalem' ? K.map(([k, ad, , renk]) => ({ k, ad, renk }))
-    : [{ k: 'toplam', ad: 'Toplam sermaye', renk: '#0f1b33' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8', kesik: true }]);
+    : [{ k: 'toplam', ad: 'Toplam sermaye', renk: 'var(--accent)' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8', kesik: true }]);
   const deger = (r, k) => (k === 'net' ? num(r.toplam) - num(r.borc) : num(r[k]));
   const kisa = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${fmtN(Math.round(v / 1e5) / 10)} Mn` : a >= 1e3 ? `${fmtN(Math.round(v / 1e2) / 10)} B` : fmtN(Math.round(v)); };
   const ciz = () => {
@@ -11643,7 +11643,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.87';
+const APP_V = '3.88';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
