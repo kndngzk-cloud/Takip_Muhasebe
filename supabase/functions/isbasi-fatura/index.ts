@@ -143,11 +143,12 @@ async function gibGonder(fid: number, a: Record<string, string>, govdeEl: unknow
   await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: f.siparis_id, ortam: f.ortam, durum: "Teshis", hata: `GİB gönder · fatura ${f.isbasi_id}`, istek: govde, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 2000) } }) }).catch(() => {});
   // Isbasi gonderimi kabul edip imza / GIB sonucunu beklerken "Sonuç bekliyor" (HTTP 400) doner; bu bir hata degil (07.12.2026, INT2026000000002:
   // bu yanittan ~10 sn sonra fatura "gönderildi" oldu). Birkac kez durumuna bakilir.
-  const bekliyor = !r.ok && /sonu[çc] bekliyor/i.test(hata || "");
+  // 16.12.2026: Isbasi ayni durumda "İşlendi" (HTTP 400) da donuyor; fatura ~20-30 sn sonra "gönderildi" oluyor (INT2026000000005)
+  const bekliyor = !r.ok && /sonu[çc] bekliyor|[İIi]şlendi|islendi/i.test(hata || "");
   let gitti = r.ok;
   if (r.ok || bekliyor) {
-    for (let i = 0; i < 4; i++) {
-      await new Promise((ok) => setTimeout(ok, 4000));
+    for (let i = 0; i < 8; i++) { // ~40 sn
+      await new Promise((ok) => setTimeout(ok, 5000));
       const d = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(f.isbasi_id)}`).catch(() => null);
       if (d?.ok && d.j?.data?.eGovernmentInvoice?.isSended === true) { gitti = true; break; }
     }

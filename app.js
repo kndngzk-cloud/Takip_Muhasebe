@@ -1140,6 +1140,8 @@ async function faturaKart(s, pls) {
   if (sq !== renderSeq || !$('#fatura-kart')) return;
   const kes = fat.find((f) => f.durum === 'Kesildi'), son = fat[0];
   const zaman = (iso) => `${fmtD(String(iso).slice(0, 10))} ${String(new Date(iso).toTimeString()).slice(0, 5)}`;
+  // Isbasi GIB gonderiminde "İşlendi" / "Sonuç bekliyor" donebiliyor: hata degil, birkac saniye sonra gonderilmis olur
+  if (kes && kes.gib_durum === 'Hata' && /işlendi|sonuç bekliyor/i.test(kes.gib_hata || '')) { kes.gib_durum = 'Bekliyor'; kes.gib_hata = 'GİB sonucu bekleniyor'; }
   const elle = kes && kes.tur === 'Elle (İşbaşı)'; // Isbasi ekraninda elle kesilip programda isaretlenen
   const canli = kes && kes.ortam !== 'test' && !elle;
   const gibSatir = !canli ? '' : kes.gib_durum === 'Gönderildi' ? `<span style="color:var(--green)">✓ İşbaşı’nda imzalandı, GİB’e iletildi</span>`
@@ -1160,6 +1162,15 @@ async function faturaKart(s, pls) {
   const cagir = async (govde) => (await api.raw('functions/v1/isbasi-fatura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })).json();
   const isbasiHata = (h) => (/timed out|tcp connect|error sending request/i.test(h) ? 'İşbaşı sunucusu şu an yanıt vermiyor, biraz sonra tekrar deneyin' : h);
   $('#b-pdf')?.addEventListener('click', (e) => faturaPdf(kes.id, e.currentTarget));
+  // yeni kesilmis, GIB sonucu bekleyen fatura: durum kendiliginden yenilenir ("Durumu yenile"ye basmaya gerek kalmaz)
+  if (canli && kes.gib_durum !== 'Gönderildi' && Date.now() - new Date(kes.olusturma).getTime() < 15 * 60e3) {
+    const n = (faturaKart.oto ||= {})[kes.id] = ((faturaKart.oto[kes.id] || 0) + 1);
+    if (n <= 12) setTimeout(async () => {
+      if (sq !== renderSeq || !$('#fatura-kart')) return;
+      try { await cagir({ eylem: 'durum', fatura_id: kes.id }); } catch { /* */ }
+      if (sq === renderSeq && $('#fatura-kart')) faturaKart(s, pls);
+    }, 8000);
+  }
   $('#b-elle')?.addEventListener('click', () => faturaElleIsaretle(s, () => faturaKart(s, pls)));
   $('#b-elle-geri')?.addEventListener('click', () => faturaElleGeriAl(kes, () => faturaKart(s, pls)));
   $('#b-eposta')?.addEventListener('click', (e) => faturaEpostaGonder(kes.id, e.currentTarget, kes.eposta_adres || kes.eposta, () => faturaKart(s, pls)));
@@ -11643,7 +11654,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.88';
+const APP_V = '3.89';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
