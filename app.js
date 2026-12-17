@@ -5145,7 +5145,7 @@ async function siparisEtiketVeri(list) {
   const [kal, car, pls] = await Promise.all([
     api.get('siparis_kalemleri', `select=siparis_id,miktar,urunler(kod,ad,birim)&siparis_id=in.(${ids})&order=id.asc`),
     cids ? api.get('cariler', `select=id,unvan,yetkili,telefon,sehir,ilce,adres&id=in.(${cids})`) : [],
-    api.get('platform_siparisler', `select=siparis_id,platform,siparis_no,musteri,alici,telefon,sehir,adres&siparis_id=in.(${ids})`).catch(() => [])
+    api.get('platform_siparisler', `select=siparis_id,platform,siparis_no,musteri,alici,telefon,sehir,adres,barkod,kargo_takip,kargo_firma&siparis_id=in.(${ids})`).catch(() => [])
   ]);
   const K = {}; kal.forEach((k) => (K[k.siparis_id] ||= []).push(k));
   return { K, C: Object.fromEntries(car.map((c) => [c.id, c])), P: Object.fromEntries(pls.map((p) => [p.siparis_id, p])) };
@@ -5184,7 +5184,17 @@ function siparisEtiketCanvas(list, adet, { K, C, P }) {
     x.font = F(true, k4 ? 11 : 10); x.textAlign = 'left'; x.fillText(`Fiş ${s.fis_no}`, L, y);
     x.font = F(false, k4 ? 10 : 9); x.textAlign = 'right'; x.fillText(`${fmtD(s.tarih)}${p ? ` · ${p.platform} ${p.siparis_no || ''}` : ''}`, R, y + 1); x.textAlign = 'left';
     y += (k4 ? 11 : 10) * pt * 1.35; x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, y); x.lineTo(R, y); x.stroke(); y += 1.5 * mm;
-    const altY = by + bh - ic - 8 * pt * 1.3 - 1.5 * mm; // alt cizgi
+    const altY0 = by + bh - ic - 8 * pt * 1.3 - 1.5 * mm; // alt cizgi
+    // platform siparisi: kargo barkodu alt cizginin ustunde
+    const bkod = p ? String(p.barkod || p.kargo_takip || '').trim() : '', des = bkod ? c128Desen(bkod) : '';
+    const bH = (k4 ? 16 : 12) * mm, bYazi = 8 * pt * 1.3;
+    const altY = des ? altY0 - bH - bYazi - 2 * mm : altY0;
+    if (des) {
+      const top = [...des].reduce((a, n) => a + +n, 0), mw = Math.min(cw / top, 3 * pt), tw = top * mw;
+      let xx = bx + (bw - tw) / 2; const yy = altY + 1.5 * mm;
+      x.fillStyle = '#000'; for (let i = 0; i < des.length; i++) { const n = +des[i] * mw; if (i % 2 === 0) x.fillRect(xx, yy, n, bH); xx += n; }
+      x.font = F(false, 8); x.textAlign = 'center'; x.fillText(`${bkod}${p.kargo_firma ? '  ·  ' + p.kargo_firma : ''}`, bx + bw / 2, yy + bH + 0.8 * mm); x.textAlign = 'left';
+    }
     const yaz = (t, font, sz, maxS, renk = '#000') => {
       x.font = font; x.fillStyle = renk;
       for (const l of sarma(x, t, cw, maxS)) { if (y + sz * pt > altY - 1 * mm) return false; x.fillText(l, L, y); y += sz * pt * 1.25; }
@@ -5203,10 +5213,11 @@ function siparisEtiketCanvas(list, adet, { K, C, P }) {
     for (const k of ks) if (!yaz(`${fmtN(k.miktar)} ${k.urunler?.birim || 'ad.'} · ${k.urunler?.ad || ''}${k.urunler?.kod ? ` (${k.urunler.kod})` : ''}`, F(false, ub), ub, 2)) break;
     if (s.aciklama) { y += 0.6 * mm; yaz(`Not: ${s.aciklama}`, F(false, 8.5), 8.5, 2); }
     // alt
-    x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, altY); x.lineTo(R, altY); x.stroke();
+    x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, altY0); x.lineTo(R, altY0); x.stroke();
+    if (des) { x.beginPath(); x.moveTo(L, altY); x.lineTo(R, altY); x.stroke(); }
     x.font = F(false, 8); x.fillStyle = '#000';
-    x.fillText(`${ks.length} kalem · ${fmtN(ks.reduce((a, k) => a + num(k.miktar), 0))} adet`, L, altY + 1.5 * mm);
-    x.textAlign = 'right'; x.fillText('Gönderen: GRADDE LTD ŞTİ', R, altY + 1.5 * mm); x.textAlign = 'left';
+    x.fillText(`${ks.length} kalem · ${fmtN(ks.reduce((a, k) => a + num(k.miktar), 0))} adet`, L, altY0 + 1.5 * mm);
+    x.textAlign = 'right'; x.fillText('Gönderen: GRADDE LTD ŞTİ', R, altY0 + 1.5 * mm); x.textAlign = 'left';
   };
   const sayfalar = [];
   for (let i = 0; i < list.length; i += adet) {
@@ -11820,7 +11831,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.93';
+const APP_V = '3.94';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
