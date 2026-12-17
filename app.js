@@ -207,12 +207,16 @@ const RENKLER = {
   koyu: [['', 'Lacivert', '#0e1424', '#161e33', '#273152', '#0b1020'], ['fume', 'Füme', '#1b1e23', '#252930', '#3f4550', '#131519'], ['gri', 'Nötr gri', '#151516', '#1f1f21', '#38383c', '#0e0e0f'], ['siyah', 'Siyah', '#000000', '#121214', '#2e2e33', '#000000'], ['petrol', 'Petrol', '#0c1a1e', '#14272c', '#29474f', '#081316'], ['orman', 'Orman yeşili', '#101a15', '#18261f', '#2f483c', '#0a120e'], ['murdum', 'Mürdüm', '#1a131f', '#271d2e', '#483853', '#120c16'], ['kahve', 'Kahve', '#1b1613', '#28211d', '#4a3e37', '#120e0c']]
 };
 const renkAl = (m) => { const k = yerelAl(`ssc_renk_${m}`, ''); return RENKLER[m].some((r) => r[0] === k) ? k : ''; };
+/* yazi karakteri + buton / kart bicimi: [anahtar, ad]; kurallar styles.css'te (data-gorunum) */
+const GORUNUMLER = [['', 'Standart'], ['yumusak', 'Yumuşak'], ['kurumsal', 'Kurumsal'], ['siki', 'Sıkı liste'], ['defter', 'Klasik defter'], ['modern', 'Modern'], ['teknik', 'Teknik'], ['buyuk', 'Büyük yazı'], ['duz', 'Düz'], ['dolgun', 'Dolgun']];
+const gorunumAl = () => { const k = yerelAl('ssc_gorunum', ''); return GORUNUMLER.some((g) => g[0] === k) ? k : ''; };
 function temaUygula() {
   const t = yerelAl('ssc_tema', 'acik');
   const koyu = t === 'koyu' || (t === 'sistem' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const d = document.documentElement, r = renkAl(koyu ? 'koyu' : 'acik');
   d.classList.toggle('koyu', koyu);
   r ? d.setAttribute('data-renk', r) : d.removeAttribute('data-renk');
+  const go = gorunumAl(); go ? d.setAttribute('data-gorunum', go) : d.removeAttribute('data-gorunum');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', r ? RENKLER[koyu ? 'koyu' : 'acik'].find((x) => x[0] === r)[5] : '#16213a');
 }
 temaUygula();
@@ -4321,6 +4325,7 @@ async function viewAyarlar() {
         <div class="field"><label>Tema</label><div class="seg" id="s-tema">${[['acik', 'Açık'], ['koyu', 'Koyu'], ['sistem', 'Telefona göre']].map(([v, l]) => `<button type="button" data-v="${v}" class="${v === tema ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="field"><label>Dil / Language</label><div class="seg" id="s-dil" data-cevirme>${[['tr', 'Türkçe'], ['en', 'English']].map(([v, l]) => `<button type="button" data-v="${v}" class="${v === dil ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       </div>
+      <div class="field"><label>Yazı ve buton şekli</label><div class="go-sec" id="s-go">${GORUNUMLER.map(([k, ad]) => `<button type="button" data-v="${k}" aria-pressed="${gorunumAl() === k}" class="go-${k || 'std'} ${gorunumAl() === k ? 'on' : ''}"><span class="ga">${ad}</span><span class="gk"><i>1.250 ₺</i><u>Tamam</u></span></button>`).join('')}</div></div>
       ${[['acik', 'Açık tema rengi'], ['koyu', 'Koyu tema rengi']].map(([m, l]) => `<div class="field"><label>${l}</label><div class="renk-sec" data-mod="${m}">${RENKLER[m].map(([k, ad, zem, kart, ciz, menu]) => `<button type="button" data-v="${k}" aria-pressed="${renkAl(m) === k}" class="${renkAl(m) === k ? 'on' : ''}"><span class="ro" style="background:${zem}"><i style="background:${menu}"></i><b><u style="background:${kart};border-color:${ciz}"></u></b></span>${ad}</button>`).join('')}</div></div>`).join('')}
       <p class="tiny" style="margin:0">Bu cihaza özel. Müşteriye giden çıktılar (fiş, ekstre, makbuz) Türkçe kalır.</p>
     </div>
@@ -4412,6 +4417,7 @@ async function viewAyarlar() {
   yedekListe();
   if (ad) entegrasyonKart();
   $('#s-tema').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; try { localStorage.setItem('ssc_tema', b.dataset.v); } catch {} $$('#s-tema button').forEach((x) => x.classList.toggle('on', x === b)); temaUygula(); };
+  $('#s-go').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; yerelYaz('ssc_gorunum', b.dataset.v); $$('#s-go > button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); temaUygula(); };
   // renk tonu: secilen ton diger temaya aitse tema da ona gecer ("Telefona gore" seciliyse tema degismez)
   $$('.renk-sec').forEach((g) => { g.onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;

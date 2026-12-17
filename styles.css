@@ -1172,3 +1172,105 @@ html.koyu[data-renk] .aj-r-gri { --aj-bg: var(--surface-2); --aj-br: var(--line)
 .renk-sec .ro i { width: 30%; } .renk-sec .ro b { flex: 1; padding: 8px 7px; }
 .renk-sec .ro u { display: block; height: 100%; border-radius: 4px; border: 1px solid; }
 @media (max-width: 620px) { .grid2.gorunum-ust { grid-template-columns: 1fr; } }
+
+/* ===================== GORUNUM (Ayarlar > Gorunum): yazi karakteri + buton / kart bicimi. data-gorunum yoksa Standart ===================== */
+/* yazi dosyalari yalnizca secilince (ya da Ayarlar acilinca) iner; lisanslar fonts/lisans */
+@font-face { font-family: 'G Nunito'; font-weight: 200 1000; font-display: swap; src: url(fonts/nunito-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Nunito'; font-weight: 200 1000; font-display: swap; src: url(fonts/nunito-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G IBM Plex Sans'; font-weight: 100 700; font-display: swap; src: url(fonts/ibm-plex-sans-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G IBM Plex Sans'; font-weight: 100 700; font-display: swap; src: url(fonts/ibm-plex-sans-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Outfit'; font-weight: 100 900; font-display: swap; src: url(fonts/outfit-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Outfit'; font-weight: 100 900; font-display: swap; src: url(fonts/outfit-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Source Serif 4'; font-weight: 200 900; font-display: swap; src: url(fonts/source-serif-4-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Source Serif 4'; font-weight: 200 900; font-display: swap; src: url(fonts/source-serif-4-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Source Sans 3'; font-weight: 200 900; font-display: swap; src: url(fonts/source-sans-3-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Source Sans 3'; font-weight: 200 900; font-display: swap; src: url(fonts/source-sans-3-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G JetBrains Mono'; font-weight: 100 800; font-display: swap; src: url(fonts/jetbrains-mono-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G JetBrains Mono'; font-weight: 100 800; font-display: swap; src: url(fonts/jetbrains-mono-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Manrope'; font-weight: 200 800; font-display: swap; src: url(fonts/manrope-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Manrope'; font-weight: 200 800; font-display: swap; src: url(fonts/manrope-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url(fonts/plus-jakarta-sans-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url(fonts/plus-jakarta-sans-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Lexend'; font-weight: 100 900; font-display: swap; src: url(fonts/lexend-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Lexend'; font-weight: 100 900; font-display: swap; src: url(fonts/lexend-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Barlow'; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-ext-400.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Barlow'; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Barlow'; font-weight: 500 600; font-display: swap; src: url(fonts/barlow-latin-ext-600.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Barlow'; font-weight: 500 600; font-display: swap; src: url(fonts/barlow-latin-600.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'G Barlow'; font-weight: 700 800; font-display: swap; src: url(fonts/barlow-latin-ext-700.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113; }
+@font-face { font-family: 'G Barlow'; font-weight: 700 800; font-display: swap; src: url(fonts/barlow-latin-700.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+html[data-gorunum="yumusak"], .go-yumusak { --f: 'G Nunito', -apple-system, sans-serif; --fh: 'G Nunito', -apple-system, sans-serif; --radius: 22px; --rb: 99px; --ri: 16px; --rc: 99px; }
+html[data-gorunum="kurumsal"], .go-kurumsal { --f: 'G IBM Plex Sans', -apple-system, sans-serif; --fh: 'G IBM Plex Sans', -apple-system, sans-serif; --radius: 2px; --rb: 2px; --ri: 2px; --rc: 2px; }
+html[data-gorunum="siki"], .go-siki { --f: 'G Barlow', -apple-system, sans-serif; --fh: 'G Barlow', -apple-system, sans-serif; --radius: 6px; --rb: 6px; --ri: 6px; --rc: 5px; }
+html[data-gorunum="defter"], .go-defter { --f: 'G Source Sans 3', -apple-system, sans-serif; --fh: 'G Source Serif 4', -apple-system, sans-serif; --radius: 8px; --rb: 6px; --ri: 6px; --rc: 6px; }
+html[data-gorunum="modern"], .go-modern { --f: 'G Outfit', -apple-system, sans-serif; --fh: 'G Outfit', -apple-system, sans-serif; --radius: 18px; --rb: 13px; --ri: 13px; --rc: 11px; }
+html[data-gorunum="teknik"], .go-teknik { --f: 'G IBM Plex Sans', -apple-system, sans-serif; --fh: 'G JetBrains Mono', -apple-system, sans-serif; --radius: 6px; --rb: 4px; --ri: 4px; --rc: 4px; }
+html[data-gorunum="buyuk"], .go-buyuk { --f: 'G Lexend', -apple-system, sans-serif; --fh: 'G Lexend', -apple-system, sans-serif; --radius: 12px; --rb: 10px; --ri: 10px; --rc: 8px; }
+html[data-gorunum="duz"], .go-duz { --f: 'G Manrope', -apple-system, sans-serif; --fh: 'G Manrope', -apple-system, sans-serif; --radius: 0px; --rb: 8px; --ri: 8px; --rc: 8px; }
+html[data-gorunum="dolgun"], .go-dolgun { --f: 'G Plus Jakarta Sans', -apple-system, sans-serif; --fh: 'G Plus Jakarta Sans', -apple-system, sans-serif; --radius: 16px; --rb: 12px; --ri: 12px; --rc: 8px; }
+html[data-gorunum] body { font-family: var(--f); }
+html[data-gorunum] #print-root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+html[data-gorunum] :is(.topbar h1, .sidebar .brand, .sh-head h3, .kpi .v, .stat .v, .totals .tr.big) { font-family: var(--fh); }
+html[data-gorunum] :is(.btn, .btn.sm, .topbar .tb-btn, .sidebar a, .seg) { border-radius: var(--rb); }
+html[data-gorunum] .seg button { border-radius: calc(var(--rb) - 2px); }
+html[data-gorunum] :is(.input, .search, .picker .dd, .lines .line, .stat) { border-radius: var(--ri); }
+html[data-gorunum] :is(.chip, .badge) { border-radius: var(--rc); }
+html[data-gorunum="yumusak"] :is(.card, .list, .kpi) { border-color: transparent; box-shadow: 0 6px 20px rgba(22,33,58,.09); }
+html:is([data-gorunum="yumusak"], [data-gorunum="duz"], [data-gorunum="dolgun"]) :is(.btn, .row .t, .row .amt, .topbar h1, .sidebar .brand, .sh-head h3, .badge), html[data-gorunum="teknik"] :is(.row .amt, .topbar h1, .sidebar .brand, .sh-head h3) { font-weight: 800; }
+.go-sec :is(.go-yumusak, .go-duz, .go-dolgun, .go-teknik) :is(.ga, .gk i, .gk u) { font-weight: 800; }
+html[data-gorunum="kurumsal"] :is(.card, .list, .kpi, .quick button, .seg button.on) { box-shadow: none; }
+html[data-gorunum="kurumsal"] .list { border: 1px solid var(--line); }
+html[data-gorunum="kurumsal"] :is(.card, .list) { border-top: 3px solid var(--brand); }
+html.koyu[data-gorunum="kurumsal"] :is(.card, .list) { border-top-color: var(--text-3); }
+html[data-gorunum="siki"] body { font-size: 16px; line-height: 1.3; }
+html[data-gorunum="siki"] :is(.card, .list, .kpi) { box-shadow: none; }
+html[data-gorunum="siki"] .list { border: 1px solid var(--line); }
+html[data-gorunum="siki"] .card { padding: 11px 12px; margin-bottom: 10px; }
+html[data-gorunum="siki"] .kpi { padding: 8px 12px; border-top-width: 1px; }
+html[data-gorunum="siki"] .row { padding: 6px 12px; }
+html[data-gorunum="siki"] .row:nth-child(even) { background: var(--surface-2); }
+html[data-gorunum="siki"] .btn { padding: 8px 14px; } html[data-gorunum="siki"] .btn.sm { padding: 5px 10px; }
+html[data-gorunum="siki"] .tbl :is(th, td) { padding: 5px 9px; }
+html[data-gorunum="siki"] .chip { background: transparent; border-color: transparent; border-bottom: 3px solid transparent; border-radius: 0; padding: 5px 9px; }
+html[data-gorunum="siki"] .chip.on { color: var(--text); border-bottom-color: var(--accent); }
+@media (min-width: 700px) {
+  html[data-gorunum="siki"] .row .main-col { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+  html[data-gorunum="siki"] .row .main-col .t { max-width: 100%; }
+  html[data-gorunum="siki"] .row .st { margin-top: 0; }
+}
+html[data-gorunum="defter"] body { font-size: 16px; }
+html[data-gorunum="defter"] :is(.card, .list, .kpi) { box-shadow: none; }
+html[data-gorunum="defter"] .list { border: 1px solid var(--line); }
+html[data-gorunum="defter"] .row :is(.t, .amt) { font-family: var(--fh); font-weight: 600; }
+html[data-gorunum="defter"] .btn:not(.primary, .green, .orange, .red, .ghost) { background: transparent; border: 1.5px solid var(--text-2); }
+html[data-gorunum="modern"] :is(.card, .list, .kpi) { border-color: transparent; box-shadow: none; }
+html[data-gorunum="modern"] .kpi .v { font-size: 25px; } html[data-gorunum="modern"] .stat .v { font-size: 20px; }
+html[data-gorunum="modern"] .btn:not(.primary, .green, .orange, .red, .ghost) { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+html[data-gorunum="teknik"] :is(.card, .list, .kpi) { box-shadow: none; }
+html[data-gorunum="teknik"] .list { border: 1px solid var(--line); }
+html[data-gorunum="teknik"] .row { border-bottom-style: dashed; }
+html[data-gorunum="teknik"] :is(.row .amt, .tbl td.r, .totals .tr span:last-child) { font-family: var(--fh); font-size: .94em; letter-spacing: -.3px; }
+html[data-gorunum="teknik"] :is(.kpi .v, .stat .v) { letter-spacing: -.8px; }
+html[data-gorunum="buyuk"] body { font-size: 17px; }
+html[data-gorunum="buyuk"] :is(.small, .row .st, .kv, .field label, .tbl, .btn.sm, .chip, .card h2) { font-size: 15.5px; }
+html[data-gorunum="buyuk"] :is(.tiny, .field .hint, .kpi .l, .kpi .s, .stat .l, .tbl th, .lines .line .info) { font-size: 14px; color: var(--text-2); }
+html[data-gorunum="buyuk"] .badge { font-size: 14px; }
+html[data-gorunum="buyuk"] .row { padding: 15px; } html[data-gorunum="buyuk"] .btn { padding: 13px 18px; } html[data-gorunum="buyuk"] .btn.sm { padding: 9px 13px; }
+html[data-gorunum="buyuk"] .input { font-size: 18px; border-color: var(--text-3); }
+html[data-gorunum="duz"] body { background: var(--surface); }
+html[data-gorunum="duz"] .view :is(.card, .list, .kpi) { box-shadow: none; border-width: 1px 0 0; border-color: var(--line); }
+html[data-gorunum="duz"] .view .list { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+html[data-gorunum="duz"] .view .card { padding: 16px 2px; }
+html[data-gorunum="dolgun"] .btn:not(.ghost) { box-shadow: inset 0 -3px 0 rgba(0,0,0,.14); padding-bottom: 13px; border-color: transparent; }
+html[data-gorunum="dolgun"] .btn.sm:not(.ghost) { padding-bottom: 9px; }
+html[data-gorunum="dolgun"] .btn:not(.ghost):active { box-shadow: none; transform: translateY(2px); }
+html[data-gorunum="dolgun"] .list { border: 1px solid var(--line); }
+html[data-gorunum="dolgun"] :is(.card, .list, .kpi) { border-bottom-width: 3px; box-shadow: none; }
+/* secim kutulari: her biri kendi yazisi ve bicimiyle */
+.go-sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.go-sec > button { border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px; padding: 10px; cursor: pointer; text-align: left; min-width: 0; }
+.go-sec > button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.go-sec .ga { display: block; font-family: var(--fh); font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go-sec .gk { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 8px; padding: 7px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: min(var(--radius), 14px); font-family: var(--f); font-size: 12px; }
+.go-sec .gk i { font-style: normal; font-family: var(--fh); font-weight: 700; white-space: nowrap; } .go-sec .gk u { text-decoration: none; background: var(--accent); color: #fff; font-weight: 700; padding: 3px 8px; border-radius: var(--rb, 8px); }
+.go-std { --f: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; --fh: var(--f); --radius: 14px; --rb: 8px; }
