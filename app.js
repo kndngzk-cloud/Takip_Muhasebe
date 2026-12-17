@@ -2146,6 +2146,7 @@ function urunRow(u) {
 async function viewStok() {
   topbar('Stok', { actions: `<button class="tb-btn" data-fn="malAlisi">${icon('inbox')}Mal alışı</button>` });
   const ui = state.ui.stok ||= { f: 'Hareketli', q: '' };
+  let acik = {}; try { acik = JSON.parse(yerelAl('ssc_stok_acik', '{}')) || {}; } catch { /* */ }
   const data = await cache.urunler(true);
   const wide = window.matchMedia('(min-width: 900px)').matches;
   $('#view').innerHTML = `
@@ -2166,10 +2167,28 @@ async function viewStok() {
       return !q || norm(`${u.ad} ${u.kod} ${u.kategori || ''}`).includes(q);
     });
     if (!f.length) { $('#lst').innerHTML = '<div class="list"><div class="empty">Ürün bulunamadı</div></div>'; return; }
-    $('#lst').innerHTML = wide
-      ? `<div class="list"><div class="table-wrap"><table class="tbl"><thead><tr><th>Kod</th><th>Ürün</th><th class="r">Giriş</th><th class="r">Sevk edilen</th><th class="r">Real</th><th class="r">Bekleyen</th><th class="r">Sevk sonrası</th><th class="r">Yolda</th><th class="r">Son alış</th><th>Durum</th></tr></thead>
+    const liste = (f) => (wide
+      ? `<div class="list" style="margin:6px 0 0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Kod</th><th>Ürün</th><th class="r">Giriş</th><th class="r">Sevk edilen</th><th class="r">Real</th><th class="r">Bekleyen</th><th class="r">Sevk sonrası</th><th class="r">Yolda</th><th class="r">Son alış</th><th>Durum</th></tr></thead>
         <tbody>${f.map((u) => `<tr class="click" data-go="#/urun/${u.id}"><td class="tiny">${esc(u.kod)}</td><td><b>${esc(u.ad)}</b></td><td class="r">${fmtN(u.toplam_giris)}</td><td class="r">${fmtN(u.toplam_cikis)}</td><td class="r"><b>${fmtN(u.real_stok)}</b></td><td class="r">${num(u.bekleyen_siparis) ? fmtN(u.bekleyen_siparis) : '–'}</td><td class="r"><b>${fmtN(u.sevk_sonrasi_stok)}</b> <span class="tiny">${esc(u.birim)}</span></td><td class="r">${num(u.yolda) ? `${fmtN(u.yolda)}<div class="tiny">sonra ${fmtN(u.yolda_dahil_stok)}</div>` : '–'}</td><td class="r">${u.son_alis_fiyati !== null ? fmtTL(u.son_alis_fiyati) : '<span class="tiny">–</span>'}</td><td>${stokBadge(u.durum)}</td></tr>`).join('')}</tbody></table></div></div>`
-      : `<div class="list">${f.map(urunRow).join('')}</div>`;
+      : `<div class="list" style="margin:6px 0 0">${f.map(urunRow).join('')}</div>`);
+    // kategoriye gore acilan bolumler: kapali gelir, acik birakilanlar bu cihazda hatirlanir; arama yazilinca hepsi acik
+    const gruplar = new Map();
+    f.forEach((u) => { const ad = (u.kategori || '').trim(), k = norm(ad) || '-'; if (!gruplar.has(k)) gruplar.set(k, { k, ad: ad || 'Kategorisiz', l: [] }); gruplar.get(k).l.push(u); });
+    const sirali = [...gruplar.values()].sort((a, b) => (a.k === '-') - (b.k === '-') || a.ad.localeCompare(b.ad, 'tr', { numeric: true }));
+    const ozet = ({ l }) => {
+      const t = (a) => l.reduce((x, u) => x + num(u[a]), 0), birim = new Set(l.map((u) => u.birim)).size === 1 ? ` ${esc(l[0].birim).toLocaleLowerCase('tr-TR')}` : '';
+      const eksik = l.filter((u) => u.durum !== 'Yeterli' && u.durum !== 'Takipsiz').length;
+      return `<span>${l.length} ürün</span>${birim ? `<span> · stokta <b>${fmtN(t('real_stok'))}</b>${birim}</span>${t('yolda') ? `<span> · yolda <b>${fmtN(t('yolda'))}</b></span>` : ''}` : ''}${eksik ? ` · <span class="pos">${eksik} tükenen / kritik</span>` : ''}`;
+    };
+    $('#lst').innerHTML = `${sirali.length > 1 && !q ? '<div class="st-tum"><button class="btn sm ghost" id="st-tum"></button></div>' : ''}${sirali.map((g) => `<details class="gt-grup" data-g="${esc(g.k)}" ${q || sirali.length === 1 || acik[g.k] ? 'open' : ''}><summary><span class="gt-ok">›</span><b>${esc(g.ad)}</b><span class="tiny">${ozet(g)}</span></summary>${liste(g.l)}</details>`).join('')}`;
+    const gr = $$('#lst details.gt-grup'), tum = $('#st-tum');
+    const tumYaz = () => { if (tum) tum.textContent = gr.every((d) => d.open) ? 'Tümünü kapat' : 'Tümünü aç'; };
+    gr.forEach((d) => d.addEventListener('toggle', () => {
+      if (q || sirali.length === 1) return;
+      d.open ? acik[d.dataset.g] = 1 : delete acik[d.dataset.g];
+      yerelYaz('ssc_stok_acik', JSON.stringify(acik)); tumYaz();
+    }));
+    if (tum) { tumYaz(); tum.onclick = () => { const ac = !gr.every((d) => d.open); gr.forEach((d) => { d.open = ac; }); }; }
     bindRows($('#lst'));
   };
   $('#q').oninput = (e) => { ui.q = e.target.value; draw(); };
