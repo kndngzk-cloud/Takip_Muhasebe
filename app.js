@@ -4999,7 +4999,7 @@ async function viewYedekParca() {
     const r = e.target.closest('[data-yp]'); if (r) ypGoster(data.find((y) => y.id === +r.dataset.yp));
   };
   $('#yp-yeni').onclick = () => ypForm(null);
-  $('#yp-yaz').onclick = () => { if (!bek.length) return toast('Bekleyen gönderim yok', 'err'); ypYazdir([...bek].sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)) || a.id - b.id)); };
+  $('#yp-yaz').onclick = () => { if (!bek.length) return toast('Bekleyen gönderim yok', 'err'); gorselPaylas(`Yedek parça · ${bek.length} bekleyen`, `yedek-parca-${today()}.png`, ypCanvas([...bek].sort((a, b) => String(a.tarih).localeCompare(String(b.tarih)) || a.id - b.id))); };
   draw();
 }
 // goruntule: ayni sayfada kucuk pencerede ozet
@@ -5021,7 +5021,7 @@ function ypGoster(y) {
       ${sat('Not', esc(y.notlar || ''))}`,
     foot: `<button class="btn" id="yp-tek" title="Bu kaydın kutusunu yazdır">${icon('print')}</button><button class="btn" id="yp-dz">Düzenle</button>${y.durum === 'Bekliyor' ? '<button class="btn primary" id="yp-sevk">Sevk edildi</button>' : '<button class="btn" id="yp-geri">Bekliyora al</button>'}<button class="btn" data-close>Kapat</button>`,
     onMount: (m) => {
-      $('#yp-tek', m.el).onclick = () => ypYazdir([y]);
+      $('#yp-tek', m.el).onclick = () => { m.close(); gorselPaylas(`Yedek parça #${y.id}`, `yedek-parca-${y.id}.png`, ypCanvas([y])); };
       $('#yp-dz', m.el).onclick = () => { m.close(); ypForm(y); };
       $('#yp-sevk', m.el)?.addEventListener('click', () => { m.close(); ypSevk(y); });
       $('#yp-geri', m.el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -5274,6 +5274,66 @@ function siparisEtiketYazdir(list, adet, { K, C, P }) {
   window.scrollTo(0, 0);
   // yedek parca ciktisiyla ayni yol (Safari'de calisiyor): sayfa cizilsin, sonra yazdir; dokunusun hemen ardindan (sunucu beklenmez)
   setTimeout(() => window.print(), 80);
+}
+// Yedek parca etiketleri A4 gorseline (2 x 3 kutu) cizilir; Yazdir / PDF / Paylas penceresinden verilir
+// (iPad / iPhone uygulamasinda tarayicinin dogrudan yazdirmasi calismiyor)
+function ypCanvas(list) {
+  const DPI = 150, mm = DPI / 25.4, pt = DPI / 72, W = Math.round(210 * mm), H = Math.round(297 * mm);
+  const kol = 2, sat = 3, adet = 6, px = 9 * mm, py = 10 * mm, gap = 5 * mm;
+  const bw = (W - 2 * px - gap) / kol, bh = (H - 2 * py - gap * (sat - 1)) / sat, ic = 4 * mm;
+  const F = (b, s) => `${b ? '700 ' : ''}${Math.round(s * pt)}px Arial, Helvetica, sans-serif`;
+  const sarma = (x, t, maxW, maxS) => {
+    const kel = String(t || '').split(/\s+/).filter(Boolean), out = []; let s = '';
+    for (const k of kel) {
+      const d = s ? s + ' ' + k : k;
+      if (x.measureText(d).width <= maxW) { s = d; continue; }
+      if (s) out.push(s); s = k;
+      while (x.measureText(s).width > maxW && s.length > 1) { let i = s.length - 1; while (i > 1 && x.measureText(s.slice(0, i)).width > maxW) i--; out.push(s.slice(0, i)); s = s.slice(i); }
+    }
+    if (s) out.push(s);
+    if (out.length > maxS) { out.length = maxS; let l = out[maxS - 1]; while (l && x.measureText(l + '…').width > maxW) l = l.slice(0, -1); out[maxS - 1] = l + '…'; }
+    return out;
+  };
+  const kutu = (x, y0, bx, by) => {
+    const cw = bw - 2 * ic, L = bx + ic, R = bx + bw - ic;
+    x.strokeStyle = '#000'; x.lineWidth = 1.4 * pt; x.beginPath(); x.roundRect(bx, by, bw, bh, 3 * mm); x.stroke();
+    x.fillStyle = '#000'; x.textBaseline = 'top';
+    let y = by + ic;
+    x.font = F(true, 10); x.textAlign = 'left'; x.fillText('YEDEK PARÇA', L, y);
+    x.font = F(false, 9); x.textAlign = 'right'; x.fillText(`#${y0.id} · ${fmtD(y0.tarih)}`, R, y + 1); x.textAlign = 'left';
+    y += 10 * pt * 1.35; x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, y); x.lineTo(R, y); x.stroke(); y += 1.5 * mm;
+    const altY = by + bh - ic - 10 * pt * 1.5 - 1.5 * mm;
+    const yaz = (t, font, sz, maxS, renk = '#000') => {
+      x.font = font; x.fillStyle = renk;
+      for (const l of sarma(x, t, cw, maxS)) { if (y + sz * pt > altY - 1 * mm) return false; x.fillText(l, L, y); y += sz * pt * 1.25; }
+      x.fillStyle = '#000'; return true;
+    };
+    const et = (t) => { y += 0.8 * mm; yaz(t, F(false, 7), 7, 1, '#555'); };
+    et('ALICI');
+    yaz(y0.musteri || '–', F(true, 12), 12, 2);
+    if (y0.yetkili) yaz(y0.yetkili, F(false, 9.5), 9.5, 1);
+    if (y0.telefon) yaz(`Tel: ${y0.telefon}`, F(false, 9.5), 9.5, 1);
+    yaz(ypAdres(y0), F(false, 9.5), 9.5, 3);
+    if (y0.kargo_odeme) yaz(`KARGO: ${y0.kargo_odeme.toLocaleUpperCase('tr-TR')}`, F(true, 11), 11, 1);
+    et('PARÇA');
+    yaz(`${y0.parca}${+y0.adet !== 1 ? ` × ${fmtN(y0.adet)}` : ''}`, F(true, 11), 11, 3);
+    if (y0.urun_ilgili) yaz(`İlgili: ${y0.urun_ilgili}`, F(false, 8.5), 8.5, 2);
+    if (y0.notlar) yaz(`Not: ${y0.notlar}`, F(false, 8.5), 8.5, 2);
+    x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, altY); x.lineTo(R, altY); x.stroke();
+    const u = y0.ucretli ? 'ÜCRETLİ' : 'ÜCRETSİZ';
+    x.font = F(true, 10); const uw = x.measureText(u).width + 4 * mm, uy = altY + 1.5 * mm, uh = 10 * pt * 1.4;
+    x.lineWidth = 1 * pt; x.beginPath(); x.roundRect(L, uy, uw, uh, 2 * mm); x.stroke();
+    x.fillText(u, L + 2 * mm, uy + 0.25 * uh);
+    x.font = F(false, 8); x.textAlign = 'right'; x.fillText('Gönderen: GRADDE LTD ŞTİ', R, uy + 0.35 * uh); x.textAlign = 'left';
+  };
+  const sayfalar = [];
+  for (let i = 0; i < list.length; i += adet) {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    list.slice(i, i + adet).forEach((y0, j) => kutu(x, y0, px + (j % kol) * (bw + gap), py + Math.floor(j / kol) * (bh + gap)));
+    sayfalar.push(cv);
+  }
+  const ilk = sayfalar[0]; ilk.sayfalar = sayfalar; return ilk;
 }
 function ypYazdir(list) {
   const firma = 'GRADDE LTD ŞTİ'; // yedek parca etiketinde gonderen sabit
@@ -11831,7 +11891,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.94';
+const APP_V = '3.95';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
