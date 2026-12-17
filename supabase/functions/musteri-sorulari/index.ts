@@ -351,7 +351,9 @@ Deno.serve(async (req) => {
     for (const [pl, f] of Object.entries(CEK)) {
       if (!ayar[pl] || (body.platform && body.platform !== pl)) continue;
       try {
-        const onceki = await rest(`platform_sorular?platform=eq.${encodeURIComponent(pl)}&select=soru_id,durum,musteri,soru_tarih,yanitsiz&soru_tarih=gte.${new Date(Date.now() - 70 * 86400000).toISOString()}`) as Record<string, any>[];
+        // eski acilmis ama hala guncellenen konusmalar da taninir; yoksa her cekimde yeni soru sanilip tekrar bildirilir
+        const sinir = new Date(Date.now() - 70 * 86400000).toISOString();
+        const onceki = await rest(`platform_sorular?platform=eq.${encodeURIComponent(pl)}&select=soru_id,durum,musteri,soru_tarih,yanitsiz&or=${encodeURIComponent(`(soru_tarih.gte."${sinir}",guncelleme.gte."${sinir}")`)}`) as Record<string, any>[];
         const om = new Map(onceki.map((o) => [String(o.soru_id), o]));
         const liste0 = await f(ayar[pl], gun, new Set(om.keys()), onceki.filter((o) => o.durum === "Bekliyor").map((o) => String(o.soru_id)));
         const tekil = new Map<string, Soru>(); for (const s of liste0) { const v = tekil.get(s.soru_id); if (!v || v.durum === "Bekliyor") tekil.set(s.soru_id, s); }
