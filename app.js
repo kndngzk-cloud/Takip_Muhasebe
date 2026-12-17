@@ -5116,7 +5116,10 @@ function siparisEtiketSec(data) {
     onMount: (m) => {
       const q = (x) => $(x, m.el);
       const gorunen = () => { const t = norm(q('#se-q').value); return L.filter((s) => !t || norm(`${s.cari_unvan} fis ${s.fis_no} ${s.sevk_sehri || ''} ${s.platform || ''}`).includes(t)); };
-      const say = () => { q('#se-n').textContent = sec.size ? `${sec.size} seçili · ${Math.ceil(sec.size / adet)} sayfa` : 'Seçim yok'; q('#se-ok').disabled = !sec.size; };
+      // Safari yazdirma penceresini yalniz dogrudan dokunusla acar (araya bekleme girerse acmaz): bilgiler pencere acilirken yuklenir
+      let veri = null, veriHata = null;
+      siparisEtiketVeri(L).then((v) => { veri = v; say(); }, (err) => { veriHata = err; say(); });
+      const say = () => { q('#se-n').textContent = sec.size ? `${sec.size} seçili · ${Math.ceil(sec.size / adet)} sayfa` : 'Seçim yok'; q('#se-ok').disabled = !sec.size || !veri; q('#se-ok').textContent = veri ? 'Yazdır / PDF' : veriHata ? 'Bilgiler yüklenemedi' : 'Hazırlanıyor…'; };
       const ciz = () => {
         const G = gorunen();
         q('#se-l').innerHTML = G.map((s) => `<label class="row" style="cursor:pointer;gap:10px"><input type="checkbox" data-s="${s.id}" ${sec.has(s.id) ? 'checked' : ''} style="width:20px;height:20px;flex:none">
@@ -5128,14 +5131,15 @@ function siparisEtiketSec(data) {
       q('#se-hep').onchange = (e) => { gorunen().forEach((s) => (e.target.checked ? sec.add(s.id) : sec.delete(s.id))); ciz(); };
       q('#se-q').oninput = ciz;
       q('#se-a').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; adet = +b.dataset.a; try { localStorage.setItem('se_adet', String(adet)); } catch { /* */ } $$('#se-a .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); say(); };
-      q('#se-ok').onclick = (e) => busy(e.currentTarget, async () => {
-        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); await siparisEtiketYazdir(secili, adet); m.close(); } catch (err) { fail(err); }
-      });
+      q('#se-ok').onclick = () => {
+        if (!veri) return;
+        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); siparisEtiketYazdir(secili, adet, veri); m.close(); } catch (err) { fail(err); }
+      };
       ciz();
     }
   });
 }
-async function siparisEtiketYazdir(list, adet) {
+async function siparisEtiketVeri(list) {
   const ids = list.map((s) => s.id).join(','), cids = [...new Set(list.map((s) => s.cari_id).filter(Boolean))].join(',');
   const [kal, car, pls] = await Promise.all([
     api.get('siparis_kalemleri', `select=siparis_id,miktar,urunler(kod,ad,birim)&siparis_id=in.(${ids})&order=id.asc`),
@@ -5143,7 +5147,9 @@ async function siparisEtiketYazdir(list, adet) {
     api.get('platform_siparisler', `select=siparis_id,platform,siparis_no,musteri,alici,telefon,sehir,adres&siparis_id=in.(${ids})`).catch(() => [])
   ]);
   const K = {}; kal.forEach((k) => (K[k.siparis_id] ||= []).push(k));
-  const C = Object.fromEntries(car.map((c) => [c.id, c])), P = Object.fromEntries(pls.map((p) => [p.siparis_id, p]));
+  return { K, C: Object.fromEntries(car.map((c) => [c.id, c])), P: Object.fromEntries(pls.map((p) => [p.siparis_id, p])) };
+}
+function siparisEtiketYazdir(list, adet, { K, C, P }) {
   const kutu = (s) => {
     const c = C[s.cari_id] || {}, p = P[s.id];
     const ad = p ? (p.alici || p.musteri || s.cari_unvan) : (c.unvan || s.cari_unvan);
@@ -5187,7 +5193,7 @@ async function siparisEtiketYazdir(list, adet) {
     #print-root .se-alt { flex: none; display: flex; justify-content: space-between; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
   </style>${sayfalar.map((s) => `<div class="se-s">${s.map(kutu).join('')}</div>`).join('')}`;
   window.scrollTo(0, 0);
-  setTimeout(() => window.print(), 80);
+  window.print(); // dokunusun icinde, beklemeden (Safari)
 }
 function ypYazdir(list) {
   const firma = 'GRADDE LTD ŞTİ'; // yedek parca etiketinde gonderen sabit
@@ -11745,7 +11751,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.90';
+const APP_V = '3.91';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
