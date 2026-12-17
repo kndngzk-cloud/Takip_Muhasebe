@@ -865,7 +865,7 @@ async function viewSiparisler() {
   const opt = (arr, sec, bos) => `<option value="">${bos}</option>` + arr.map((v) => `<option ${v === sec ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const DONEM = ['Tümü', 'Bugün', 'Bu hafta', 'Bu ay', 'Geçen ay', 'Son 3 ay', 'Bu yıl', 'Özel'];
   $('#view').innerHTML = `${siparisTabs('sip', plSorun)}
-    <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Cari, fiş no, şehir ara…" value="${esc(ui.q)}"></div></div>
+    <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Cari, fiş no, şehir ara…" value="${esc(ui.q)}"></div><button class="btn" id="se-yaz" title="Sevk bekleyen siparişlerden etiket yazdır (A4'e 4 / 6)">${icon('print')}Etiket yazdır</button></div>
     <div class="chips" id="c1">${[['Tümü', 'Tümü'], ['Beklemede', 'Sevk bekleyen'], ['Yolda', 'Yolda (ithalat)'], ['Sevk Edildi', 'Sevk Edildi'], ['İptal', 'İptal']].map(([d, t]) => `<button class="chip ${ui.durum === d ? 'on' : ''}" data-d="${d}">${t}</button>`).join('')}
       <span style="width:8px"></span>${['Tümü', 'R', 'GR'].map((t) => `<button class="chip ${ui.tip === t ? 'on' : ''}" data-t="${t}">${t === 'Tümü' ? 'R + GR' : t}</button>`).join('')}</div>
     <details class="gum" id="flt" style="margin:0 0 10px">
@@ -939,6 +939,7 @@ async function viewSiparisler() {
   [['f-min', 'min'], ['f-max', 'max']].forEach(([id, k]) => ($('#' + id).oninput = (e) => { ui[k] = e.target.value.trim(); draw(); }));
   let zt; $('#f-urun').oninput = (e) => { ui.urun = e.target.value.trim(); clearTimeout(zt); zt = setTimeout(async () => { if (ui.urun) await urunYukle(); draw(); }, 250); };
   $('#f-temizle').onclick = () => { Object.assign(ui, BOS); viewSiparisler(); };
+  $('#se-yaz').onclick = () => siparisEtiketSec(data);
   if (ui.urun) await urunYukle();
   draw();
 }
@@ -5098,6 +5099,96 @@ async function ypForm(y) {
   });
 }
 // A4'e 2 x 3 = 6 kutu; az kayit olsa da kutu boyu ayni kalir
+/* ------------------------------------------------------------------ */
+/* Siparis etiketi: sevk bekleyen siparislerden secilenler, A4'e 4 ya da 6 (kargo posetine yapistirmak icin) */
+/* ------------------------------------------------------------------ */
+function siparisEtiketSec(data) {
+  const L = data.filter((s) => s.durum === 'Beklemede').sort((a, b) => b.fis_no - a.fis_no);
+  if (!L.length) return toast('Sevk bekleyen sipariş yok', 'err');
+  const sec = new Set(); let adet = +yerelAl('se_adet', '6') === 4 ? 4 : 6;
+  modal({
+    title: 'Sipariş etiketi yazdır',
+    body: `<div class="field"><label>Bir A4 sayfaya</label><div class="chips" id="se-a" style="margin:0">${[4, 6].map((n) => `<button type="button" class="chip ${adet === n ? 'on' : ''}" data-a="${n}">${n} etiket</button>`).join('')}</div></div>
+      <div class="search" style="margin:4px 0 8px">${icon('search')}<input id="se-q" placeholder="Cari, fiş no, şehir ara…"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:0 2px 6px"><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="se-hep"> Tümünü seç</label><span class="tiny" id="se-n"></span></div>
+      <div class="list" id="se-l" style="max-height:48vh;overflow:auto"></div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="se-ok">Yazdır / PDF</button>',
+    onMount: (m) => {
+      const q = (x) => $(x, m.el);
+      const gorunen = () => { const t = norm(q('#se-q').value); return L.filter((s) => !t || norm(`${s.cari_unvan} fis ${s.fis_no} ${s.sevk_sehri || ''} ${s.platform || ''}`).includes(t)); };
+      const say = () => { q('#se-n').textContent = sec.size ? `${sec.size} seçili · ${Math.ceil(sec.size / adet)} sayfa` : 'Seçim yok'; q('#se-ok').disabled = !sec.size; };
+      const ciz = () => {
+        const G = gorunen();
+        q('#se-l').innerHTML = G.map((s) => `<label class="row" style="cursor:pointer;gap:10px"><input type="checkbox" data-s="${s.id}" ${sec.has(s.id) ? 'checked' : ''} style="width:20px;height:20px;flex:none">
+          <div class="main-col"><div class="t">${esc(s.cari_unvan || '–')}</div><div class="st"><span class="num">Fiş ${s.fis_no}</span> · ${fmtD(s.tarih)}${s.sevk_sehri ? ` · ${esc(s.sevk_sehri)}` : ''}${s.platform ? ` · ${esc(s.platform)}` : ''}${s.gonderim_sekli ? ` · ${esc(s.gonderim_sekli)}` : ''}</div>
+          ${s.urun_ozet ? `<div class="tiny" style="white-space:normal">${esc(String(s.urun_ozet).slice(0, 90))}</div>` : ''}</div></label>`).join('') || '<div class="empty">Kayıt yok</div>';
+        q('#se-hep').checked = G.length > 0 && G.every((s) => sec.has(s.id)); say();
+      };
+      q('#se-l').onchange = (e) => { const c = e.target.closest('[data-s]'); if (!c) return; c.checked ? sec.add(+c.dataset.s) : sec.delete(+c.dataset.s); q('#se-hep').checked = gorunen().every((s) => sec.has(s.id)); say(); };
+      q('#se-hep').onchange = (e) => { gorunen().forEach((s) => (e.target.checked ? sec.add(s.id) : sec.delete(s.id))); ciz(); };
+      q('#se-q').oninput = ciz;
+      q('#se-a').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; adet = +b.dataset.a; try { localStorage.setItem('se_adet', String(adet)); } catch { /* */ } $$('#se-a .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); say(); };
+      q('#se-ok').onclick = (e) => busy(e.currentTarget, async () => {
+        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); await siparisEtiketYazdir(secili, adet); m.close(); } catch (err) { fail(err); }
+      });
+      ciz();
+    }
+  });
+}
+async function siparisEtiketYazdir(list, adet) {
+  const ids = list.map((s) => s.id).join(','), cids = [...new Set(list.map((s) => s.cari_id).filter(Boolean))].join(',');
+  const [kal, car, pls] = await Promise.all([
+    api.get('siparis_kalemleri', `select=siparis_id,miktar,urunler(kod,ad,birim)&siparis_id=in.(${ids})&order=id.asc`),
+    cids ? api.get('cariler', `select=id,unvan,yetkili,telefon,sehir,ilce,adres&id=in.(${cids})`) : [],
+    api.get('platform_siparisler', `select=siparis_id,platform,siparis_no,musteri,alici,telefon,sehir,adres&siparis_id=in.(${ids})`).catch(() => [])
+  ]);
+  const K = {}; kal.forEach((k) => (K[k.siparis_id] ||= []).push(k));
+  const C = Object.fromEntries(car.map((c) => [c.id, c])), P = Object.fromEntries(pls.map((p) => [p.siparis_id, p]));
+  const kutu = (s) => {
+    const c = C[s.cari_id] || {}, p = P[s.id];
+    const ad = p ? (p.alici || p.musteri || s.cari_unvan) : (c.unvan || s.cari_unvan);
+    const yet = p ? (p.alici && p.musteri && p.alici !== p.musteri ? p.musteri : '') : c.yetkili;
+    const tel = p ? p.telefon : c.telefon;
+    const adres = p ? [p.adres, p.sehir && !norm(p.adres || '').includes(norm(p.sehir)) ? p.sehir : ''].filter(Boolean).join(' ')
+      : [c.adres, [c.ilce, c.sehir || s.sevk_sehri].filter(Boolean).join(' / ')].filter(Boolean).join(', ');
+    const ks = K[s.id] || [];
+    return `<div class="se-k">
+      <div class="se-ust"><b>Fiş ${s.fis_no}</b><span>${fmtD(s.tarih)}${p ? ` · ${esc(p.platform)} ${esc(p.siparis_no || '')}` : ''}</span></div>
+      <div class="se-ic"><div class="se-et">ALICI</div>
+        <div class="se-ad">${esc(ad || '–')}</div>
+        ${yet ? `<div>${esc(yet)}</div>` : ''}
+        ${tel ? `<div><b>Tel:</b> ${esc(tel)}</div>` : ''}
+        <div class="se-adr">${esc(adres || s.sevk_sehri || '')}</div>
+        ${s.gonderim_sekli ? `<div class="se-gs">${esc(String(s.gonderim_sekli).toLocaleUpperCase('tr-TR'))}</div>` : ''}
+        <div class="se-et">İÇERİK</div>
+        <div class="se-ur">${ks.map((k) => `<div>${fmtN(k.miktar)} ${esc(k.urunler?.birim || 'ad.')} · ${esc(k.urunler?.ad || '')}${k.urunler?.kod ? ` <span class="se-kod">${esc(k.urunler.kod)}</span>` : ''}</div>`).join('')}</div>
+        ${s.aciklama ? `<div class="se-not">Not: ${esc(s.aciklama)}</div>` : ''}</div>
+      <div class="se-alt"><span>${ks.length} kalem · ${fmtN(ks.reduce((a, k) => a + num(k.miktar), 0))} adet</span><span>Gönderen: GRADDE LTD ŞTİ</span></div></div>`;
+  };
+  const satir = adet === 4 ? 2 : 3;
+  const sayfalar = []; for (let i = 0; i < list.length; i += adet) sayfalar.push(list.slice(i, i + adet));
+  $('#print-root').innerHTML = `<style>@page { size: A4; margin: 0 }
+    @media print { html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; } #print-root { margin: 0 !important; padding: 0 !important; } }
+    #print-root .se-s { width: 210mm; height: 296mm; padding: 10mm 9mm; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(${satir}, minmax(0, 1fr)); gap: 5mm; box-sizing: border-box; overflow: hidden; font-family: Arial, sans-serif; color: #000; }
+    #print-root .se-s:not(:last-child) { break-after: page; page-break-after: always; }
+    #print-root .se-k { border: 1.4px solid #000; border-radius: 3mm; padding: 4mm; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; font-size: ${adet === 4 ? 10.5 : 9.5}pt; line-height: 1.25; min-height: 0; }
+    #print-root .se-ic { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .6mm; }
+    #print-root .se-ic > * { flex: none; }
+    #print-root .se-ust { display: flex; justify-content: space-between; gap: 3mm; border-bottom: 1px solid #000; padding-bottom: 1.5mm; font-size: ${adet === 4 ? 11 : 10}pt; }
+    #print-root .se-et { font-size: 7pt; letter-spacing: .08em; color: #444; margin-top: 1mm; }
+    #print-root .se-ad { font-size: ${adet === 4 ? 14 : 12}pt; font-weight: 700; line-height: 1.2; }
+    #print-root .se-adr { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+    #print-root .se-gs { font-weight: 700; font-size: 10.5pt; }
+    #print-root .se-ur { font-size: ${adet === 4 ? 10 : 9}pt; overflow: hidden; }
+    #print-root .se-ur > div { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    #print-root .se-ust b { white-space: nowrap; }
+    #print-root .se-kod { color: #555; font-size: 8pt; }
+    #print-root .se-not { font-size: 8.5pt; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    #print-root .se-alt { flex: none; display: flex; justify-content: space-between; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
+  </style>${sayfalar.map((s) => `<div class="se-s">${s.map(kutu).join('')}</div>`).join('')}`;
+  window.scrollTo(0, 0);
+  setTimeout(() => window.print(), 80);
+}
 function ypYazdir(list) {
   const firma = 'GRADDE LTD ŞTİ'; // yedek parca etiketinde gonderen sabit
   const kutu = (y) => `<div class="yp-k">
@@ -11654,7 +11745,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.89';
+const APP_V = '3.90';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
