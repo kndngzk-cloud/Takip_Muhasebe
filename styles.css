@@ -1144,3 +1144,31 @@ table.grp-tbl th, table.grp-tbl td { padding: 6px 8px; }
   .aj-tp-daha { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 1px 3px 0 19px; }
 }
 .aj-tp[hidden] { display: none !important; }
+
+/* renk tonlari (Ayarlar > Gorunum): data-renk yoksa varsayilan (Klasik / Lacivert) */
+html:not(.koyu)[data-renk="sade"] { --bg: #f0f0f1; --surface: #ffffff; --surface-2: #f7f7f8; --line: #e2e2e5; --brand: #2a2a2e; }
+html:not(.koyu)[data-renk="krem"] { --bg: #f3eee4; --surface: #fffdf9; --surface-2: #faf6ee; --line: #e6dece; --brand: #43342a; }
+html:not(.koyu)[data-renk="yesil"] { --bg: #e8efea; --surface: #ffffff; --surface-2: #f5f9f6; --line: #dbe5de; --brand: #1d3d2f; }
+html:not(.koyu)[data-renk="petrol"] { --bg: #e5eef0; --surface: #ffffff; --surface-2: #f4f9fa; --line: #d8e4e7; --brand: #12404a; }
+html:not(.koyu)[data-renk="murdum"] { --bg: #f0eaf2; --surface: #ffffff; --surface-2: #faf7fb; --line: #e6dce9; --brand: #42284d; }
+html.koyu[data-renk="fume"] { --bg: #1b1e23; --surface: #252930; --surface-2: #2f343c; --line: #3f4550; --text: #eef0f3; --text-2: #b5bbc5; --text-3: #8f97a3; --brand: #131519; }
+html.koyu[data-renk="gri"] { --bg: #151516; --surface: #1f1f21; --surface-2: #29292c; --line: #38383c; --text: #f0f0f2; --text-2: #b3b3b8; --text-3: #8c8c93; --brand: #0e0e0f; }
+html.koyu[data-renk="siyah"] { --bg: #000000; --surface: #121214; --surface-2: #1d1d20; --line: #2e2e33; --text: #f5f5f7; --text-2: #b0b0b6; --text-3: #8a8a91; --brand: #000000; }
+html.koyu[data-renk="petrol"] { --bg: #0c1a1e; --surface: #14272c; --surface-2: #1b333a; --line: #29474f; --text: #e8f1f3; --text-2: #a6bcc1; --text-3: #7f989e; --brand: #081316; }
+html.koyu[data-renk="orman"] { --bg: #101a15; --surface: #18261f; --surface-2: #20332a; --line: #2f483c; --text: #eaf2ed; --text-2: #a9bdb2; --text-3: #82988c; --brand: #0a120e; }
+html.koyu[data-renk="murdum"] { --bg: #1a131f; --surface: #271d2e; --surface-2: #33273c; --line: #483853; --text: #f2ecf5; --text-2: #bfb1c7; --text-3: #9a8ba3; --brand: #120c16; }
+html.koyu[data-renk="kahve"] { --bg: #1b1613; --surface: #28211d; --surface-2: #342b26; --line: #4a3e37; --text: #f4eeea; --text-2: #c3b6ad; --text-3: #9d9087; --brand: #120e0c; }
+html[data-renk] .sidebar, html[data-renk] .sidebar a:not(.active) { color: rgba(255,255,255,.84); }
+html[data-renk] .sidebar .brand small, html[data-renk] .sidebar .who { color: rgba(255,255,255,.6); }
+html[data-renk] .toast:not(.err):not(.ok) { background: var(--brand); }
+html.koyu[data-renk] .toast:not(.err):not(.ok) { background: var(--line); }
+html.koyu[data-renk] .soru-akis .sa-m:not(.ben):not(.op) { background: var(--surface-2); }
+html.koyu[data-renk] .aj-cz { background: var(--brand); }
+html.koyu[data-renk] .aj-r-gri { --aj-bg: var(--surface-2); --aj-br: var(--line); }
+.renk-sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); gap: 8px; }
+.renk-sec button { border: 1px solid var(--line); background: var(--surface); color: var(--text-2); border-radius: 12px; padding: 5px 5px 7px; font-size: 12px; font-weight: 600; cursor: pointer; min-width: 0; }
+.renk-sec button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
+.renk-sec .ro { display: flex; height: 44px; border-radius: 8px; overflow: hidden; margin-bottom: 6px; border: 1px solid var(--line); }
+.renk-sec .ro i { width: 30%; } .renk-sec .ro b { flex: 1; padding: 8px 7px; }
+.renk-sec .ro u { display: block; height: 100%; border-radius: 4px; border: 1px solid; }
+@media (max-width: 620px) { .grid2.gorunum-ust { grid-template-columns: 1fr; } }

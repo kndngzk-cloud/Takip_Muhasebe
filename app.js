@@ -201,10 +201,19 @@ const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const yerelAl = (k, v) => { try { return localStorage.getItem(k) || v; } catch { return v; } };
 const yerelYaz = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* */ } };
 const dilEn = () => yerelAl('ssc_dil', 'tr') === 'en';
+/* renk tonlari: [anahtar, ad, zemin, kart, cizgi, menu]; asil renkler styles.css'te (data-renk). Acik ve koyu temanin tonu ayri saklanir */
+const RENKLER = {
+  acik: [['', 'Klasik', '#e9edf3', '#ffffff', '#e3e7ef', '#16213a'], ['sade', 'Sade gri', '#f0f0f1', '#ffffff', '#e2e2e5', '#2a2a2e'], ['krem', 'Krem', '#f3eee4', '#fffdf9', '#e6dece', '#43342a'], ['yesil', 'Yeşil', '#e8efea', '#ffffff', '#dbe5de', '#1d3d2f'], ['petrol', 'Petrol', '#e5eef0', '#ffffff', '#d8e4e7', '#12404a'], ['murdum', 'Mürdüm', '#f0eaf2', '#ffffff', '#e6dce9', '#42284d']],
+  koyu: [['', 'Lacivert', '#0e1424', '#161e33', '#273152', '#0b1020'], ['fume', 'Füme', '#1b1e23', '#252930', '#3f4550', '#131519'], ['gri', 'Nötr gri', '#151516', '#1f1f21', '#38383c', '#0e0e0f'], ['siyah', 'Siyah', '#000000', '#121214', '#2e2e33', '#000000'], ['petrol', 'Petrol', '#0c1a1e', '#14272c', '#29474f', '#081316'], ['orman', 'Orman yeşili', '#101a15', '#18261f', '#2f483c', '#0a120e'], ['murdum', 'Mürdüm', '#1a131f', '#271d2e', '#483853', '#120c16'], ['kahve', 'Kahve', '#1b1613', '#28211d', '#4a3e37', '#120e0c']]
+};
+const renkAl = (m) => { const k = yerelAl(`ssc_renk_${m}`, ''); return RENKLER[m].some((r) => r[0] === k) ? k : ''; };
 function temaUygula() {
   const t = yerelAl('ssc_tema', 'acik');
   const koyu = t === 'koyu' || (t === 'sistem' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.classList.toggle('koyu', koyu);
+  const d = document.documentElement, r = renkAl(koyu ? 'koyu' : 'acik');
+  d.classList.toggle('koyu', koyu);
+  r ? d.setAttribute('data-renk', r) : d.removeAttribute('data-renk');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', r ? RENKLER[koyu ? 'koyu' : 'acik'].find((x) => x[0] === r)[5] : '#16213a');
 }
 temaUygula();
 try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', temaUygula); } catch {}
@@ -4308,10 +4317,11 @@ async function viewAyarlar() {
   $('#view').innerHTML = `
     <div class="card">
       <h2>Görünüm ve dil</h2>
-      <div class="grid2">
+      <div class="grid2 gorunum-ust">
         <div class="field"><label>Tema</label><div class="seg" id="s-tema">${[['acik', 'Açık'], ['koyu', 'Koyu'], ['sistem', 'Telefona göre']].map(([v, l]) => `<button type="button" data-v="${v}" class="${v === tema ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="field"><label>Dil / Language</label><div class="seg" id="s-dil" data-cevirme>${[['tr', 'Türkçe'], ['en', 'English']].map(([v, l]) => `<button type="button" data-v="${v}" class="${v === dil ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       </div>
+      ${[['acik', 'Açık tema rengi'], ['koyu', 'Koyu tema rengi']].map(([m, l]) => `<div class="field"><label>${l}</label><div class="renk-sec" data-mod="${m}">${RENKLER[m].map(([k, ad, zem, kart, ciz, menu]) => `<button type="button" data-v="${k}" aria-pressed="${renkAl(m) === k}" class="${renkAl(m) === k ? 'on' : ''}"><span class="ro" style="background:${zem}"><i style="background:${menu}"></i><b><u style="background:${kart};border-color:${ciz}"></u></b></span>${ad}</button>`).join('')}</div></div>`).join('')}
       <p class="tiny" style="margin:0">Bu cihaza özel. Müşteriye giden çıktılar (fiş, ekstre, makbuz) Türkçe kalır.</p>
     </div>
     <div class="card">
@@ -4402,6 +4412,15 @@ async function viewAyarlar() {
   yedekListe();
   if (ad) entegrasyonKart();
   $('#s-tema').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; try { localStorage.setItem('ssc_tema', b.dataset.v); } catch {} $$('#s-tema button').forEach((x) => x.classList.toggle('on', x === b)); temaUygula(); };
+  // renk tonu: secilen ton diger temaya aitse tema da ona gecer ("Telefona gore" seciliyse tema degismez)
+  $$('.renk-sec').forEach((g) => { g.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const m = g.dataset.mod; yerelYaz(`ssc_renk_${m}`, b.dataset.v);
+    $$('button', g).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    const t = yerelAl('ssc_tema', 'acik');
+    if (t !== 'sistem' && t !== m) { yerelYaz('ssc_tema', m); $$('#s-tema button').forEach((x) => x.classList.toggle('on', x.dataset.v === m)); }
+    temaUygula();
+  }; });
   $('#s-dil').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.v === yerelAl('ssc_dil', 'tr')) return; try { localStorage.setItem('ssc_dil', b.dataset.v); } catch {} location.reload(); };
   $('#s-now')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const r = await (await api.raw('functions/v1/gunluk-yedek', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
