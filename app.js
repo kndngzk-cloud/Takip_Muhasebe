@@ -5133,7 +5133,7 @@ function siparisEtiketSec(data) {
       q('#se-a').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; adet = +b.dataset.a; try { localStorage.setItem('se_adet', String(adet)); } catch { /* */ } $$('#se-a .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); say(); };
       q('#se-ok').onclick = () => {
         if (!veri) return;
-        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); siparisEtiketYazdir(secili, adet, veri); m.close(); } catch (err) { fail(err); }
+        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); m.close(); siparisEtiketYazdir(secili, adet, veri); } catch (err) { fail(err); }
       };
       ciz();
     }
@@ -5193,7 +5193,8 @@ function siparisEtiketYazdir(list, adet, { K, C, P }) {
     #print-root .se-alt { flex: none; display: flex; justify-content: space-between; gap: 3mm; border-top: 1px solid #000; padding-top: 1.5mm; font-size: 8pt; }
   </style>${sayfalar.map((s) => `<div class="se-s">${s.map(kutu).join('')}</div>`).join('')}`;
   window.scrollTo(0, 0);
-  window.print(); // dokunusun icinde, beklemeden (Safari)
+  // yedek parca ciktisiyla ayni yol (Safari'de calisiyor): sayfa cizilsin, sonra yazdir; dokunusun hemen ardindan (sunucu beklenmez)
+  setTimeout(() => window.print(), 80);
 }
 function ypYazdir(list) {
   const firma = 'GRADDE LTD ŞTİ'; // yedek parca etiketinde gonderen sabit
@@ -11751,7 +11752,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.91';
+const APP_V = '3.92';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
