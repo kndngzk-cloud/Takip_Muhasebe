@@ -8584,8 +8584,10 @@ async function viewVergiSim() {
     api.get('cin_kalemler', 'select=urun_id,birim_fiyat,gozetim_kg,dahil_urun_ids&order=id.desc&limit=500').catch(() => [])]);
   const R = ayar.ithalat || {};
   const aktif = urunler.filter((u) => u.aktif);
-  const sifonlar = aktif.filter((u) => u.kategori === 'SİFON');
-  const eviyeler = aktif.filter((u) => u.kategori === 'EVİYE' || (u.kategori !== 'SİFON' && u.kategori !== 'SABUNLUK' && /GRPVD|EVİYE/i.test(`${u.ad} ${u.kod}`)))
+  // sifonlar YEDEK PARCA kategorisinde: adindan taninir (ac kapa dugmesi gibi parcalar haric)
+  const sifonMu = (u) => u.kategori === 'SİFON' || (/S[İIi]FON/i.test(u.ad || '') && !/DÜĞME|AÇ KAPA/i.test(u.ad || ''));
+  const sifonlar = aktif.filter(sifonMu);
+  const eviyeler = aktif.filter((u) => u.kategori === 'EVİYE' || (!sifonMu(u) && u.kategori !== 'SABUNLUK' && norm(u.kategori) !== 'yedek parca' && /GRPVD|EVİYE/i.test(`${u.ad} ${u.kod}`)))
     .sort((a, b) => String(a.ad).localeCompare(String(b.ad), 'tr'));
   const sonK = (uid) => son.find((k) => k.urun_id === uid);
   const sonSifon = (uid) => son.find((k) => (k.dahil_urun_ids || []).map(Number).includes(uid))?.urun_id;
