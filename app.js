@@ -5112,14 +5112,14 @@ function siparisEtiketSec(data) {
       <div class="search" style="margin:4px 0 8px">${icon('search')}<input id="se-q" placeholder="Cari, fiş no, şehir ara…"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin:0 2px 6px"><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="se-hep"> Tümünü seç</label><span class="tiny" id="se-n"></span></div>
       <div class="list" id="se-l" style="max-height:48vh;overflow:auto"></div>`,
-    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="se-ok">Yazdır / PDF</button>',
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="se-ok">Hazırla</button>',
     onMount: (m) => {
       const q = (x) => $(x, m.el);
       const gorunen = () => { const t = norm(q('#se-q').value); return L.filter((s) => !t || norm(`${s.cari_unvan} fis ${s.fis_no} ${s.sevk_sehri || ''} ${s.platform || ''}`).includes(t)); };
       // Safari yazdirma penceresini yalniz dogrudan dokunusla acar (araya bekleme girerse acmaz): bilgiler pencere acilirken yuklenir
       let veri = null, veriHata = null;
       siparisEtiketVeri(L).then((v) => { veri = v; say(); }, (err) => { veriHata = err; say(); });
-      const say = () => { q('#se-n').textContent = sec.size ? `${sec.size} seçili · ${Math.ceil(sec.size / adet)} sayfa` : 'Seçim yok'; q('#se-ok').disabled = !sec.size || !veri; q('#se-ok').textContent = veri ? 'Yazdır / PDF' : veriHata ? 'Bilgiler yüklenemedi' : 'Hazırlanıyor…'; };
+      const say = () => { q('#se-n').textContent = sec.size ? `${sec.size} seçili · ${Math.ceil(sec.size / adet)} sayfa` : 'Seçim yok'; q('#se-ok').disabled = !sec.size || !veri; q('#se-ok').textContent = veri ? 'Hazırla' : veriHata ? 'Bilgiler yüklenemedi' : 'Hazırlanıyor…'; };
       const ciz = () => {
         const G = gorunen();
         q('#se-l').innerHTML = G.map((s) => `<label class="row" style="cursor:pointer;gap:10px"><input type="checkbox" data-s="${s.id}" ${sec.has(s.id) ? 'checked' : ''} style="width:20px;height:20px;flex:none">
@@ -5133,7 +5133,8 @@ function siparisEtiketSec(data) {
       q('#se-a').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; adet = +b.dataset.a; try { localStorage.setItem('se_adet', String(adet)); } catch { /* */ } $$('#se-a .chip', m.el).forEach((c) => c.classList.toggle('on', c === b)); say(); };
       q('#se-ok').onclick = () => {
         if (!veri) return;
-        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); m.close(); siparisEtiketYazdir(secili, adet, veri); } catch (err) { fail(err); }
+        try { const secili = L.filter((s) => sec.has(s.id)).sort((a, b) => a.fis_no - b.fis_no); m.close();
+          gorselPaylas(`Sipariş etiketleri · ${secili.length} sipariş`, `siparis-etiketleri-${today()}.png`, siparisEtiketCanvas(secili, adet, veri)); } catch (err) { fail(err); }
       };
       ciz();
     }
@@ -5148,6 +5149,73 @@ async function siparisEtiketVeri(list) {
   ]);
   const K = {}; kal.forEach((k) => (K[k.siparis_id] ||= []).push(k));
   return { K, C: Object.fromEntries(car.map((c) => [c.id, c])), P: Object.fromEntries(pls.map((p) => [p.siparis_id, p])) };
+}
+// Etiketler A4 gorseline (canvas) cizilir: iPad / iPhone uygulamasinda dogrudan yazdirma calismadigi icin
+// PDF / Paylas / Yazdir secenekleri olan pencereden verilir (teklif, ekstre ile ayni yol)
+function siparisEtiketCanvas(list, adet, { K, C, P }) {
+  const DPI = 150, mm = DPI / 25.4, pt = DPI / 72, W = Math.round(210 * mm), H = Math.round(297 * mm);
+  const kol = 2, sat = adet === 4 ? 2 : 3, px = 9 * mm, py = 10 * mm, gap = 5 * mm;
+  const bw = (W - 2 * px - gap) / kol, bh = (H - 2 * py - gap * (sat - 1)) / sat, ic = 4 * mm;
+  const F = (b, s) => `${b ? '700 ' : ''}${Math.round(s * pt)}px Arial, Helvetica, sans-serif`;
+  const sarma = (x, t, maxW, maxS) => {
+    const kel = String(t || '').split(/\s+/).filter(Boolean), out = []; let s = '';
+    for (const k of kel) {
+      const d = s ? s + ' ' + k : k;
+      if (x.measureText(d).width <= maxW) { s = d; continue; }
+      if (s) out.push(s); s = k;
+      while (x.measureText(s).width > maxW && s.length > 1) { let i = s.length - 1; while (i > 1 && x.measureText(s.slice(0, i)).width > maxW) i--; out.push(s.slice(0, i)); s = s.slice(i); }
+    }
+    if (s) out.push(s);
+    if (out.length > maxS) { out.length = maxS; let l = out[maxS - 1]; while (l && x.measureText(l + '…').width > maxW) l = l.slice(0, -1); out[maxS - 1] = l + '…'; }
+    return out;
+  };
+  const kutu = (x, s, bx, by) => {
+    const c = C[s.cari_id] || {}, p = P[s.id], ks = K[s.id] || [];
+    const ad = p ? (p.alici || p.musteri || s.cari_unvan) : (c.unvan || s.cari_unvan);
+    const yet = p ? (p.alici && p.musteri && p.alici !== p.musteri ? p.musteri : '') : c.yetkili;
+    const tel = p ? p.telefon : c.telefon;
+    const adres = p ? [p.adres, p.sehir && !norm(p.adres || '').includes(norm(p.sehir)) ? p.sehir : ''].filter(Boolean).join(' ')
+      : [c.adres, [c.ilce, c.sehir || s.sevk_sehri].filter(Boolean).join(' / ')].filter(Boolean).join(', ');
+    const k4 = adet === 4, cw = bw - 2 * ic, L = bx + ic, R = bx + bw - ic;
+    x.strokeStyle = '#000'; x.lineWidth = 1.4 * pt; x.beginPath(); x.roundRect(bx, by, bw, bh, 3 * mm); x.stroke();
+    x.fillStyle = '#000'; x.textBaseline = 'top';
+    let y = by + ic;
+    // ust: fis no / tarih
+    x.font = F(true, k4 ? 11 : 10); x.textAlign = 'left'; x.fillText(`Fiş ${s.fis_no}`, L, y);
+    x.font = F(false, k4 ? 10 : 9); x.textAlign = 'right'; x.fillText(`${fmtD(s.tarih)}${p ? ` · ${p.platform} ${p.siparis_no || ''}` : ''}`, R, y + 1); x.textAlign = 'left';
+    y += (k4 ? 11 : 10) * pt * 1.35; x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, y); x.lineTo(R, y); x.stroke(); y += 1.5 * mm;
+    const altY = by + bh - ic - 8 * pt * 1.3 - 1.5 * mm; // alt cizgi
+    const yaz = (t, font, sz, maxS, renk = '#000') => {
+      x.font = font; x.fillStyle = renk;
+      for (const l of sarma(x, t, cw, maxS)) { if (y + sz * pt > altY - 1 * mm) return false; x.fillText(l, L, y); y += sz * pt * 1.25; }
+      x.fillStyle = '#000'; return true;
+    };
+    const et = (t) => { y += 0.8 * mm; yaz(t, F(false, 7), 7, 1, '#555'); };
+    et('ALICI');
+    yaz(ad || '–', F(true, k4 ? 14 : 12), k4 ? 14 : 12, 2);
+    const nb = k4 ? 10.5 : 9.5;
+    if (yet) yaz(yet, F(false, nb), nb, 1);
+    if (tel) yaz(`Tel: ${tel}`, F(false, nb), nb, 1);
+    yaz(adres || s.sevk_sehri || '', F(false, nb), nb, 3);
+    if (s.gonderim_sekli) yaz(String(s.gonderim_sekli).toLocaleUpperCase('tr-TR'), F(true, 10.5), 10.5, 1);
+    et('İÇERİK');
+    const ub = k4 ? 10 : 9;
+    for (const k of ks) if (!yaz(`${fmtN(k.miktar)} ${k.urunler?.birim || 'ad.'} · ${k.urunler?.ad || ''}${k.urunler?.kod ? ` (${k.urunler.kod})` : ''}`, F(false, ub), ub, 2)) break;
+    if (s.aciklama) { y += 0.6 * mm; yaz(`Not: ${s.aciklama}`, F(false, 8.5), 8.5, 2); }
+    // alt
+    x.lineWidth = 1 * pt; x.beginPath(); x.moveTo(L, altY); x.lineTo(R, altY); x.stroke();
+    x.font = F(false, 8); x.fillStyle = '#000';
+    x.fillText(`${ks.length} kalem · ${fmtN(ks.reduce((a, k) => a + num(k.miktar), 0))} adet`, L, altY + 1.5 * mm);
+    x.textAlign = 'right'; x.fillText('Gönderen: GRADDE LTD ŞTİ', R, altY + 1.5 * mm); x.textAlign = 'left';
+  };
+  const sayfalar = [];
+  for (let i = 0; i < list.length; i += adet) {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    list.slice(i, i + adet).forEach((s, j) => kutu(x, s, px + (j % kol) * (bw + gap), py + Math.floor(j / kol) * (bh + gap)));
+    sayfalar.push(cv);
+  }
+  const ilk = sayfalar[0]; ilk.sayfalar = sayfalar; return ilk;
 }
 function siparisEtiketYazdir(list, adet, { K, C, P }) {
   const kutu = (s) => {
@@ -11752,7 +11820,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.92';
+const APP_V = '3.93';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
