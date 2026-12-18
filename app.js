@@ -8611,6 +8611,70 @@ function vergiAdimTablo(x, A, o, baslik) {
    CIF = FOB + navlun + sigorta payi · kiymet = max(gozetim, CIF) · GV, IGV, KDV, indirilemeyen KDV
    Birim maliyet (KDV haric) = CIF x kur + gumruk masrafi payi (degere gore) + GV + IGV + indirilemeyen KDV
    Sifon dahilse kendi maliyeti eviyenin maliyetine eklenir. */
+/* Simulasyon kayitlari: ekrandaki hesap (localStorage) veritabanina adi ve tarihiyle kaydedilir; gecmis kayitlar acilir */
+const simZaman = (t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+function simKayitBar(tur, key) {
+  const kk = key + '_kayit';
+  let k = null; try { k = JSON.parse(localStorage.getItem(kk) || 'null'); } catch { k = null; }
+  return `<div class="card" id="sim-bar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:12px">
+    <div style="flex:1 1 200px;min-width:0"><div class="tiny">${k ? 'Açık kayıt' : 'Kaydedilmemiş simülasyon'}</div><div style="font-weight:600">${k ? esc(k.ad) : 'Yeni simülasyon'}</div>${k?.zaman ? `<div class="tiny">son kayıt ${simZaman(k.zaman)}</div>` : ''}</div>
+    <div class="btn-row" style="margin:0"><button class="btn sm primary" id="sim-kaydet">Kaydet</button>${k ? '<button class="btn sm" id="sim-farkli">Farklı kaydet</button>' : ''}<button class="btn sm" id="sim-yeni">Yeni simülasyon</button><button class="btn sm" id="sim-gecmis">Kayıtlı simülasyonlar</button></div></div>`;
+}
+function simKayitBagla(tur, key) {
+  const kk = key + '_kayit';
+  const oku = () => { try { return JSON.parse(localStorage.getItem(kk) || 'null'); } catch { return null; } };
+  const yaz = (v) => { try { v ? localStorage.setItem(kk, JSON.stringify(v)) : localStorage.removeItem(kk); } catch { /* */ } };
+  const veri = () => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+  const yeniKayit = (ad0) => modal({
+    title: 'Simülasyonu kaydet',
+    body: `<div class="field"><label>Ad</label><input class="input" id="sk-ad" value="${esc(ad0)}" placeholder="Örn. GR006 teklif · 40x50 silver"></div><div class="tiny">Tarih ve saat kendiliğinden eklenir.</div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="sk-ok">Kaydet</button>',
+    onMount: (m) => { const i = $('#sk-ad', m.el); i.focus(); i.select();
+      $('#sk-ok', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+        const ad = i.value.trim(); if (!ad) return toast('Bir ad yazın', 'err');
+        const v = veri(); if (!v) return toast('Kaydedilecek hesap yok', 'err');
+        try { const [r] = await api.insert('vergi_simulasyonlari', [{ tur, ad, veri: v }]); yaz({ id: r.id, ad, zaman: r.guncelleme || new Date().toISOString() }); m.close(); toast('Kaydedildi', 'ok'); render(); } catch (err) { fail(err); }
+      }); }
+  });
+  $('#sim-kaydet').onclick = (e) => {
+    const k = oku();
+    if (!k) return yeniKayit(`Simülasyon ${fmtD(today())}`);
+    busy(e.currentTarget, async () => {
+      const v = veri(); if (!v) return toast('Kaydedilecek hesap yok', 'err');
+      try { const z = new Date().toISOString(); const r = await api.update('vergi_simulasyonlari', `id=eq.${k.id}`, { veri: v, guncelleme: z });
+        if (Array.isArray(r) && !r.length) { yaz(null); return yeniKayit(k.ad); } // kayit silinmis: yeni olarak kaydet
+        yaz({ ...k, zaman: z }); toast(`“${k.ad}” güncellendi`, 'ok'); render(); } catch (err) { fail(err); }
+    });
+  };
+  $('#sim-farkli')?.addEventListener('click', () => yeniKayit(`${oku()?.ad || 'Simülasyon'} (kopya)`));
+  $('#sim-yeni').onclick = async () => {
+    if (!(await confirmBox('Yeni simülasyon', 'Ekrandaki hesap temizlenir. Kaydetmediğiniz değişiklikler kaybolur; kaydettiyseniz “Kayıtlı simülasyonlar”dan yeniden açabilirsiniz.', 'Yeni simülasyon'))) return;
+    try { localStorage.removeItem(key); } catch { /* */ } yaz(null); render();
+  };
+  $('#sim-gecmis').onclick = async () => {
+    let L; try { L = await api.get('vergi_simulasyonlari', `select=id,ad,veri,olusturma,guncelleme&tur=eq.${tur}&order=guncelleme.desc&limit=200`); } catch (err) { return fail(err); }
+    const ozet = (v) => { const s = (v?.satirlar || []).filter((x) => num(x.adet) > 0); return s.length ? `${s.length} ürün · ${fmtN(s.reduce((a, x) => a + num(x.adet), 0))} adet` : ''; };
+    modal({
+      title: 'Kayıtlı simülasyonlar',
+      body: L.length ? `<div class="list">${L.map((x) => `<div class="row" data-ac="${x.id}" style="cursor:pointer"><div class="main-col"><div class="t">${esc(x.ad)}</div>
+          <div class="st">${simZaman(x.guncelleme)}${x.guncelleme !== x.olusturma ? ` · ilk kayıt ${fmtD(x.olusturma)}` : ''}${ozet(x.veri) ? ` · ${ozet(x.veri)}` : ''}</div></div>
+          ${isAdmin() ? `<button class="icon-btn" data-sil="${x.id}" title="Sil">${icon('trash')}</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">Henüz kayıtlı simülasyon yok</div>',
+      foot: '<button class="btn" data-close>Kapat</button>',
+      onMount: (m) => {
+        $('.list', m.el)?.addEventListener('click', async (e) => {
+          const sb = e.target.closest('[data-sil]');
+          if (sb) { e.stopPropagation(); const x = L.find((y) => y.id === +sb.dataset.sil);
+            if (!(await confirmBox('Simülasyonu sil', `“${esc(x.ad)}” silinsin mi?`, 'Sil', true))) return;
+            try { await api.del('vergi_simulasyonlari', `id=eq.${x.id}`); if (oku()?.id === x.id) yaz(null); sb.closest('.row').remove(); toast('Silindi', 'ok'); } catch (err) { fail(err); } return; }
+          const r = e.target.closest('[data-ac]'); if (!r) return;
+          const x = L.find((y) => y.id === +r.dataset.ac);
+          try { localStorage.setItem(key, JSON.stringify(x.veri)); } catch { /* */ }
+          yaz({ id: x.id, ad: x.ad, zaman: x.guncelleme }); m.close(); toast(`“${x.ad}” açıldı`, 'ok'); render();
+        });
+      }
+    });
+  };
+}
 const VSIM_KEY = 'ssc_vsim';
 const vsimSekme = (ak) => `<div class="seg" style="margin:0 0 12px"><button type="button" class="${ak === 'eviye' ? 'on' : ''}" data-nav="#/vergi-simulator">Eviye vergi simülatörü</button><button type="button" class="${ak === 'genel' ? 'on' : ''}" data-nav="#/vergi-simulator/genel">Genel vergi simülatörü</button></div>`;
 async function viewVergiSim() {
@@ -8677,7 +8741,7 @@ async function viewVergiSim() {
   const v = (x) => (x === '' || x === null || x === undefined ? '' : fmtN(x));
   const inp = (cls, val, w = 90, ph = '') => `<input class="input ${cls}" inputmode="decimal" style="width:${w}px;padding:6px 8px;text-align:right" value="${v(val)}" placeholder="${ph}">`;
 
-  $('#view').innerHTML = `${vsimSekme('eviye')}
+  $('#view').innerHTML = `${vsimSekme('eviye')}${simKayitBar('eviye', VSIM_KEY)}
     <div class="card">
       <p class="small muted" style="margin-top:0">Fabrikadan almayı düşündüğün eviyeleri yaz; depo giriş maliyetini, gümrükte ödenecek vergiyi ve kârı hesaplar. <b>Hiçbir kayıt oluşturmaz.</b> Hesap, ithalat detayındaki vergi hesabıyla aynıdır.</p>
       <div class="grid3">
@@ -8855,7 +8919,8 @@ async function viewVergiSim() {
   ['#vs-ren', '#vs-rboy', '#vs-rder', '#vs-rkal', '#vs-rcer', '#vs-rkg'].forEach((s) => { $(s).oninput = () => { hesap(); satirCiz(); }; });
   ['#vs-kur', '#vs-kur2', '#vs-kdv', '#vs-nav', '#vs-sig', '#vs-mas', '#vs-masK', '#vs-egv', '#vs-eigv', '#vs-egoz', '#vs-sgv', '#vs-sigv', '#vs-sgoz'].forEach((s) => { $(s).oninput = hesap; });
   $('#vs-ekle').onclick = (e) => { e.preventDefault(); S.satirlar.push(yeniSatir(null)); satirCiz(); };
-  $('#vs-sifirla').onclick = () => { try { localStorage.removeItem(VSIM_KEY); } catch {} render(); };
+  $('#vs-sifirla').onclick = () => { try { localStorage.removeItem(VSIM_KEY); localStorage.removeItem(VSIM_KEY + '_kayit'); } catch {} render(); };
+  kaydet(); simKayitBagla('eviye', VSIM_KEY);
   $('#vs-cin').onclick = () => {
     const ev = S.satirlar.filter((s) => s.urun_id && num(s.adet) > 0);
     const yeni = S.satirlar.filter((s) => !s.urun_id && num(s.adet) > 0).length;
@@ -8908,7 +8973,7 @@ async function viewGenelVergiSim() {
   const adOf = (x) => x.kaynak.startsWith('u') ? (aktif.find((u) => u.id === +x.kaynak.slice(1))?.ad || '') : (x.ad || 'Ürün');
   const pbS = () => PB[S.pb] || S.pb;
 
-  $('#view').innerHTML = `${vsimSekme('genel')}
+  $('#view').innerHTML = `${vsimSekme('genel')}${simKayitBar('genel', GSIM_KEY)}
     <div class="card">
       <p class="small muted" style="margin-top:0">Testere, delici, aksesuar… her türlü ithalat için. Ürünü listeden seç (oranlar ürün kartından / GTİP kayıtlarından gelir) ya da elle yaz; gözetim var mı yok mu seç. <b>Hiçbir kayıt oluşturmaz.</b> Hesap, ithalat detayındaki vergi hesabıyla aynıdır.</p>
       <div class="grid3">
@@ -9036,7 +9101,8 @@ async function viewGenelVergiSim() {
   $('#gs-dag').onchange = hesap;
   $('#gs-pb').onchange = () => { S.pb = $('#gs-pb').value; const k = guncelKur(S.pb); if (k) $('#gs-kur').value = fmtN(Math.round(k * 100) / 100); hesap(); render(); };
   $('#gs-ekle').onclick = (e) => { e.preventDefault(); S.satirlar.push(bos()); satirCiz(); };
-  $('#gs-sifirla').onclick = () => { try { localStorage.removeItem(GSIM_KEY); } catch {} render(); };
+  $('#gs-sifirla').onclick = () => { try { localStorage.removeItem(GSIM_KEY); localStorage.removeItem(GSIM_KEY + '_kayit'); } catch {} render(); };
+  kaydet(); simKayitBagla('genel', GSIM_KEY);
   satirCiz(); hesap();
 }
 
@@ -11973,7 +12039,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.00';
+const APP_V = '4.01';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
