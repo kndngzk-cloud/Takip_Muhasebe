@@ -8,14 +8,14 @@
 
 -- 1) gunluk kur gecmisi
 create or replace function private.tg_kur_gecmis() returns trigger language plpgsql security definer set search_path to '' as $$
-declare t date; pb text;
+declare t date; v_pb text; -- (18.12.2026) degisken adi 'pb' tcmb_kurlar.pb ile cakisiyordu (42702): kur 01.12'den beri yazilamiyordu
 begin
   if new.doviz_kur is null or new.doviz_kur is not distinct from old.doviz_kur then return null; end if;
   begin t := to_date(new.doviz_kur ->> 'tarih', 'DD.MM.YYYY'); exception when others then t := null; end;
   if t is null then t := (now() at time zone 'Europe/Istanbul')::date; end if;
-  for pb in select unnest(array['USD', 'EUR', 'GBP']) loop
-    if nullif(new.doviz_kur ->> pb, '') is not null then
-      insert into public.tcmb_kurlar (tarih, pb, kur, kaynak_tarih) values (t, pb, (new.doviz_kur ->> pb)::numeric, t)
+  foreach v_pb in array array['USD', 'EUR', 'GBP'] loop
+    if nullif(new.doviz_kur ->> v_pb, '') is not null then
+      insert into public.tcmb_kurlar as k (tarih, pb, kur, kaynak_tarih) values (t, v_pb, (new.doviz_kur ->> v_pb)::numeric, t)
       on conflict (tarih, pb) do update set kur = excluded.kur, kaynak_tarih = excluded.kaynak_tarih;
     end if;
   end loop;

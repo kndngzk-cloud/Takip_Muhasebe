@@ -19,5 +19,7 @@ Deno.serve(async (req) => {
   if (!kur.USD) return json({ hata: "Kur okunamadı" }, 502);
   kur.tarih = /Tarih="([^"]+)"/.exec(xml)?.[1] || new Date().toISOString().slice(0, 10);
   const u = await fetch(`${URL_}/rest/v1/ayarlar?id=eq.1`, { method: "PATCH", headers: H, body: JSON.stringify({ doviz_kur: kur }) });
-  return json({ ok: u.ok, kur });
+  // yazilamadiysa hata kodu don (cron / net._http_response'ta gorunsun; eskiden 200 + ok:false donup sessizce kaliyordu)
+  if (!u.ok) return json({ ok: false, hata: `Kur yazılamadı (${u.status}): ${(await u.text()).slice(0, 300)}`, kur }, 500);
+  return json({ ok: true, kur });
 });
