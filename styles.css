@@ -492,6 +492,13 @@ html.koyu .not-kart { background: #3a2f12; }html.koyu .not-kart .nk-h { color: #
 .fl-tbl th:first-child, .fl-tbl td:first-child { min-width: 260px; }
 .fl-tbl th:last-child, .fl-tbl td:last-child { width: 44px; }
 @media (max-width: 640px) { .fl-tbl th:first-child, .fl-tbl td:first-child { min-width: 0; } }
+/* Fiyat listesi: surukle-birak siralama tutamagi */
+.fl-ad { display: flex; align-items: flex-start; gap: 4px; }
+.fl-tut { flex: none; display: inline-flex; margin: -2px 0 0 -8px; padding: 2px 2px; color: var(--text-3); cursor: grab; touch-action: none; border-radius: 6px; }
+.fl-tut:hover { color: var(--text); background: var(--surface-2); }
+.fl-tut svg { width: 20px; height: 20px; stroke-width: 3; }
+.fl-tbl tr.fl-sur { background: var(--surface-2); box-shadow: var(--shadow); position: relative; z-index: 2; }
+body.fl-suruk, body.fl-suruk * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 
 /* musteri sorulari: konusma */
 .soru-akis { display: flex; flex-direction: column; gap: 8px; }

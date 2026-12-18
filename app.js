@@ -7239,9 +7239,9 @@ async function viewFiyatListesi(id) {
         <div class="field" style="margin:0"><input class="input" id="fl-q" placeholder="Listede ara…" value="${esc(ui.q)}"></div></div>
     </div>
     <div class="card" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="tbl stack fl-tbl"><thead><tr><th>Ürün</th>${sec.map((s) => `<th class="r">${esc(s.ad)} <span style="text-transform:none">(${PB[pb] || pb})</span></th>`).join('')}<th></th></tr></thead><tbody id="fl-body"></tbody></table></div></div>
-    <p class="tiny" style="margin:0 4px"><span id="fl-say"></span> ürün. Ürünün kart fiyatı ve maliyeti (son alış fiyatı) ürün adının altında gösterilir.</p>`;
+    <p class="tiny" style="margin:0 4px"><span id="fl-say"></span> ürün. Ürünün kart fiyatı ve maliyeti (son alış fiyatı) ürün adının altında gösterilir. Sırayı değiştirmek için ürünü adının solundaki tutamaktan sürükleyin (arama boşken); gönderilen listede ve tekliflerde bu sıra kullanılır.</p>`;
   const satir = (k) => { const u = U[k.urun_id] || {}; const f = k.fiyatlar || {}; return `<tr data-k="${k.id}">
-      <td class="w"><b>${esc(u.ad || 'Silinmiş ürün')}</b><div class="tiny">${esc(u.kod || '')}${u.satis_fiyati ? ` · kart fiyatı ${fmtTL(u.satis_fiyati)}` : ''}${flMal(u) ? ` · ${flMal(u)}` : ''}</div></td>
+      <td class="w"><div class="fl-ad">${ui.q ? '' : `<span class="fl-tut" title="Sürükleyerek yerini değiştir">${icon('tutamak')}</span>`}<div><b>${esc(u.ad || 'Silinmiş ürün')}</b><div class="tiny">${esc(u.kod || '')}${u.satis_fiyati ? ` · kart fiyatı ${fmtTL(u.satis_fiyati)}` : ''}${flMal(u) ? ` · ${flMal(u)}` : ''}</div></div></div></td>
       ${sec.map((s) => `<td class="r" data-l="${esc(s.ad)}"><input class="input fl-f" data-s="${s.k}" inputmode="decimal" style="width:120px;padding:6px 8px;text-align:right" value="${flP(f[s.k])}" placeholder="${PB[pb]}"></td>`).join('')}
       <td class="r"><button class="icon-btn fl-del" title="Listeden çıkar">${icon('trash')}</button></td></tr>`; };
   const ciz = () => {
@@ -7268,6 +7268,41 @@ async function viewFiyatListesi(id) {
     });
   };
   ciz();
+  // surukle-birak ile siralama (fare ve dokunmatik): tutamaktan tutulan satir parmagin / imlecin altindaki satirin onune / arkasina tasinir,
+  // birakinca yeni sira (0, 1, 2...) sadece degisen kalemler icin tek istekte kaydedilir. Arama acikken kapali (gizli satirlar karismasin).
+  const govde = $('#fl-body'); let sur = null;
+  const kaydirici = (el) => { for (; el && el !== document.body; el = el.parentElement) { const o = getComputedStyle(el).overflowY; if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 2) return el; } return document.scrollingElement || document.documentElement; };
+  // satir DOM'da tasininca isaretci yakalamasi duser; bu yuzden hareket / birakma pencereden dinlenir
+  const surHareket = (e) => {
+    if (!sur || e.pointerId !== sur.pid) return; e.preventDefault();
+    const hedef = document.elementFromPoint(e.clientX, e.clientY)?.closest('tr[data-k]');
+    if (hedef && hedef !== sur.tr && hedef.parentElement === govde) { const r = hedef.getBoundingClientRect(); govde.insertBefore(sur.tr, e.clientY < r.top + r.height / 2 ? hedef : hedef.nextSibling); }
+    const sc = sur.sc, kok = sc === document.scrollingElement || sc === document.documentElement;
+    const ust = kok ? 0 : sc.getBoundingClientRect().top, alt = kok ? window.innerHeight : sc.getBoundingClientRect().bottom;
+    if (e.clientY < ust + 60) sc.scrollTop -= 14; else if (e.clientY > alt - 60) sc.scrollTop += 14;
+  };
+  const surBitir = async (e) => {
+    if (!sur || e.pointerId !== sur.pid) return;
+    window.removeEventListener('pointermove', surHareket); window.removeEventListener('pointerup', surBitir); window.removeEventListener('pointercancel', surBitir);
+    const { tr, ilk } = sur; sur = null; tr.classList.remove('fl-sur'); document.body.classList.remove('fl-suruk');
+    const ids = $$('#fl-body tr[data-k]').map((r) => +r.dataset.k); if (ids.join() === ilk) return;
+    const yer = new Map(ids.map((x, i) => [x, i])), eski = kal.slice(), eskiSira = new Map(kal.map((k) => [k.id, k.sira]));
+    kal.sort((a, b) => (yer.get(a.id) ?? 1e9) - (yer.get(b.id) ?? 1e9));
+    const degisen = kal.filter((k, i) => k.sira !== i); kal.forEach((k, i) => { k.sira = i; });
+    if (!degisen.length) return;
+    try {
+      await api.insert('fiyat_listesi_kalemleri', degisen.map((k) => ({ id: k.id, liste_id: k.liste_id, urun_id: k.urun_id, fiyatlar: k.fiyatlar || {}, sira: k.sira })), { upsert: true, onConflict: 'id' });
+      dokun(); tr.style.background = 'rgba(22,163,74,.14)'; setTimeout(() => { tr.style.background = ''; }, 700);
+    } catch (err) { kal.splice(0, kal.length, ...eski); kal.forEach((k) => { k.sira = eskiSira.get(k.id); }); ciz(); fail(err); }
+  };
+  govde.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.fl-tut'); if (!h || ui.q || sur || e.button > 0) return;
+    const tr = h.closest('tr[data-k]'); if (!tr) return;
+    e.preventDefault(); document.activeElement?.blur?.();
+    sur = { tr, pid: e.pointerId, ilk: $$('#fl-body tr[data-k]').map((r) => r.dataset.k).join(), sc: kaydirici(govde) };
+    tr.classList.add('fl-sur'); document.body.classList.add('fl-suruk');
+    window.addEventListener('pointermove', surHareket, { passive: false }); window.addEventListener('pointerup', surBitir); window.addEventListener('pointercancel', surBitir);
+  });
   $('#fl-q').oninput = (e) => { ui.q = e.target.value; ciz(); };
   picker($('#fl-ekle'), {
     items: () => urunler.filter((u) => u.aktif && !kal.some((k) => k.urun_id === u.id)),
@@ -10957,6 +10992,7 @@ function ajRenkMenu(btn, x) {
   m.el.addEventListener('click', async (e) => { const b = e.target.closest('[data-r]'); if (!b) return; m.kapat(); try { await ajGuncelle(x, { renk: b.dataset.r || null }); ajCiz(); } catch (er) { fail(er); } });
 }
 
+ICON.tutamak = '<circle cx="9" cy="6" r=".6"/><circle cx="15" cy="6" r=".6"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/><circle cx="9" cy="18" r=".6"/><circle cx="15" cy="18" r=".6"/>';
 ICON.yazi = '<path d="M3 19l5-14 5 14M5 14h6"/><path d="M15 19v-5a3 3 0 0 1 6 0v5M15 16.5h6"/>';
 /* Not penceresi (Google Keep tarzi): notun renginde acilir, kapatinca kendiliginden kaydedilir (bos not kaydedilmez).
    Resimler ustte, altta simge cubugu: hatirlatici, renk, resim / dosya, cizim, onay kutulari, bicim, ses, etiket, arsiv, diger. */
@@ -11937,7 +11973,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.96';
+const APP_V = '4.00';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
