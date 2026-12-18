@@ -35,7 +35,7 @@
   function giris(mesaj = '') {
     document.title = 'GİZEM EV PLANLAMA PROGRAMI';
     $('#app').innerHTML = `<div class="hc-giris"><div class="card">
-      <div class="hc-marka"><div class="hc-amblem"><img src="icons/ev-192.png" alt=""></div><div><b>GİZEM EV PLANLAMA PROGRAMI</b><small>Kullanıcı adı ve şifrenizle girin</small></div></div>
+      <div class="hc-marka"><div class="hc-amblem"><img src="icons/gizem-192.png" alt=""></div><div><b>GİZEM EV PLANLAMA PROGRAMI</b><small>Kullanıcı adı ve şifrenizle girin</small></div></div>
       <div class="field"><label>Kullanıcı adı</label><input class="input" id="g-k" autocapitalize="off" autocomplete="username"></div>
       <div class="field"><label>Şifre</label><input class="input" id="g-s" type="password" autocomplete="current-password"></div>
       <button class="btn primary" id="g-ok" style="width:100%;margin-top:4px">Giriş yap</button>
@@ -53,7 +53,7 @@
   let sekme = 'ihtiyac', bilgi = null, ay = bugun().slice(0, 7);
   async function ana() {
     const t = tOku(); if (!t) return giris();
-    $('#app').innerHTML = `<div class="main"><header class="topbar"><div class="hc-ust" style="flex:1;min-width:0"><img src="icons/ev-192.png" alt=""><h1 id="u-bas">Gizem Ev Planlama</h1></div><button class="tb-btn" id="u-cik">${ik('cikis')}Çıkış</button></header>
+    $('#app').innerHTML = `<div class="main"><header class="topbar"><div class="hc-ust" style="flex:1;min-width:0"><img src="icons/gizem-192.png" alt=""><h1 id="u-bas">Gizem Ev Planlama</h1></div><button class="tb-btn" id="u-cik">${ik('cikis')}Çıkış</button></header>
       <main class="view" id="view"><div class="loading"><div class="spinner"></div>Yükleniyor…</div></main></div>
       <nav class="bottomnav"><a data-s="ihtiyac">${ik('ev')}Ev İhtiyaçları</a><a data-s="ekle">${ik('plus')}Harcama Ekle</a><a data-s="liste">${ik('list')}Harcamalarım</a></nav>`;
     $('#u-cik').onclick = () => { if (confirm('Çıkış yapılsın mı?')) { tYaz(''); giris(); } };
