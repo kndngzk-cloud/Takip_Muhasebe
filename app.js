@@ -4471,8 +4471,8 @@ const ENT_ALAN = {
   'İşbaşı': [['api_key', 'API anahtarı (APIKEY)'], ['kullanici', 'İşbaşı kullanıcı e-postası'], ['sifre', 'İşbaşı şifresi'], ['sunucu', 'Sunucu adresi (boş = test ortamı)'], ['kargo_vkn', 'Kargo firması VKN'], ['site', 'Web sitesi (örn. www.gradde.com.tr)']]
 };
 const ENT_ACIK = ['merchant_id', 'seller_id', 'kullanici_adi', 'kullanici', 'sunucu', 'kargo_vkn', 'site', 'gonderen_eposta', 'gonderen_ad']; // sifre olmayan, yazilirken gorunen alanlar
-const SITE = ['gradde.com.tr', 'eviyeshop.com'];
-const SADECE_SIPARIS = ['N11', 'gradde.com.tr', 'eviyeshop.com']; // odeme cekilmez, sadece siparis
+const SITE = ['gradde.com.tr', 'eviyeshop.com', 'Pazarama']; // Pazarama: entegrasyon yok, siparis ekran goruntusunden elle acilir; faturasi programdan kesilir
+const SADECE_SIPARIS = ['N11', 'gradde.com.tr', 'eviyeshop.com', 'Pazarama']; // odeme cekilmez, sadece siparis
 const ENT_NOT = {
   Brevo: 'İşbaşı faturayı müşteriye e-postayla göndermediği için fatura e-postası <b>Brevo</b> ile gider. brevo.com’da ücretsiz hesap açın; <b>Senders, Domains &amp; Dedicated IPs → Domains</b>’ten gradde.com.tr’yi ekleyip verilen DNS kayıtlarını alan adınıza girin (doğrulanınca e-postalar spama düşmez); <b>SMTP &amp; API → API Keys</b>’ten anahtar oluşturun. “Otomatik” açıkken GİB’de imzalanan faturanın PDF’i birkaç dakika içinde müşterinin e-postasına ek olarak gider.',
   PayTR: 'PayTR Mağaza Paneli → <b>Destek &amp; Kurulum → Entegrasyon Bilgileri</b> (Mağaza No, Mağaza Parola, Mağaza Gizli Anahtar). Gün içinde 2 saatte bir (07:15–19:15) ödeme özeti ve kart işlemleri çekilir; yatacak paralar tarihleriyle Ödemeler’e eklenir, yatanlar “tahsil edildi” olur. Otomatik veri gelince elle girilmiş gelecek PayTR kayıtları silinir.',
@@ -4538,7 +4538,7 @@ async function entegrasyonKart() {
 /* ------------------------------------------------------------------ */
 /* PLATFORM SIPARISLERI (Hepsiburada / Trendyol / Koctas)               */
 /* ------------------------------------------------------------------ */
-const PL_RENK = { Hepsiburada: '#ff6000', Trendyol: '#f27a1a', 'Koçtaş': '#c8102e', N11: '#5b2d90', 'gradde.com.tr': '#1f6feb', 'eviyeshop.com': '#0f8a6c' };
+const PL_RENK = { Hepsiburada: '#ff6000', Trendyol: '#f27a1a', 'Koçtaş': '#c8102e', N11: '#5b2d90', 'gradde.com.tr': '#1f6feb', 'eviyeshop.com': '#0f8a6c', Pazarama: '#d6247c' };
 const plBadge = (p) => `<span class="badge" style="background:${PL_RENK[p] || 'var(--brand)'};color:#fff">${esc(p)}</span>`;
 const PL_DURUM = { 'Onay bekliyor': 'b-red', 'Aktarıldı': 'b-green', 'Eşleşmedi': 'b-red', 'Hata': 'b-red', 'Bekliyor': 'b-orange', 'Eski': '', 'İptal': '' };
 const plDurumBadge = (p) => `<span class="badge ${PL_DURUM[p.durum] || ''}">${p.durum === 'Eski' ? 'Programda yok' : p.durum === 'Aktarıldı' && p.elle ? 'Elle girilene bağlı' : esc(p.durum)}</span>`;
@@ -11937,7 +11937,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '3.95';
+const APP_V = '3.96';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

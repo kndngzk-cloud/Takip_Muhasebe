@@ -48,6 +48,8 @@ const TEST_SUNUCU = "https://soho-isbasi-mwv2-test.logo-paas.com";
 const HARIC = ["Hepsiburada", "Trendyol", "Koçtaş", "N11"];
 // Ticimax OdemeTipi -> Isbasi e-Arsiv odeme tipi (Logo destek: 0 kredi/banka karti, 1 EFT/havale, 2 kapida odeme, 3 odeme araci, 4 diger)
 const ODEME: Record<string, number> = { "0": 0, "1": 1, "2": 2 };
+// Faturasi programdan kesilen pazaryeri siparisleri (entegrasyon yok, ekran goruntusunden elle acilir): e-Arsiv'de satis sitesi ve odeme araci pazaryeri
+const PAZARYERI: Record<string, { site: string; arac: string }> = { Pazarama: { site: "www.pazarama.com", arac: "Pazarama" } };
 const SURE = 40000; // Isbasi istegi en fazla 40 sn beklenir
 
 // Logo canli API'si yalniz tanimli sabit IP'den gelen istegi kabul ediyor (10.12.2026). Supabase'in cikis IP'si sabit degil;
@@ -370,8 +372,8 @@ async function govdeHazirla(siparisId: number, a: Record<string, string>, ek: Re
       invoiceTypeForEinvoice: 3,
       eArchivePaymentType: odTip,
       eArchivePaymentDate: odemeT,
-      ...(odTip === 0 ? { eArchivePaymentAgent: String(a.odeme_araci || "PayTR") } : {}),
-      website: String(a.site || `www.${p.platform}`),
+      ...(odTip === 0 ? { eArchivePaymentAgent: String(PAZARYERI[p.platform]?.arac || a.odeme_araci || "PayTR") } : {}),
+      website: String(PAZARYERI[p.platform]?.site || a.site || `www.${p.platform}`),
       ...(eposta ? { email: eposta } : {})
     };
     body.shipmentAgentItem = { firmType: 1, identifier: kargoVkn, title: String(a.kargo_ad || (/aras/i.test(p.kargo_firma || "") ? "ARAS KARGO YURT İÇİ YURT DIŞI TAŞIMACILIK A.Ş." : p.kargo_firma) || "Kargo").trim() };
