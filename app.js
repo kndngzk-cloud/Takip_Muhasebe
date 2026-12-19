@@ -981,7 +981,7 @@ async function viewSiparisDetay(id) {
         <span class="k">Gönderim</span><span>${esc(s.gonderim_sekli || '–')}</span>
         <span class="k">Sevk şehri</span><span>${esc(s.sevk_sehri || '–')}</span>
         ${s.para_birimi && s.para_birimi !== 'TRY' ? `<span class="k">Para birimi</span><span><b>${s.para_birimi}</b> · kur ${fmtN(s.kur)} ₺ · döviz toplamı <b>${fmtPB(num(s.genel_toplam) / num(s.kur), s.para_birimi)}</b></span>` : ''}
-        ${s.para_birimi && s.para_birimi !== 'TRY' && s.cin_siparis_id && s.durum !== 'İptal' ? `<span class="k">Döviz tahsilatı</span><span>tahsil edilen <b>${fmtPB(s.doviz_tahsil, s.para_birimi)}</b> · kalan <b>${fmtPB(s.doviz_kalan, s.para_birimi)}</b>${guncelKur(s.para_birimi) && num(s.doviz_kalan) > 0.005 ? ` <span class="tiny">≈ ${fmtTL(num(s.doviz_kalan) * guncelKur(s.para_birimi))} bugünkü kurla</span>` : ''}${num(s.doviz_kalan) > 0.005 ? ` <a href="#" id="d-dtah" class="tiny" style="margin-left:6px">Tahsilat gir →</a>` : ''}</span>` : ''}
+        ${s.para_birimi && s.para_birimi !== 'TRY' && num(s.kur) > 0 && s.durum !== 'İptal' ? `<span class="k">Döviz tahsilatı</span><span>tahsil edilen <b>${fmtPB(s.doviz_tahsil, s.para_birimi)}</b> · kalan <b>${fmtPB(s.doviz_kalan, s.para_birimi)}</b>${guncelKur(s.para_birimi) && num(s.doviz_kalan) > 0.005 ? ` <span class="tiny">≈ ${fmtTL(num(s.doviz_kalan) * guncelKur(s.para_birimi))} bugünkü kurla</span>` : ''}${num(s.doviz_kalan) > 0.005 ? ` <a href="#" id="d-dtah" class="tiny" style="margin-left:6px">Tahsilat gir →</a>` : ''}</span>` : ''}
         ${(!s.para_birimi || s.para_birimi === 'TRY') && s.cin_siparis_id && s.durum !== 'İptal' ? `<span class="k">Tahsilat</span><span>tahsil edilen <b>${fmtTL(s.tahsil_tl)}</b> · ${s.durum === 'Sevk Edildi' ? 'ithalattan kalan' : 'kalan'} <b>${fmtTL(ithKalan(s))}</b>${ithKalan(s) > 0.005 ? ` <a href="#" id="d-dtah" class="tiny" style="margin-left:6px">Tahsilat gir →</a>` : ''}</span>` : ''}
         ${s.cin_siparis_id ? `<span class="k">İthalat siparişi</span><span><a href="#/cin/${s.cin_siparis_id}"><b>${cinNo(s.cin_no, s.cin_kod)}</b></a> ${cinBadge(s.cin_durum)} ${s.durum !== 'İptal' ? '<a href="#" id="cin-kaldir" class="tiny" style="margin-left:6px">bağlantıyı kaldır</a>' : ''}</span>`
           : s.durum === 'Beklemede' ? `<span class="k">İthalat</span><span><a href="#" id="cin-bagla">İthalat siparişine bağla →</a></span>` : ''}
@@ -2928,9 +2928,9 @@ function cariHareketDuzenle(h, c) {
         const box = $('#hd-ith', m.el); if (!box) return;
         const bagli = h.siparis_id ? ls.find((x) => x.id === h.siparis_id) : null;
         const acik = ls.filter((x) => ithKalan(x) > 0.005);
-        if (bagli) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>Bu tahsilat <a href="#/siparis/${bagli.id}"><b>Fiş ${bagli.fis_no}</b></a> · ${esc(cinNo(bagli.cin_no, bagli.cin_kod))} ithalat siparişine ait${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? ` (${fmtPB(h.doviz_tutar, h.para_birimi)} düşüldü)` : ''}. <a href="#" id="hd-ith-kaldir">Siparişten ayır</a></span></div>`;
+        if (bagli) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>Bu tahsilat <a href="#/siparis/${bagli.id}"><b>Fiş ${bagli.fis_no}</b></a> · ${esc(sipEtiket(bagli))}${bagli.cin_siparis_id ? ' ithalat siparişine' : ' siparişine'} ait${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? ` (${fmtPB(h.doviz_tutar, h.para_birimi)} düşüldü)` : ''}. <a href="#" id="hd-ith-kaldir">Siparişten ayır</a></span></div>`;
         else if (h.siparis_id) box.innerHTML = '';
-        else if (acik.length) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>Bu ödeme bir ithalat siparişi için miydi? Normal cari bakiyeden düşmüş görünüyor. <a href="#" id="hd-ith-bagla"><b>İthalat siparişine bağla →</b></a></span></div>`;
+        else if (acik.length) box.innerHTML = `<div class="aj-ipucu" style="background:var(--accent-soft)">${icon('box')}<span>${acik.every((x) => x.cin_siparis_id) ? 'Bu ödeme bir ithalat siparişi için miydi? Normal cari bakiyeden düşmüş görünüyor.' : 'Bu ödeme bir ithalat ya da dövizli sipariş için miydi? Siparişe bağlarsanız ödeme günü kuruyla dövize çevrilip siparişin borcundan düşer.'} <a href="#" id="hd-ith-bagla"><b>Siparişe bağla →</b></a></span></div>`;
         $('#hd-ith-bagla', box)?.addEventListener('click', (e) => { e.preventDefault(); m.close(); ithalatTahsilatBagla(h, c, acik); });
         $('#hd-ith-kaldir', box)?.addEventListener('click', async (e) => {
           e.preventDefault();
@@ -3104,9 +3104,9 @@ function ithalatTahsilatBagla(h, c, ls) {
   const tl = num(h.alacak);
   let sel = ls.length === 1 ? ls[0] : null, kur = 0, plan = [], secili = new Set();
   modal({
-    title: 'İthalat siparişine bağla',
-    body: `<p class="small muted" style="margin-top:0"><b>${fmtD(h.tarih)}</b> · <b>${fmtTL(tl)}</b> ${esc(h.odeme_sekli || '')}${h.belge_no ? ` · ${esc(h.belge_no)}` : ''}<br>Bağlanınca bu tahsilat seçtiğin siparişin borcundan düşer; sipariş sevk edilene kadar normal cari bakiyesini etkilemez.</p>
-      <div class="field"><label>Hangi ithalat siparişi için?</label>${ls.map((x) => `<label class="check" style="margin:0 0 6px"><input type="radio" name="itb" value="${x.id}" ${sel?.id === x.id ? 'checked' : ''}> Fiş ${x.fis_no} · ${esc(cinNo(x.cin_no, x.cin_kod))} · ${fmtD(x.tarih)} · kalan <b>${ithDvz(x) ? fmtPB(x.doviz_kalan, x.para_birimi) : fmtTL(ithKalan(x))}</b>${x.durum === 'Sevk Edildi' ? ' <span class="badge b-green">sevk edildi</span>' : ''}</label>`).join('')}</div>
+    title: ls.every((x) => x.cin_siparis_id) ? 'İthalat siparişine bağla' : 'Siparişe bağla',
+    body: `<p class="small muted" style="margin-top:0"><b>${fmtD(h.tarih)}</b> · <b>${fmtTL(tl)}</b> ${esc(h.odeme_sekli || '')}${h.belge_no ? ` · ${esc(h.belge_no)}` : ''}<br>Bağlanınca bu tahsilat seçtiğin siparişin borcundan düşer.${ls.some((x) => x.cin_siparis_id) ? ' İthalat siparişinde sevk edilene kadar normal cari bakiyesini etkilemez.' : ''}${ls.some((x) => !x.cin_siparis_id) ? ' Dövizli siparişte ödeme günü kuruyla dövize çevrilir, kur farkı cariye yazılır.' : ''}</p>
+      <div class="field"><label>Hangi sipariş için?</label>${ls.map((x) => `<label class="check" style="margin:0 0 6px"><input type="radio" name="itb" value="${x.id}" ${sel?.id === x.id ? 'checked' : ''}> Fiş ${x.fis_no} · ${esc(sipEtiket(x))} · ${fmtD(x.tarih)} · kalan <b>${ithDvz(x) ? fmtPB(x.doviz_kalan, x.para_birimi) : fmtTL(ithKalan(x))}</b>${x.durum === 'Sevk Edildi' ? ' <span class="badge b-green">sevk edildi</span>' : ''}</label>`).join('')}</div>
       <div id="itb-dt"></div>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="itb-ok">${icon('check')}Siparişe bağla</button>`,
     onMount: (m) => {
@@ -3128,7 +3128,9 @@ function ithalatTahsilatBagla(h, c, ls) {
       };
       const sec = async (x) => {
         sel = x; plan = []; secili = new Set();
-        if (ithDvz(x)) { kur = tcmbKur(x.para_birimi) || guncelKur(x.para_birimi) || 0; }
+        if (ithDvz(x)) { kur = tcmbKur(x.para_birimi) || guncelKur(x.para_birimi) || 0;
+          // odeme gununun TCMB kuru (odeme gunu bugun degilse)
+          const tg = String(h.tarih).slice(0, 10); if (tg < today()) tcmbGecmis(tg, x.para_birimi).then((r) => { if (sel === x && num(r.kur) > 0) { kur = num(r.kur); ciz(); } }).catch(() => {}); }
         ciz();
         plan = await api.get('v_odeme_takvimi', `select=*&yon=eq.Tahsilat&odendi=is.false&siparis_id=eq.${x.id}&order=vade.asc.nullslast,id.asc`).catch(() => []);
         if (sel !== x) return; secili = new Set(plan.map((p) => p.id)); ciz();
@@ -3173,12 +3175,23 @@ function taksitBind(root, id, getCari, getTL) {
 
 /* Dovizli (ornegin dolarla hazirlanmis) ithalat siparisleri: borc dovizle izlenir. Tahsilat o gunun kuruyla dovize
    cevrilip siparisin doviz borcundan duser; siparis kuru ile odeme kuru arasindaki fark sunucuda "kur farki" olarak cariye yazilir. */
-const dovizSipGetir = (cariId) => api.get('v_siparisler', `select=id,fis_no,tarih,durum,para_birimi,kur,fatura_tipi,genel_toplam,doviz_toplam,doviz_tahsil,doviz_kalan,tahsil_tl,hesap_kalan,cin_no,cin_kod&cari_id=eq.${cariId}&cin_siparis_id=not.is.null&durum=neq.${encodeURIComponent('İptal')}&order=tarih.asc`).catch(() => []);
+// ithalat siparisleri + dovizle acilmis normal (stoktan) siparisler: odeme gelince siparise baglanip kurla dovize cevrilir (19.12.2026)
+const sipEtiket = (x) => (x.cin_siparis_id ? cinNo(x.cin_no, x.cin_kod) : `${x.para_birimi} sipariş`);
+const dovizSipGetir = (cariId) => api.get('v_siparisler', `select=id,fis_no,tarih,durum,para_birimi,kur,fatura_tipi,genel_toplam,doviz_toplam,doviz_tahsil,doviz_kalan,tahsil_tl,hesap_kalan,cin_siparis_id,cin_no,cin_kod&cari_id=eq.${cariId}&or=(cin_siparis_id.not.is.null,and(para_birimi.neq.TRY,kur.gt.0))&durum=neq.${encodeURIComponent('İptal')}&order=tarih.asc`).catch(() => []);
 // ithalat siparisinin kalan borcu: dovizliyse doviz cinsinden, TL ise siparisin kendi hareketlerinin neti.
 // Sevk edilene kadar ayri hesapta; sevk edilince normal cariye aktarilir ve kalan "ithalattan kalan" olarak ayrica gosterilir.
 const ithDvz = (x) => x.para_birimi && x.para_birimi !== 'TRY' && num(x.kur) > 0;
 const ithKalan = (x) => (x.durum === 'İptal' ? 0 : ithDvz(x) ? num(x.doviz_kalan) : num(x.hesap_kalan ?? (num(x.genel_toplam) - num(x.tahsil_tl))));
-function dovizBorcKart(ls) {
+function dovizBorcKart(ls0) {
+  const dsk = ls0.filter((x) => !x.cin_siparis_id && ithKalan(x) > 0.005);
+  const dKart = dsk.length ? `<div class="card" id="cd-dsip" style="border-left:4px solid var(--accent)"><div style="font-weight:800;margin-bottom:2px">Dövizli siparişler</div>
+    <div class="tiny" style="margin-bottom:6px">Döviz fiyatıyla açılmış siparişler. Sipariş tutarı cari bakiyesinde sipariş günündeki kurla TL olarak durur; ödeme gelince siparişi seçerseniz (ya da gelen ödemeyi sonradan siparişe bağlarsanız) ödeme günü kuruyla dövize çevrilip siparişin döviz borcundan düşer, kur farkı cariye otomatik yazılır.</div>
+    ${dsk.map((x) => { const gk = guncelKur(x.para_birimi); return `<div class="row" style="cursor:pointer;padding:6px 0" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">Fiş ${x.fis_no} · ${fmtD(x.tarih)} ${durumBadge(x.durum)}</div>
+      <div class="st">Sipariş ${fmtPB(x.doviz_toplam, x.para_birimi)} (kur ${fmtK(x.kur)}) · tahsil edilen ${fmtPB(x.doviz_tahsil, x.para_birimi)}</div></div>
+      <div class="right"><div class="num" style="font-weight:800">${fmtPB(x.doviz_kalan, x.para_birimi)}</div>${gk ? `<div class="tiny">≈ ${fmtTL(num(x.doviz_kalan) * gk)} · kur ${fmtK(gk)}</div>` : ''}</div></div>`; }).join('')}</div>` : '';
+  return dKart + ithBorcKart(ls0.filter((x) => x.cin_siparis_id));
+}
+function ithBorcKart(ls) {
   const acik = ls.filter((x) => ithKalan(x) > 0.005); if (!acik.length) return '';
   return `<div class="card" id="cd-dvz" style="border-left:4px solid var(--accent)"><div style="font-weight:800;margin-bottom:2px">İthalat siparişleri hesabı</div>
     <div class="tiny" style="margin-bottom:6px">Sevk edilene kadar ithalat siparişinin borcu ve ona alınan tahsilatlar normal cari bakiyesine girmez; burada ayrı izlenir. Sevk edilince tahsilatlar ayrı satırlar hâlinde normal cariye aktarılır, kalan tutar bakiyede “ithalattan kalan” olarak görünür.</div>
@@ -3371,10 +3384,10 @@ function tahsilat(c = null, siparisId = null) {
         const box = $('#t-ds', m.el); if (!box) return;
         if (!dsip.length) { box.innerHTML = ''; return; }
         const o = dS();
-        box.innerHTML = `<div class="field"><label>İthalat siparişine mi tahsilat?</label>
-          ${dsip.map((x) => `<label class="check" style="margin:0 0 4px"><input type="radio" name="t-dsr" value="${x.id}" ${x.id === dsel ? 'checked' : ''}> Fiş ${x.fis_no} · ${esc(cinNo(x.cin_no, x.cin_kod))} · kalan <b>${ithDvz(x) ? fmtPB(x.doviz_kalan, x.para_birimi) : fmtTL(ithKalan(x))}</b></label>`).join('')}
+        box.innerHTML = `<div class="field"><label>${dsip.every((x) => x.cin_siparis_id) ? 'İthalat siparişine mi tahsilat?' : 'Bir siparişe mi tahsilat?'}</label>
+          ${dsip.map((x) => `<label class="check" style="margin:0 0 4px"><input type="radio" name="t-dsr" value="${x.id}" ${x.id === dsel ? 'checked' : ''}> Fiş ${x.fis_no} · ${esc(sipEtiket(x))} · kalan <b>${ithDvz(x) ? fmtPB(x.doviz_kalan, x.para_birimi) : fmtTL(ithKalan(x))}</b></label>`).join('')}
           <label class="check" style="margin:0"><input type="radio" name="t-dsr" value="" ${!dsel ? 'checked' : ''}> Hayır, normal cari bakiyeden düş</label>
-          ${o && o.durum === 'Beklemede' ? '<div class="tiny" style="margin-top:4px">Bu tahsilat siparişin kendi hesabına yazılır; sipariş sevk edilene kadar normal cari bakiyesini etkilemez.</div>' : o ? '<div class="tiny" style="margin-top:4px">Sipariş sevk edildi: tahsilat normal cari bakiyesinden ve “ithalattan kalan” tutardan birlikte düşer.</div>' : ''}</div>
+          ${o && !o.cin_siparis_id ? '<div class="tiny" style="margin-top:4px">Tahsilat cari bakiyesinden düşer; ödeme günü kuruyla dövize çevrilip siparişin döviz borcundan da düşülür. Kur farkı cariye otomatik yazılır.</div>' : o && o.durum === 'Beklemede' ? '<div class="tiny" style="margin-top:4px">Bu tahsilat siparişin kendi hesabına yazılır; sipariş sevk edilene kadar normal cari bakiyesini etkilemez.</div>' : o ? '<div class="tiny" style="margin-top:4px">Sipariş sevk edildi: tahsilat normal cari bakiyesinden ve “ithalattan kalan” tutardan birlikte düşer.</div>' : ''}</div>
           ${o && !ithDvz(o) ? `<div class="field"><label>Siparişin borcundan düşülecek</label><div id="t-dinfo"></div></div>` : ''}
           ${o && ithDvz(o) ? `<div class="grid2"><div class="field"><label>${o.para_birimi} kuru (ödeme günü)</label><input class="input" id="t-dkur" inputmode="decimal" value="${dkur ? fmtK(dkur) : ''}"><div class="hint">TCMB güncel kuru; bankanın kuru farklıysa düzeltin</div></div>
             <div class="field"><label>Siparişin borcundan düşülecek</label><div id="t-dinfo" style="padding-top:8px"></div></div></div>` : ''}`;
@@ -12039,7 +12052,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.01';
+const APP_V = '4.02';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
