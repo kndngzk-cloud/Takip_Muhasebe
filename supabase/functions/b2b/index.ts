@@ -65,7 +65,8 @@ async function ayar() {
 // Yonetici bu cari icin urun secimi yaptiysa (b2b_urun_secimi.aktif) SADECE secilen urunler gorunur; ozel fiyati yoksa liste fiyatiyla.
 // Secilen urunun hic fiyati yoksa (ya da doviz kuru yoksa) FIYATSIZ gorunur (fiyat: null); siparis verilebilir, fiyati yonetici onayda girer.
 async function katalog(cariId: number, y: Yetki, a: Record<string, any>) {
-  const mf = await rest(`musteri_fiyatlari?select=urun_id,fiyat,para_birimi,odeme_kosulu&cari_id=eq.${cariId}`);
+  // gecerli musteri fiyatlari: ozel fiyatlar + cariye bagli fiyat listesi (19.12.2026)
+  const mf = await rest(`v_cari_fiyatlari?select=urun_id,fiyat,para_birimi,odeme_kosulu&cari_id=eq.${cariId}`);
   const [sec] = await rest(`b2b_urun_secimi?select=aktif,urunler&cari_id=eq.${cariId}`).catch(() => []);
   const secili: Set<number> | null = sec?.aktif ? new Set((sec.urunler || []).map(Number)) : null;
   const urun = await rest(`v_stok?select=id,kod,ad,kategori,birim,satis_fiyati,min_stok,sevk_sonrasi_stok,yolda,stok_takibi&aktif=is.true&order=ad.asc&limit=5000`);

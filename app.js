@@ -511,7 +511,7 @@ function toast(msg, type = '') {
   $('#toast-root').appendChild(el);
   setTimeout(() => el.remove(), type === 'err' ? 5000 : 2800);
 }
-function fail(e) { console.error(e); toast(e.message || String(e), 'err'); }
+function fail(e) { console.error(e); toast(String(e.message || e).replace(/^.*?FIYAT_CAKISMA:\s*/, ''), 'err'); }
 
 function modal({ title, body, foot = '', onMount, onClose, wide = false }) {
   const ov = document.createElement('div');
@@ -1922,8 +1922,8 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
     if (c.tip === 'Perakende') { $('#f-mf').checked = false; if (!$('#f-gon').value && ayar.perakende_gonderimler?.[0]) $('#f-gon').value = ayar.perakende_gonderimler[0]; }
     else $('#f-mf').checked = true;
     try {
-      const mf = await api.get('musteri_fiyatlari', `select=urun_id,fiyat,para_birimi&cari_id=eq.${c.id}`);
-      f.mf = Object.fromEntries(mf.map((x) => [x.urun_id, { fiyat: num(x.fiyat), pb: x.para_birimi || 'TRY' }]));
+      const mf = await api.get('v_cari_fiyatlari', `select=urun_id,fiyat,para_birimi,kaynak&cari_id=eq.${c.id}`);
+      f.mf = Object.fromEntries(mf.map((x) => [x.urun_id, { fiyat: num(x.fiyat), pb: x.para_birimi || 'TRY', liste: x.kaynak === 'liste' }]));
       f.lines.forEach((l) => { if (l.urun && !l.manuel) l.fiyat = priceFor(l.urun); });
       drawLines();
     } catch (e) { fail(e); }
@@ -2116,7 +2116,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         } else if (plan) await api.insert('odeme_plani', sablonlar[plan].map(([y, t, a, g], i) => ({ yon: 'Tahsilat', kategori: 'Müşteri', siparis_id: res.id, aciklama: a, tetik: t, gun_sonra: g || 0, yuzde: y, para_birimi: 'TRY', sira: i })));
         if (sevk) await api.rpc('siparis_sevk', { p_siparis_id: res.id, p_sevk_tarihi: $('#f-tarih').value || today() });
         if ($('#f-mf').checked) {
-          const ups = lines.filter((l) => { const m = f.mf[l.urun.id]; return !m ? !(dv.pb === 'TRY' && num(l.fiyat) === num(l.urun.satis_fiyati)) : (m.pb !== dv.pb || num(l.fiyat) !== m.fiyat); })
+          const ups = lines.filter((l) => { const m = f.mf[l.urun.id]; if (m?.liste) return false; return !m ? !(dv.pb === 'TRY' && num(l.fiyat) === num(l.urun.satis_fiyati)) : (m.pb !== dv.pb || num(l.fiyat) !== m.fiyat); })
             .map((l) => ({ cari_id: f.cari.id, urun_id: l.urun.id, fiyat: num(l.fiyat), para_birimi: dv.pb, tarih: today() }));
           const uniq = Object.values(Object.fromEntries(ups.map((x) => [x.urun_id, x])));
           if (uniq.length) await api.insert('musteri_fiyatlari', uniq, { upsert: true, onConflict: 'cari_id,urun_id' });
@@ -2770,11 +2770,14 @@ async function viewCariDetay(id) {
     <div class="chips" id="c2">${['Tümü', ...GRUPLAR].map((t) => `<button class="chip ${ui.grp === t ? 'on' : ''}" data-g="${t}">${t === 'Tümü' ? 'GRADDE + LAMA' : t}</button>`).join('')}</div>
     ${iptalGizli.size ? `<div class="chips" id="c3"><button class="chip ${ui.iptalGoster ? 'on' : ''}" id="ip-g">${ui.iptalGoster ? 'İptal edilen siparişler gösteriliyor' : 'İptal edilen siparişleri göster'} (${iptalGizli.size})</button></div>` : ''}
     <div class="list" id="eks"></div>
-    <div class="section-title">Müşteriye özel fiyatlar <a href="#" id="mf-add">+ Fiyat ekle</a></div>
+    <div class="section-title">Müşteri fiyatları</div>
+    <div class="chips" id="cf-tab"><button class="chip ${(state.ui.cfTab || 'ozel') === 'ozel' ? 'on' : ''}" data-cf="ozel">Özel fiyatlar${mf.length ? ` (${mf.length})` : ''}</button><button class="chip ${state.ui.cfTab === 'liste' ? 'on' : ''}" data-cf="liste">Fiyat listesi</button></div>
+    <div id="cf-ozel" ${state.ui.cfTab === 'liste' ? 'style="display:none"' : ''}><div style="margin:0 0 6px"><a href="#" id="mf-add">+ Özel fiyat ekle</a></div>
     <div class="list">${mf.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Müşteri fiyatı</th><th class="r">Liste fiyatı</th><th>Koşul</th><th>Tarih</th><th></th></tr></thead>
       <tbody>${mf.map((x) => `<tr><td class="w"><a href="#/urun/${x.urun_id}"><b>${esc(x.urunler?.ad)}</b></a></td><td class="r" data-l="Fiyat"><b>${fmtPB(x.fiyat, x.para_birimi)}</b></td><td class="r tiny" data-l="Liste">${fmtTL(x.urunler?.satis_fiyati)}</td><td class="small">${esc(x.odeme_kosulu || '')}</td><td class="num small">${fmtD(x.tarih)}</td>
         <td class="push" style="white-space:nowrap"><button class="icon-btn mf-ed" data-id="${x.id}">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn mf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="empty">Bu müşteri için özel fiyat yok. Siparişte girdiğiniz fiyatlar burada otomatik birikir.</div>'}</div>`;
+      : '<div class="empty">Bu müşteri için özel fiyat yok. Siparişte girdiğiniz fiyatlar burada otomatik birikir.</div>'}</div></div>
+    <div id="cf-liste" ${state.ui.cfTab === 'liste' ? '' : 'style="display:none"'}><div class="loading"><div class="spinner"></div></div></div>`;
 
   // perakende: hangi siparisin oldugu belli olmayan kart odemesi sorulur (otomatik tahsilatla cift sayilmasin)
   if (c.tip === 'Perakende') api.rpc('perakende_bagsiz', { p_cari_id: c.id }).then((ls) => {
@@ -2859,6 +2862,8 @@ async function viewCariDetay(id) {
   $('#b-sip').onclick = () => go(`#/siparis/yeni?cari=${c.id}`);
   $('#b-acl').onclick = () => acilisBakiye(c);
   $('#mf-add').onclick = (e) => { e.preventDefault(); musteriFiyat(c); };
+  $('#cf-tab').onclick = (e) => { const b = e.target.closest('[data-cf]'); if (!b) return; state.ui.cfTab = b.dataset.cf; $$('#cf-tab .chip').forEach((x) => x.classList.toggle('on', x === b)); $('#cf-ozel').style.display = b.dataset.cf === 'ozel' ? '' : 'none'; $('#cf-liste').style.display = b.dataset.cf === 'liste' ? '' : 'none'; };
+  cariListeCiz(c, mf);
   $$('.mf-ed').forEach((b) => b.onclick = () => musteriFiyat(c, mf.find((x) => x.id === +b.dataset.id)));
   $$('.mf-del').forEach((b) => b.onclick = async () => {
     if (!await confirmBox('Özel fiyat silinsin mi?', 'Bu ürün için liste fiyatı kullanılmaya başlanır.', 'Sil', true)) return;
@@ -3512,6 +3517,57 @@ function urunCariFiyat(u, x = null, mevcut = []) {
   });
 }
 
+/* Cariye bagli fiyat listesi: liste + fiyat sutunu (Pesin, Kart...). Ozel fiyati olan urunde ozel fiyat gecerlidir;
+   ayni urunde ozel fiyat ile liste fiyati farkli olamaz (sunucu engeller). */
+async function cariListeCiz(c, mf) {
+  const el = $('#cf-liste'); if (!el) return;
+  try {
+    const [[cr], listeler] = await Promise.all([api.get('cariler', `select=fiyat_liste_id,fiyat_liste_secenek&id=eq.${c.id}`), api.get('fiyat_listeleri', 'select=id,ad,para_birimi,kdv_dahil,secenekler&order=sira.asc,ad.asc')]);
+    const l = listeler.find((x) => x.id === cr?.fiyat_liste_id);
+    if (!l) {
+      el.innerHTML = `<div class="card"><div class="small" style="margin-bottom:8px">Bu müşteriye bağlı fiyat listesi yok. Bir liste bağlarsanız sipariş, teklif ve bayi portalında o listenin fiyatları kullanılır; özel fiyat girdiğiniz ürünlerde özel fiyat geçerli kalır.</div>
+        ${listeler.length ? '<button class="btn primary" id="cf-bagla">Fiyat listesi bağla</button>' : '<div class="tiny">Önce Fiyat listeleri bölümünden bir liste oluşturun.</div>'}</div>`;
+      $('#cf-bagla', el)?.addEventListener('click', () => cariListeBagla(c, listeler, null, null));
+      return;
+    }
+    const sec = (l.secenekler || []).find((x) => x.k === cr.fiyat_liste_secenek);
+    const [kal, urunler] = await Promise.all([api.get('fiyat_listesi_kalemleri', `select=urun_id,fiyatlar,sira&liste_id=eq.${l.id}&order=sira.asc,id.asc`), cache.urunler()]);
+    const U = Object.fromEntries(urunler.map((u) => [u.id, u])), M = Object.fromEntries(mf.map((x) => [x.urun_id, x]));
+    const satir = kal.filter((k) => k.fiyatlar?.[cr.fiyat_liste_secenek] != null && k.fiyatlar[cr.fiyat_liste_secenek] !== '');
+    el.innerHTML = `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:8px">
+        <div style="flex:1 1 220px;min-width:0"><div class="tiny">Bağlı fiyat listesi</div><div style="font-weight:700">${esc(l.ad)}</div><div class="tiny">Fiyat: <b>${esc(sec?.ad || cr.fiyat_liste_secenek)}</b> · ${esc(l.para_birimi || 'TRY')} · ${l.kdv_dahil ? 'KDV dahil (siparişe KDV hariç aktarılır)' : 'KDV hariç'}</div></div>
+        <div class="btn-row" style="margin:0"><button class="btn sm" id="cf-degis">Değiştir</button><button class="btn sm" id="cf-kaldir">Bağlantıyı kaldır</button></div></div>
+      <div class="list">${satir.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Liste fiyatı</th><th>Geçerli</th></tr></thead><tbody>${satir.map((k) => { const o = M[k.urun_id];
+        return `<tr><td class="w"><a href="#/urun/${k.urun_id}"><b>${esc(U[k.urun_id]?.ad || '#' + k.urun_id)}</b></a></td><td class="r" data-l="Liste"><b>${fmtPB(k.fiyatlar[cr.fiyat_liste_secenek], l.para_birimi || 'TRY')}</b></td><td class="small" data-l="Geçerli">${o ? `<span class="badge b-blue">özel fiyat ${fmtPB(o.fiyat, o.para_birimi)}</span>` : 'liste fiyatı'}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Bu listede seçili fiyat sütununda fiyatı olan ürün yok</div>'}</div>`;
+    $('#cf-degis', el).onclick = () => cariListeBagla(c, listeler, l.id, cr.fiyat_liste_secenek);
+    $('#cf-kaldir', el).onclick = async () => {
+      if (!(await confirmBox('Fiyat listesi bağlantısı kaldırılsın mı?', `${esc(c.unvan)} için “${esc(l.ad)}” fiyatları artık kullanılmaz. Özel fiyatlar olduğu gibi kalır.`, 'Kaldır', true))) return;
+      try { await api.update('cariler', `id=eq.${c.id}`, { fiyat_liste_id: null, fiyat_liste_secenek: null }); toast('Bağlantı kaldırıldı', 'ok'); cariListeCiz(c, mf); } catch (err) { fail(err); }
+    };
+  } catch (err) { el.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+function cariListeBagla(c, listeler, lid0, sec0) {
+  let lid = lid0 || listeler[0]?.id, sec = sec0;
+  const secs = () => (listeler.find((x) => x.id === lid)?.secenekler || []);
+  modal({
+    title: 'Fiyat listesi bağla',
+    body: `<div class="field"><label>Fiyat listesi</label><select class="input" id="cl-l">${listeler.map((x) => `<option value="${x.id}" ${x.id === lid ? 'selected' : ''}>${esc(x.ad)} · ${esc(x.para_birimi || 'TRY')}</option>`).join('')}</select></div>
+      <div class="field"><label>Hangi fiyat kullanılsın?</label><div class="chips" id="cl-s" style="margin:0"></div></div>
+      <div class="tiny">Müşterinin özel fiyatı olan ürünlerde liste fiyatı farklıysa bağlama yapılmaz; program hangi ürünler olduğunu söyler.</div>`,
+    foot: '<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="cl-ok">Bağla</button>',
+    onMount: (m) => {
+      const ciz = () => { const ss = secs(); if (!ss.some((x) => x.k === sec)) sec = ss[0]?.k || null;
+        $('#cl-s', m.el).innerHTML = ss.map((x) => `<button type="button" class="chip ${x.k === sec ? 'on' : ''}" data-k="${esc(x.k)}">${esc(x.ad)}</button>`).join('') || '<span class="tiny">Listede fiyat sütunu yok</span>'; };
+      $('#cl-l', m.el).onchange = (e) => { lid = +e.target.value; ciz(); };
+      $('#cl-s', m.el).onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; sec = b.dataset.k; ciz(); };
+      ciz();
+      $('#cl-ok', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+        if (!lid || !sec) return toast('Liste ve fiyat sütunu seçin', 'err');
+        try { await api.update('cariler', `id=eq.${c.id}`, { fiyat_liste_id: lid, fiyat_liste_secenek: sec }); m.close(); toast('Fiyat listesi bağlandı', 'ok'); state.ui.cfTab = 'liste'; render(); } catch (err) { fail(err); }
+      });
+    }
+  });
+}
 async function musteriFiyat(c, x = null) {
   let urunler; try { urunler = await cache.urunler(); } catch (e) { return fail(e); }
   let sel = x ? urunler.find((u) => u.id === x.urun_id) : null;
@@ -8078,7 +8134,7 @@ async function viewTeklifForm(id = null, qs = '') {
   const listeKal = async (lid) => (LK[lid] ||= Object.fromEntries((await api.get('fiyat_listesi_kalemleri', `select=urun_id,fiyatlar&liste_id=eq.${lid}&limit=10000`)).map((k) => [k.urun_id, k.fiyatlar || {}])));
   const cariFiy = async () => {
     if (!t.cari_id) return {};
-    if (CFcari !== t.cari_id) { CF = Object.fromEntries((await api.get('musteri_fiyatlari', `select=urun_id,fiyat,para_birimi&cari_id=eq.${t.cari_id}`).catch(() => [])).map((x) => [x.urun_id, x])); CFcari = t.cari_id; }
+    if (CFcari !== t.cari_id) { CF = Object.fromEntries((await api.get('v_cari_fiyatlari', `select=urun_id,fiyat,para_birimi&cari_id=eq.${t.cari_id}`).catch(() => [])).map((x) => [x.urun_id, x])); CFcari = t.cari_id; }
     return CF;
   };
   const cevir = (v, from, to) => {
@@ -10303,7 +10359,7 @@ const b2bYetkiOku = (el) => {
 };
 // Bayi portalinda bu carinin siparis verebilecegi urunler: yonetici tek tek secer (b2b_urun_secimi).
 async function b2bUrunSecimi(c) {
-  const [urunler, mf, secR] = await Promise.all([cache.urunler(), api.get('musteri_fiyatlari', `select=urun_id,fiyat,para_birimi&cari_id=eq.${c.id}`), api.get('b2b_urun_secimi', `select=*&cari_id=eq.${c.id}`)]);
+  const [urunler, mf, secR] = await Promise.all([cache.urunler(), api.get('v_cari_fiyatlari', `select=urun_id,fiyat,para_birimi&cari_id=eq.${c.id}`), api.get('b2b_urun_secimi', `select=*&cari_id=eq.${c.id}`)]);
   const M = Object.fromEntries(mf.map((x) => [x.urun_id, x]));
   const ls = urunler.filter((u) => u.aktif !== false);
   const ilk = secR[0];
@@ -12052,7 +12108,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.02';
+const APP_V = '4.03';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
