@@ -19,8 +19,18 @@
     ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/><path d="M9 12l2 2 4-4"/>'
   };
   const ik = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IK[n]}</svg>`;
-  const tOku = () => { try { return localStorage.getItem(ANAHTAR) || ''; } catch { return ''; } };
-  const tYaz = (t) => { try { t ? localStorage.setItem(ANAHTAR, t) : localStorage.removeItem(ANAHTAR); } catch { /* */ } };
+  // Oturum: localStorage + uzun omurlu cerez. iPhone / iPad zaman zaman localStorage'i bosaltabiliyor (19.12.2026: her acilista
+  // kullanici adi isteniyordu); biri silinirse digerinden geri yuklenir. Tarayicidan kalici depolama da istenir.
+  const cerezOku = () => { const m = document.cookie.match(new RegExp(`(?:^|; )${ANAHTAR}=([a-f0-9]{32})`)); return m ? m[1] : ''; };
+  const cerezYaz = (t) => { try { document.cookie = t ? `${ANAHTAR}=${t}; Max-Age=34560000; Path=/; SameSite=Lax; Secure` : `${ANAHTAR}=; Max-Age=0; Path=/`; } catch { /* */ } };
+  const tOku = () => {
+    let t = ''; try { t = localStorage.getItem(ANAHTAR) || ''; } catch { /* */ }
+    if (!t) { t = cerezOku(); if (t) try { localStorage.setItem(ANAHTAR, t); } catch { /* */ } }
+    else if (!cerezOku()) cerezYaz(t);
+    return t;
+  };
+  const tYaz = (t) => { try { t ? localStorage.setItem(ANAHTAR, t) : localStorage.removeItem(ANAHTAR); } catch { /* */ } cerezYaz(t); };
+  try { navigator.storage?.persist?.(); } catch { /* */ }
   const cagir = async (body) => {
     let r;
     try { r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
@@ -34,19 +44,18 @@
   /* ---------- giris ---------- */
   function giris(mesaj = '') {
     document.title = 'GİZEM EV PLANLAMA PROGRAMI';
-    $('#app').innerHTML = `<div class="hc-giris"><div class="card">
+    $('#app').innerHTML = `<div class="hc-giris"><form class="card" id="g-f" action="#" method="post" autocomplete="on">
       <div class="hc-marka"><div class="hc-amblem"><img src="icons/gizem-192.png" alt=""></div><div><b>GİZEM EV PLANLAMA PROGRAMI</b><small>Kullanıcı adı ve şifrenizle girin</small></div></div>
-      <div class="field"><label>Kullanıcı adı</label><input class="input" id="g-k" autocapitalize="off" autocomplete="username"></div>
-      <div class="field"><label>Şifre</label><input class="input" id="g-s" type="password" autocomplete="current-password"></div>
-      <button class="btn primary" id="g-ok" style="width:100%;margin-top:4px">Giriş yap</button>
-      <div class="hc-msj err" id="g-m">${esc(mesaj)}</div></div></div>`;
+      <div class="field"><label>Kullanıcı adı</label><input class="input" id="g-k" name="username" autocapitalize="off" autocorrect="off" autocomplete="username"></div>
+      <div class="field"><label>Şifre</label><input class="input" id="g-s" name="password" type="password" autocomplete="current-password"></div>
+      <button class="btn primary" id="g-ok" type="submit" style="width:100%;margin-top:4px">Giriş yap</button>
+      <div class="hc-msj err" id="g-m">${esc(mesaj)}</div></form></div>`;
     const ok = async () => {
       const b = $('#g-ok'); b.disabled = true; b.textContent = 'Giriş yapılıyor…'; $('#g-m').textContent = '';
       try { const r = await cagir({ islem: 'giris', kullanici: $('#g-k').value, sifre: $('#g-s').value }); tYaz(r.t); ana(); }
       catch (e) { $('#g-m').textContent = e.message; b.disabled = false; b.textContent = 'Giriş yap'; }
     };
-    $('#g-ok').onclick = ok;
-    $('#g-s').addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    $('#g-f').addEventListener('submit', (e) => { e.preventDefault(); ok(); });
   }
 
   /* ---------- ana ekran ---------- */
