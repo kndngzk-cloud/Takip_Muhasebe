@@ -4244,12 +4244,20 @@ async function sermayeTrend(kutu, K) {
     : [{ k: 'toplam', ad: 'Toplam sermaye', renk: 'var(--accent)' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8', kesik: true }]);
   const KS = () => [{ k: 'toplam', ad: 'Toplam sermaye', renk: 'var(--accent)' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8' }, ...K.map(([k, ad, , renk]) => ({ k, ad, renk }))];
   const degerTL = (r, k) => (k === 'net' ? num(r.toplam) - num(r.borc) : num(r[k]));
-  const deger = (r, k) => (pb === 'USD' ? degerTL(r, k) / (KUR[r.tarih] || usdKur() || 1) : degerTL(r, k));
+  // dolar degeri: lira kalemler o gunun kuruyla; stok ve yoldaki ithalat ALIS / ODEME gunundeki dolar maliyetiyle (kur artinca erimez)
+  const dolar = (r, k) => {
+    const kr = KUR[r.tarih] || usdKur() || 1, su = r.stok_usd != null ? num(r.stok_usd) : null, yu = r.yolda_usd != null ? num(r.yolda_usd) : null;
+    if (k === 'stok' && su != null) return su;
+    if (k === 'yolda' && yu != null) return yu;
+    if ((k === 'toplam' || k === 'net') && su != null && yu != null) { const t = (num(r.toplam) - num(r.stok) - num(r.yolda)) / kr + su + yu; return k === 'net' ? t - num(r.borc) / kr : t; }
+    return degerTL(r, k) / kr;
+  };
+  const deger = (r, k) => (pb === 'USD' ? dolar(r, k) : degerTL(r, k));
   const fmtP = (v) => (pb === 'USD' ? fmtUSD(v) : fmtTL(v));
   const kisa = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${fmtN(Math.round(v / 1e5) / 10)} Mn` : a >= 1e3 ? `${fmtN(Math.round(v / 1e2) / 10)} B` : fmtN(Math.round(v)); };
   const kisaP = (v) => kisa(v) + (pb === 'USD' ? ' $' : '');
   // ₺ + $ karsilastirma: her kalem ₺ (duz cizgi, sol eksen) ve $ (kesik cizgi, sag eksen; o gunun kuruyla) ya da ikisi % degisim olarak
-  const usdD = (r, k) => degerTL(r, k) / (KUR[r.tarih] || usdKur() || 1);
+  const usdD = (r, k) => dolar(r, k);
   const isY = (d) => { const r = Math.round(Math.abs(d) * 10) / 10; return `${r && d > 0 ? '+' : r && d < 0 ? '−' : ''}%${fmtN(r)}`; };
   const yuzdeS = (v, v0) => (Math.abs(v0) > 1e-9 ? ((v - v0) / Math.abs(v0)) * 100 : 0);
   // Karsilastirma: SECILEN TEK kalem icin ₺ (mavi, alanli) ve $ (turuncu) iki ayri renkte; sol eksen ₺, sag eksen $ ya da ikisi % degisim
@@ -4333,7 +4341,7 @@ async function sermayeTrend(kutu, K) {
       const A = ls[0], B = ls[son], tT = deger(B, 'toplam'), tA = deger(A, 'toplam');
       svg = `<div class="kg-kap" style="position:relative"><svg id="smt-svg" class="kg-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Sermaye kalemlerinin günlük değişimi">${g}<rect x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent" id="smt-alan"/></svg><div class="rg-ipucu" id="kg-ip" hidden></div></div>
         <div class="kg-ozet"><div><span>Toplam sermaye · ${fmtD(B.tarih)}</span><b>${fmtP(tT)}</b></div><div><span>Dönem değişimi</span><b style="color:${tT - tA > 0 ? 'var(--green)' : tT < tA ? 'var(--red)' : 'inherit'}">${tT - tA > 0 ? '+' : ''}${fmtP(tT - tA)}</b></div><div><span>%</span><b style="color:${tT - tA > 0 ? 'var(--green)' : tT < tA ? 'var(--red)' : 'inherit'}">${isY(yuzdeS(tT, tA))}</b></div>
-          ${pb === 'USD' ? `<div><span>Dolar kuru</span><b>${fmtK(KUR[A.tarih])} → ${fmtK(KUR[B.tarih])} ₺</b></div>` : ''}<p class="tiny">${pb === 'USD' ? 'Her günün değeri o günün TCMB dolar kuruyla çevrildi.' : 'Tutarlar ₺.'} Grafiğin üzerine gelin ya da dokunun: o günün değerleri ve başlangıca göre % değişim.</p></div>
+          ${pb === 'USD' ? `<div><span>Dolar kuru</span><b>${fmtK(KUR[A.tarih])} → ${fmtK(KUR[B.tarih])} ₺</b></div>` : ''}<p class="tiny">${pb === 'USD' ? 'Lira kalemler her günün TCMB dolar kuruyla, stok ve yoldaki ithalat alış / ödeme günündeki dolar maliyetiyle (kur artınca erimez).' : 'Tutarlar ₺.'} Grafiğin üzerine gelin ya da dokunun: o günün değerleri ve başlangıca göre % değişim.</p></div>
         <div id="smt-bilgi" hidden></div>`;
       kutu._noktalar = { ls, X, S, W, tek1: true, Y };
       const a = ls[0], b = ls[ls.length - 1];
@@ -4355,7 +4363,7 @@ async function sermayeTrend(kutu, K) {
       ${pb === 'IKI' ? `<div class="chips" id="smt-kk" style="flex-wrap:wrap">${KS().map((x) => `<button type="button" class="chip ${kkalem === x.k ? 'on' : ''}" data-kk="${x.k}">${esc(x.ad)}</button>`).join('')}</div>` : ''}
       <div style="display:${pb === 'IKI' ? 'none' : 'flex'};flex-wrap:wrap;gap:4px 14px;margin-bottom:6px">${seri().map((x) => `<button type="button" data-gz="${x.k}" style="background:none;border:0;padding:2px 0;font:inherit;font-size:13px;color:inherit;cursor:pointer;opacity:${gizli.has(x.k) ? 0.35 : 1}"><i style="display:inline-block;width:14px;height:${x.kesik ? 2 : 3}px;background:${x.renk};vertical-align:middle;margin-right:6px;border-radius:2px"></i>${esc(x.ad)}${lsG.length > 1 ? ` <small style="font-weight:700;color:${(() => { const d = yuzdeS(deger(lsG[lsG.length - 1], x.k), deger(lsG[0], x.k)); return Math.abs(d) < 0.05 ? 'var(--text-3)' : d > 0 ? 'var(--green)' : 'var(--red)'; })()}">${isY(yuzdeS(deger(lsG[lsG.length - 1], x.k), deger(lsG[0], x.k)))}</small>` : ''}</button>`).join('')}</div>
       ${svg}${ozet}
-      <p class="tiny" style="margin-top:8px">${(() => { const h = tum.filter((x) => x.kaynak === 'hesap'); return h.length ? `${fmtD(h[0].tarih)} – ${fmtD(h[h.length - 1].tarih)} arası, o günlere kadarki stok, cari, kasa, çek ve ithalat hareketlerinden geriye dönük hesaplandı. ` : ''; })()}Bundan sonra her saat otomatik kaydedilir; her günün son kaydı o günün değeridir. Bir kaleme dokunarak grafikte gizleyip gösterebilirsiniz.${pb === 'USD' ? ' $ grafiğinde her günün değeri o günün TCMB dolar kuruyla çevrilir (hafta sonu: önceki iş günü kuru).' : ''}</p>`;
+      <p class="tiny" style="margin-top:8px">${(() => { const h = tum.filter((x) => x.kaynak === 'hesap'); return h.length ? `${fmtD(h[0].tarih)} – ${fmtD(h[h.length - 1].tarih)} arası, o günlere kadarki stok, cari, kasa, çek ve ithalat hareketlerinden geriye dönük hesaplandı. ` : ''; })()}Bundan sonra her saat otomatik kaydedilir; her günün son kaydı o günün değeridir. Bir kaleme dokunarak grafikte gizleyip gösterebilirsiniz.${pb === 'USD' ? ' $ grafiğinde kasa, alacak, çek ve platform her günün TCMB dolar kuruyla (hafta sonu: önceki iş günü kuru), stok ve yoldaki ithalat alış / ödeme günündeki dolar maliyetiyle sayılır.' : ''}</p>`;
     $('#smt-1', kutu).onchange = (e) => { t1 = e.target.value || ilk; if (t1 > t2) t2 = t1; ciz(); };
     $('#smt-2', kutu).onchange = (e) => { t2 = e.target.value || son; if (t2 < t1) t1 = t2; ciz(); };
     $('#smt-hiz', kutu).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; t2 = son; t1 = n ? (addDays(son, -(n - 1)) < ilk ? ilk : addDays(son, -(n - 1))) : ilk; ciz(); };
@@ -12463,7 +12471,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.11';
+const APP_V = '4.12';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
