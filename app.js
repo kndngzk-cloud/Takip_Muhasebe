@@ -757,17 +757,121 @@ function viewLogin() {
 /* ------------------------------------------------------------------ */
 /* ANA SAYFA                                                           */
 /* ------------------------------------------------------------------ */
+
+/* ---- Doviz kurlari penceresi: USD/₺, EUR/₺, CNY/₺ ve capraz kurlar (USD/CNY, EUR/USD); degisim + grafik ----
+   Kurlar TCMB doviz satis; gecmis gunler tcmb_kurlar'dan, eksikse tcmb-gecmis (o gunun tum dovizlerini saklar). */
+const KUR_CIFT = [
+  { k: 'USD', ad: 'Dolar / TL', kisa: '$/₺', f: (x) => x.USD },
+  { k: 'EUR', ad: 'Euro / TL', kisa: '€/₺', f: (x) => x.EUR },
+  { k: 'CNY', ad: 'Çin yuanı / TL', kisa: '¥/₺', f: (x) => x.CNY },
+  { k: 'USDCNY', ad: 'Dolar / Yuan', kisa: '$/¥', f: (x) => (x.USD && x.CNY ? x.USD / x.CNY : 0), not: '1 dolar kaç yuan (çapraz: TCMB $ / ¥)' },
+  { k: 'EURUSD', ad: 'Euro / Dolar', kisa: '€/$', f: (x) => (x.EUR && x.USD ? x.EUR / x.USD : 0), not: '1 euro kaç dolar (çapraz: TCMB € / $)' }
+];
+const KUR_GUN = {}; // tarih -> { USD, EUR, CNY }
+const kurGunEkle = (t, pb, v) => { if (num(v) > 0) (KUR_GUN[t] ||= {})[pb] = num(v); };
+const gunEksi = (n, t = today()) => { const d = new Date(t + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+async function kurGunleri(tarihler) {
+  const dk = state.ayarlar?.doviz_kur || {};
+  tarihler.filter((t) => t >= today()).forEach((t) => ['USD', 'EUR', 'CNY'].forEach((pb) => kurGunEkle(t, pb, dk[pb])));
+  const tam = (t) => KUR_GUN[t]?.USD && KUR_GUN[t]?.EUR && KUR_GUN[t]?.CNY;
+  let eksik = tarihler.filter((t) => !tam(t));
+  if (eksik.length) {
+    const s1 = [...eksik].sort();
+    try { (await api.get('tcmb_kurlar', `select=tarih,pb,kur&pb=in.(USD,EUR,CNY)&tarih=gte.${s1[0]}&tarih=lte.${s1[s1.length - 1]}&limit=5000`)).forEach((r) => kurGunEkle(String(r.tarih).slice(0, 10), r.pb, r.kur)); } catch { /* */ }
+    eksik = eksik.filter((t) => !tam(t));
+    // tek cagri o gunun tum dovizlerini tcmb_kurlar'a yazar; once CNY, sonra kalanlar tablodan
+    for (let i = 0; i < eksik.length; i += 6) await Promise.all(eksik.slice(i, i + 6).map((t) => tcmbGecmis(t, 'CNY').then((r) => kurGunEkle(t, 'CNY', r.kur)).catch(() => {})));
+    const yine = eksik.filter((t) => !tam(t));
+    if (yine.length) { const s2 = [...yine].sort(); try { (await api.get('tcmb_kurlar', `select=tarih,pb,kur&pb=in.(USD,EUR,CNY)&tarih=gte.${s2[0]}&tarih=lte.${s2[s2.length - 1]}&limit=5000`)).forEach((r) => kurGunEkle(String(r.tarih).slice(0, 10), r.pb, r.kur)); } catch { /* */ } }
+    const son = [];
+    eksik.forEach((t) => ['USD', 'EUR'].forEach((pb) => { if (!KUR_GUN[t]?.[pb]) son.push([t, pb]); }));
+    for (let i = 0; i < son.length; i += 6) await Promise.all(son.slice(i, i + 6).map(([t, pb]) => tcmbGecmis(t, pb).then((r) => kurGunEkle(t, pb, r.kur)).catch(() => {})));
+  }
+  return tarihler.map((t) => ({ t, ...(KUR_GUN[t] || {}) }));
+}
+function kurPenceresi(ilk = 'USD') {
+  const ui = state.ui.kurP ||= { cift: ilk, donem: 30 };
+  ui.cift = ilk || ui.cift;
+  const dk = state.ayarlar?.doviz_kur || {}, bug = { USD: num(dk.USD), EUR: num(dk.EUR), CNY: num(dk.CNY) };
+  const NOK = [['1 hafta', 7], ['1 ay', 30], ['3 ay', 91], ['Yılbaşından', 'yb'], ['1 yıl', 365]];
+  const nokTar = (n) => (n === 'yb' ? `${today().slice(0, 4)}-01-01` : gunEksi(n));
+  const fmtC = (c, v) => (v ? v.toLocaleString('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : '–');
+  modal({
+    title: 'Döviz kurları', wide: true,
+    body: `<p class="tiny" style="margin:0 0 10px">TCMB döviz satış kuru${dk.tarih ? ' · ' + esc(String(dk.tarih)) : ''}. Çapraz kurlar TCMB kurlarından hesaplanır. Bir kura dokunun: değişimi ve grafiği açılır.</p>
+      <div class="kp-kartlar" id="kp-k">${KUR_CIFT.map((c) => `<button type="button" class="kp-kart ${ui.cift === c.k ? 'on' : ''}" data-c="${c.k}"><span>${c.ad}</span><b>${fmtC(c, c.f(bug))}</b><small id="kp-g-${c.k}">&nbsp;</small></button>`).join('')}</div>
+      <div id="kp-detay"></div>`,
+    foot: '<button class="btn" data-close>Kapat</button>',
+    onMount: (m) => {
+      // kartlarda gunluk degisim (onceki is gunu)
+      const t0 = String(dk.tarih || ''), iso = /^\d{2}\.\d{2}\.\d{4}$/.test(t0) ? `${t0.slice(6)}-${t0.slice(3, 5)}-${t0.slice(0, 2)}` : today();
+      kurGunleri([gunEksi(1, iso)]).then(([o]) => { if (!m.el.isConnected) return; KUR_CIFT.forEach((c) => { const e = $(`#kp-g-${c.k}`, m.el); const a = c.f(o), b = c.f(bug); if (e && a && b) e.innerHTML = `günlük ${degRozet(yuzdeDeg(b, a), ['USD', 'EUR', 'CNY'].includes(c.k), 2)}`; }); }).catch(() => {});
+      const detay = async () => {
+        const c = KUR_CIFT.find((x) => x.k === ui.cift) || KUR_CIFT[0], el = $('#kp-detay', m.el), simdi = c.f(bug);
+        el.innerHTML = `<div class="card" style="margin:12px 0 0">
+          <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline"><h2 style="margin:0">${c.ad}</h2><b style="font-size:20px">${fmtC(c, simdi)}</b><span class="tiny">${c.not || ''}</span></div>
+          <div class="kp-deg" id="kp-deg"><span class="tiny">Değişim hesaplanıyor…</span></div>
+          <div style="display:flex;justify-content:flex-end;margin:6px 0"><div class="seg" id="kp-don" style="display:inline-flex">${[[30, '30 gün'], [91, '3 ay'], [182, '6 ay'], [365, '1 yıl']].map(([n, a]) => `<button type="button" data-n="${n}" class="${ui.donem === n ? 'on' : ''}" style="padding:4px 10px;white-space:nowrap">${a}</button>`).join('')}</div></div>
+          <div id="kp-graf" class="rg-alan-kap" style="min-height:220px"><div class="loading"><div class="spinner"></div>Kurlar alınıyor…</div></div></div>`;
+        $('#kp-don', el).onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; ui.donem = +b.dataset.n; detay(); };
+        const ist = c.k + ui.donem; detay.son = ist;
+        // degisim noktalari
+        kurGunleri(NOK.map(([, n]) => nokTar(n))).then((ls) => {
+          if (detay.son !== ist || !el.isConnected) return;
+          $('#kp-deg', el).innerHTML = NOK.map(([ad], i) => { const o = c.f(ls[i]); return o ? `<span class="rk-d">${ad} ${degRozet(yuzdeDeg(simdi, o), ['USD', 'EUR', 'CNY'].includes(c.k))}<small>${fmtC(c, o)} → ${fmtC(c, simdi)}</small></span>` : ''; }).join('');
+        }).catch(() => {});
+        // grafik: 30 gun her gun, 3 ay 3 gunde bir, 6 ay haftada iki, 1 yil haftada bir
+        const n = ui.donem, adim = n <= 31 ? 1 : n <= 92 ? 3 : n <= 183 ? 4 : 7, tar = [];
+        for (let i = n; i > 0; i -= adim) tar.push(gunEksi(i));
+        tar.push(today());
+        const ls = (await kurGunleri(tar)).map((x) => ({ t: x.t, v: c.f(x) })).filter((x) => x.v > 0);
+        if (detay.son !== ist || !el.isConnected) return;
+        kurGrafik($('#kp-graf', el), ls, (v) => fmtC(c, v), ['USD', 'EUR', 'CNY'].includes(c.k));
+      };
+      $('#kp-k', m.el).onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; ui.cift = b.dataset.c; $$('#kp-k .kp-kart', m.el).forEach((x) => x.classList.toggle('on', x === b)); detay(); };
+      detay();
+    }
+  });
+}
+function kurGrafik(kap, ls, fmt, ters = true) {
+  if (!ls.length) { kap.innerHTML = '<div class="empty">Bu dönem için kur bulunamadı.</div>'; return; }
+  const W = Math.max(300, kap.clientWidth || 600), H = 240, M = { s: 62, sg: 12, u: 12, a: 28 }, pw = W - M.s - M.sg, ph = H - M.u - M.a;
+  const vs = ls.map((x) => x.v); let mn = Math.min(...vs), mx = Math.max(...vs); const pay = (mx - mn) * 0.08 || mx * 0.01; mn -= pay; mx += pay;
+  const X = (i) => M.s + (ls.length === 1 ? pw / 2 : (i / (ls.length - 1)) * pw), Y = (v) => M.u + ph - ((v - mn) / (mx - mn || 1)) * ph;
+  let g = '';
+  for (let i = 0; i <= 4; i++) { const v = mn + ((mx - mn) * i) / 4; g += `<line x1="${M.s}" x2="${W - M.sg}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${M.s - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">${esc(fmt(v))}</text>`; }
+  const her = Math.max(1, Math.ceil(ls.length / 6));
+  ls.forEach((x, i) => { if (i % her === 0 || i === ls.length - 1) g += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-3)">${fmtD(x.t).slice(0, 5)}</text>`; });
+  const art = ls[ls.length - 1].v >= ls[0].v, renk = 'var(--accent)';
+  const yol = ls.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x.v).toFixed(1)}`).join('');
+  g += `<path d="${yol}L${X(ls.length - 1).toFixed(1)},${Y(mn)}L${X(0).toFixed(1)},${Y(mn)}Z" fill="${renk}" opacity=".08"/><path d="${yol}" fill="none" stroke="${renk}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  g += `<line id="kg-im" x1="0" x2="0" y1="${M.u}" y2="${M.u + ph}" stroke="var(--text-3)" stroke-dasharray="3 3" visibility="hidden"/><circle id="kg-n" r="4.5" fill="${renk}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/><rect id="kg-a" x="${M.s}" y="${M.u}" width="${pw}" height="${ph}" fill="transparent"/>`;
+  const d = yuzdeDeg(ls[ls.length - 1].v, ls[0].v);
+  kap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block;max-width:100%;touch-action:pan-y">${g}</svg>
+    <div class="tiny" id="kg-b" style="min-height:18px;margin-top:4px">${fmtD(ls[0].t)}: <b>${esc(fmt(ls[0].v))}</b> → ${fmtD(ls[ls.length - 1].t)}: <b>${esc(fmt(ls[ls.length - 1].v))}</b> · dönem ${art ? 'artışı' : 'düşüşü'} %${fmtN(Math.abs(Math.round(d * 10) / 10))} · en düşük ${esc(fmt(Math.min(...vs)))} · en yüksek ${esc(fmt(Math.max(...vs)))}</div>`;
+  const svg = $('svg', kap), im = $('#kg-im', kap), nk = $('#kg-n', kap), bil = $('#kg-b', kap), ilkMetin = bil.innerHTML;
+  const goster = (e) => {
+    const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W;
+    let i = 0, en = Infinity; ls.forEach((_, j) => { const dd = Math.abs(X(j) - x); if (dd < en) { en = dd; i = j; } });
+    im.setAttribute('x1', X(i)); im.setAttribute('x2', X(i)); im.setAttribute('visibility', 'visible');
+    nk.setAttribute('cx', X(i)); nk.setAttribute('cy', Y(ls[i].v)); nk.setAttribute('visibility', 'visible');
+    bil.innerHTML = `<b>${fmtD(ls[i].t)}</b>: ${esc(fmt(ls[i].v))} · bugüne göre ${degRozet(yuzdeDeg(ls[ls.length - 1].v, ls[i].v), ters, 2)}`;
+  };
+  $('#kg-a', kap).addEventListener('pointermove', goster); $('#kg-a', kap).addEventListener('pointerdown', goster);
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { im.setAttribute('visibility', 'hidden'); nk.setAttribute('visibility', 'hidden'); bil.innerHTML = ilkMetin; } });
+}
 // Ana sayfa kosesi: gunluk TCMB dolar / euro kuru ve bir onceki is gunune gore degisim
 async function anaKur(el) {
   if (!el) return;
-  const dk = state.ayarlar?.doviz_kur || {}, u = num(dk.USD), e = num(dk.EUR);
+  const dk = state.ayarlar?.doviz_kur || {}, u = num(dk.USD), e = num(dk.EUR), y = num(dk.CNY);
+  el.onclick = (ev) => { ev.preventDefault(); kurPenceresi('USD'); };
   if (!u && !e) { el.remove(); return; }
   const t = String(dk.tarih || ''), iso = /^\d{2}\.\d{2}\.\d{4}$/.test(t) ? `${t.slice(6)}-${t.slice(3, 5)}-${t.slice(0, 2)}` : today();
   const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); const once = d.toISOString().slice(0, 10);
-  const yaz = (ou, oe) => { el.innerHTML = `<span class="kk-t">TCMB ${esc(t)}</span><span class="kk"><b>$</b> ${fmtK(u)} ${ou ? degRozet(yuzdeDeg(u, ou), true, 2) : ''}</span><span class="kk"><b>€</b> ${fmtK(e)} ${oe ? degRozet(yuzdeDeg(e, oe), true, 2) : ''}</span>`; };
+  const yaz = (o = {}) => { el.innerHTML = `<span class="kk-t">TCMB ${esc(t)}</span><span class="kk"><b>$</b> ${fmtK(u)} ${o.USD ? degRozet(yuzdeDeg(u, o.USD), true, 2) : ''}</span><span class="kk"><b>€</b> ${fmtK(e)} ${o.EUR ? degRozet(yuzdeDeg(e, o.EUR), true, 2) : ''}</span>${y ? `<span class="kk"><b>¥</b> ${fmtK(y)} ${o.CNY ? degRozet(yuzdeDeg(y, o.CNY), true, 2) : ''}</span><span class="kk"><b>$/¥</b> ${fmtK(Math.round((u / y) * 10000) / 10000)}</span>` : ''}`; };
   yaz();
-  const [ou, oe] = await Promise.all(['USD', 'EUR'].map((pb) => tcmbGecmis(once, pb).then((r) => num(r.kur)).catch(() => 0)));
-  if (el.isConnected) yaz(ou, oe);
+  const [o] = await kurGunleri([once]).catch(() => [{}]);
+  if (el.isConnected) yaz(o || {});
 }
 async function viewHome() {
   topbar(state.ayarlar?.firma_adi || 'Ana Sayfa', { actions: `<button class="tb-btn" id="yenile" aria-label="Yenile" title="Yenile">${icon('yenile')}Yenile</button>` });
@@ -786,7 +890,7 @@ async function viewHome() {
   const bekTop = (a) => fmtTL(a.reduce((t, s) => t + num(s.genel_toplam), 0));
   const alacak10 = alacakli.filter((c) => num(c.bakiye) > 0.005).sort((a, b) => num(b.bakiye) - num(a.bakiye)).slice(0, 10);
   $('#view').innerHTML = `
-    <a class="kur-kose" id="h-kur" href="#/raporlar" title="TCMB döviz satış kuru · raporlarda dolar görünümü"></a>
+    <a class="kur-kose" id="h-kur" href="#/raporlar" title="TCMB döviz kurları · dokunun: değişim ve grafik"></a>
     <div id="h-b2b"></div>
     <div class="quick">
       <button class="q-blue" data-nav="#/siparis/yeni">${icon('order')}Yeni Sipariş</button>
@@ -3645,10 +3749,11 @@ async function raporKurBandi(el, degisti) {
   const pb = raporPB(), u = tcmbKur('USD'), e = tcmbKur('EUR'), t = state.ayarlar?.doviz_kur?.tarih || '';
   const gun = (n) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
   const N = [['1 hafta', gun(7)], ['1 ay', gun(30)], ['3 ay', gun(91)], ['Yılbaşından', `${today().slice(0, 4)}-01-01`], ['1 yıl', gun(365)]];
-  el.innerHTML = `<div class="rk-ust"><div class="rk-kur"><span class="tiny">TCMB döviz satış${t ? ' · ' + esc(String(t)) : ''}</span><div><b>1 $ = ${u ? fmtK(u) + ' ₺' : '–'}</b><b>1 € = ${e ? fmtK(e) + ' ₺' : '–'}</b></div></div>
+  el.innerHTML = `<div class="rk-ust"><div class="rk-kur"><span class="tiny">TCMB döviz satış${t ? ' · ' + esc(String(t)) : ''}</span><div><b>1 $ = ${u ? fmtK(u) + ' ₺' : '–'}</b><b>1 € = ${e ? fmtK(e) + ' ₺' : '–'}</b>${tcmbKur('CNY') ? `<b>1 ¥ = ${fmtK(tcmbKur('CNY'))} ₺</b><b>1 $ = ${fmtK(Math.round((u / tcmbKur('CNY')) * 10000) / 10000)} ¥</b>` : ''}<a href="#" id="rk-tum" class="tiny" style="align-self:center">Tüm kurlar, grafik →</a></div></div>
       <div class="rk-sec"><span class="tiny">Tutarlar</span><div class="seg" id="rk-pb">${Object.entries(RPB_ETIKET).map(([k, v]) => `<button type="button" data-v="${k}" class="${pb === k ? 'on' : ''}">${v}</button>`).join('')}</div></div></div>
     <div class="rk-deg" id="rk-deg"><span class="tiny">Dolardaki değişim yükleniyor…</span></div>
     ${pb === 'TRY' ? '' : `<p class="tiny" style="margin:6px 0 0">Dolar tutarları: toplamlar ve tarihsiz tutarlar <b>bugünkü kurla</b> (anlık değer); aylık / tarihli tutarlar <b>o ayın TCMB kuruyla</b> (ay ortası). İkisi arasındaki fark “kur etkisi”dir: aynı ₺ tutarın bugün kaç dolar ettiği.${pb === 'USD' ? ' Grafikler o ayların kuruyla dolara çevrilir.' : ''}</p>`}`;
+  $('#rk-tum', el).onclick = (ev) => { ev.preventDefault(); kurPenceresi('USD'); };
   $('#rk-pb', el).onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (!b || b.dataset.v === raporPB()) return; state.ui.raporPB = b.dataset.v; try { localStorage.setItem('rapor_pb', b.dataset.v); } catch { /* */ } raporKurBandi(el, degisti); degisti(); };
   if (!u) { $('#rk-deg', el).innerHTML = ''; return; }
   const r = await Promise.all(N.map(([ad, d]) => tcmbGecmis(d, 'USD').then((x) => [ad, num(x.kur), x.kaynak_tarih]).catch(() => [ad, 0])));
@@ -12251,7 +12356,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.06';
+const APP_V = '4.07';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
