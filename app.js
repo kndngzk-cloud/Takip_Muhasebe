@@ -764,7 +764,7 @@ async function anaKur(el) {
   if (!u && !e) { el.remove(); return; }
   const t = String(dk.tarih || ''), iso = /^\d{2}\.\d{2}\.\d{4}$/.test(t) ? `${t.slice(6)}-${t.slice(3, 5)}-${t.slice(0, 2)}` : today();
   const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); const once = d.toISOString().slice(0, 10);
-  const yaz = (ou, oe) => { el.innerHTML = `<span class="kk-t">TCMB ${esc(t)}</span><span class="kk"><b>$</b> ${fmtK(u)} ${ou ? degRozet(yuzdeDeg(u, ou), true) : ''}</span><span class="kk"><b>€</b> ${fmtK(e)} ${oe ? degRozet(yuzdeDeg(e, oe), true) : ''}</span>`; };
+  const yaz = (ou, oe) => { el.innerHTML = `<span class="kk-t">TCMB ${esc(t)}</span><span class="kk"><b>$</b> ${fmtK(u)} ${ou ? degRozet(yuzdeDeg(u, ou), true, 2) : ''}</span><span class="kk"><b>€</b> ${fmtK(e)} ${oe ? degRozet(yuzdeDeg(e, oe), true, 2) : ''}</span>`; };
   yaz();
   const [ou, oe] = await Promise.all(['USD', 'EUR'].map((pb) => tcmbGecmis(once, pb).then((r) => num(r.kur)).catch(() => 0)));
   if (el.isConnected) yaz(ou, oe);
@@ -3639,7 +3639,7 @@ async function ayKurlari(aylar, pb = 'USD') {
   return out;
 }
 const yuzdeDeg = (yeni, eski) => (eski ? ((yeni - eski) / Math.abs(eski)) * 100 : null);
-const degRozet = (d, tersRenk = false) => (d == null ? '' : `<b class="dvz-deg ${(d >= 0) !== tersRenk ? 'art' : 'az'}">${d >= 0 ? '▲' : '▼'} %${fmtN(Math.abs(Math.round(d * 10) / 10))}</b>`);
+const degRozet = (d, tersRenk = false, ond = 1) => { if (d == null) return ''; const k = 10 ** ond, r = Math.round(Math.abs(d) * k) / k; if (!r) return `<b class="dvz-deg">= %0</b>`; return `<b class="dvz-deg ${(d >= 0) !== tersRenk ? 'art' : 'az'}">${d >= 0 ? '▲' : '▼'} %${r.toLocaleString('tr-TR', { minimumFractionDigits: ond, maximumFractionDigits: ond })}</b>`; };
 // Raporlarin ustundeki kur bandi + ₺ / ₺+$ / $ secimi
 async function raporKurBandi(el, degisti) {
   const pb = raporPB(), u = tcmbKur('USD'), e = tcmbKur('EUR'), t = state.ayarlar?.doviz_kur?.tarih || '';
@@ -12251,7 +12251,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.05';
+const APP_V = '4.06';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
