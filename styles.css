@@ -1316,3 +1316,19 @@ html[data-gorunum="dolgun"] :is(.card, .list, .kpi) { border-bottom-width: 3px; 
 .kp-kart small { font-size: 12px; color: var(--text-2); }
 .kp-kart.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .kp-deg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; }
+/* Sermaye ₺ + $ karsilastirma grafigi */
+.kg-svg { display: block; max-width: 100%; height: auto; touch-action: pan-y; }
+.kg-iz { stroke: var(--line); stroke-width: 1; }
+.kg-iz.sifir { stroke: var(--text-3); stroke-width: 1.4; }
+.kg-et { font-size: 11.5px; fill: var(--text-3); font-variant-numeric: tabular-nums; }
+.kg-c { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.kg-uc { font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kg-im { stroke: var(--text-3); stroke-dasharray: 3 3; }
+.kg-lej { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 6px; font-size: 13.5px; }
+.kg-lej span { display: inline-flex; align-items: center; gap: 6px; }
+.kg-lej i { width: 18px; height: 4px; border-radius: 2px; display: inline-block; }
+.kg-lej em { font-style: normal; font-size: 12px; color: var(--text-3); }
+.kg-ozet { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.kg-ozet > div { display: flex; flex-direction: column; } .kg-ozet > div span { font-size: 11.5px; color: var(--text-3); font-weight: 700; text-transform: uppercase; letter-spacing: .3px; } .kg-ozet > div b { font-size: 17px; }
+.kg-ozet p { flex: 1 1 260px; margin: 0; }
+tr.kg-sec td { background: var(--accent-soft); }

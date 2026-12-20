@@ -4229,7 +4229,7 @@ async function sermayeTrend(kutu, K) {
   await api.rpc('sermaye_gunluk_kaydet').catch(() => {}); // bugunun degeri guncel olsun
   const tum = await api.get('sermaye_gunluk', 'select=*&order=tarih.asc&limit=5000');
   const ilk = tum[0]?.tarih || today(), son = today();
-  let t1 = addDays(son, -29) < ilk ? ilk : addDays(son, -29), t2 = son, mod = 'kalem', pb = raporPB() === 'USD' ? 'USD' : 'TRY', kgor = 'eksen';
+  let t1 = addDays(son, -29) < ilk ? ilk : addDays(son, -29), t2 = son, mod = 'kalem', pb = raporPB() === 'USD' ? 'USD' : 'TRY', kgor = 'yuzde', kkalem = 'toplam';
   const gizli = new Set(), KUR = {};
   // $ grafigi: her gunun degeri O GUNUN TCMB dolar kuruyla (bugun: guncel kur). Kurlar tcmb_kurlar'da saklanir.
   const kurYukle = async (ls) => {
@@ -4242,6 +4242,7 @@ async function sermayeTrend(kutu, K) {
   };
   const seri = () => (mod === 'kalem' ? K.map(([k, ad, , renk]) => ({ k, ad, renk }))
     : [{ k: 'toplam', ad: 'Toplam sermaye', renk: 'var(--accent)' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8', kesik: true }]);
+  const KS = () => [{ k: 'toplam', ad: 'Toplam sermaye', renk: 'var(--accent)' }, { k: 'net', ad: 'Borç düşülünce (net)', renk: '#8a93a8' }, ...K.map(([k, ad, , renk]) => ({ k, ad, renk }))];
   const degerTL = (r, k) => (k === 'net' ? num(r.toplam) - num(r.borc) : num(r[k]));
   const deger = (r, k) => (pb === 'USD' ? degerTL(r, k) / (KUR[r.tarih] || usdKur() || 1) : degerTL(r, k));
   const fmtP = (v) => (pb === 'USD' ? fmtUSD(v) : fmtTL(v));
@@ -4251,36 +4252,53 @@ async function sermayeTrend(kutu, K) {
   const usdD = (r, k) => degerTL(r, k) / (KUR[r.tarih] || usdKur() || 1);
   const isY = (d) => { const r = Math.round(Math.abs(d) * 10) / 10; return `${r && d > 0 ? '+' : r && d < 0 ? '−' : ''}%${fmtN(r)}`; };
   const yuzdeS = (v, v0) => (Math.abs(v0) > 1e-9 ? ((v - v0) / Math.abs(v0)) * 100 : 0);
+  // Karsilastirma: SECILEN TEK kalem icin ₺ (mavi, alanli) ve $ (turuncu) iki ayri renkte; sol eksen ₺, sag eksen $ ya da ikisi % degisim
+  const RENK_TL = 'var(--accent)', RENK_USD = 'var(--orange)';
+  const kisaT = (v, pb) => { const a = Math.abs(v); const t = a >= 1e6 ? `${fmtN(Math.round(v / 1e4) / 100)} Mn` : a >= 1e3 ? `${fmtN(Math.round(v / 100) / 10)} bin` : fmtN(Math.round(v)); return pb === 'USD' ? `${t} $` : `${t} ₺`; };
+  const temizOlcek = (vs, n = 5) => { let mn = Math.min(...vs), mx = Math.max(...vs); if (mx - mn < 1e-9) { const p = Math.abs(mx) * 0.05 || 1; mn -= p; mx += p; } const pay = (mx - mn) * 0.06; mn -= pay; mx += pay; const ham = (mx - mn) / n, us = 10 ** Math.floor(Math.log10(ham)), adim = [1, 2, 2.5, 5, 10].map((c) => c * us).find((c) => c >= ham) || ham; return { mn: Math.floor(mn / adim) * adim, mx: Math.ceil(mx / adim) * adim, adim }; };
   const karsilastir = (ls, S) => {
-    const W = 680, H = 300, pl = 62, pr = kgor === 'eksen' ? 62 : 12, pt = 12, pbo = 30, iw = W - pl - pr, ih = H - pt - pbo;
+    const sec = KS().find((x) => x.k === kkalem) || KS()[0];
+    const W = Math.max(320, Math.round(kutu.clientWidth || 680)), dar = W < 560, H = dar ? 280 : 360;
+    const pl = dar ? 58 : 76, pr = kgor === 'eksen' ? (dar ? 58 : 76) : (dar ? 14 : 20), pt = 16, pbo = 30, iw = W - pl - pr, ih = H - pt - pbo;
     const X = (i) => pl + (ls.length === 1 ? iw / 2 : (i / (ls.length - 1)) * iw);
-    const olcek = (vs, sifir) => { let mn = sifir ? Math.min(0, ...vs) : Math.min(...vs), mx = Math.max(...vs); if (mx - mn < 1e-9) { mx += 1; mn -= 1; } const ham = (mx - mn) / 5, us = 10 ** Math.floor(Math.log10(ham)), adim = [1, 2, 2.5, 5, 10].map((c) => c * us).find((c) => c >= ham) || ham; mn = Math.floor(mn / adim) * adim; mx = Math.ceil(mx / adim) * adim; return { mn, mx, adim, Y: (v) => pt + ih - ((v - mn) / (mx - mn || 1)) * ih }; };
-    let g = '', cizgi = '';
-    const nok = (pts, renk) => (ls.length <= 45 ? pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" fill="${renk}"/>`).join('') : '');
-    const pl2 = (pts, renk, kesik) => `<polyline fill="none" stroke="${renk}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"${kesik ? ' stroke-dasharray="6 4"' : ''} points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}"/>` + nok(pts, renk);
+    const tl = ls.map((r) => degerTL(r, sec.k)), us = ls.map((r) => usdD(r, sec.k));
+    const tlY = tl.map((v) => yuzdeS(v, tl[0])), usY = us.map((v) => yuzdeS(v, us[0]));
+    let g = '', YT, YU;
     if (kgor === 'yuzde') {
-      const vs = ls.flatMap((r) => S.flatMap((x) => [yuzdeS(degerTL(r, x.k), degerTL(ls[0], x.k)), yuzdeS(usdD(r, x.k), usdD(ls[0], x.k))]));
-      const o = olcek(vs, true);
-      for (let v = o.mn; v <= o.mx + o.adim / 2; v += o.adim) g += `<line x1="${pl}" x2="${W - pr}" y1="${o.Y(v)}" y2="${o.Y(v)}" stroke="var(--line)" stroke-width="${Math.abs(v) < 1e-9 ? 1.6 : 1}"/><text x="${pl - 6}" y="${o.Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">%${fmtN(Math.round(v * 10) / 10)}</text>`;
-      S.forEach((x) => { cizgi += pl2(ls.map((r, i) => [X(i), o.Y(yuzdeS(degerTL(r, x.k), degerTL(ls[0], x.k)))]), x.renk, false) + pl2(ls.map((r, i) => [X(i), o.Y(yuzdeS(usdD(r, x.k), usdD(ls[0], x.k)))]), x.renk, true); });
+      const o = temizOlcek([0, ...tlY, ...usY]); YT = YU = (v) => pt + ih - ((v - o.mn) / (o.mx - o.mn || 1)) * ih;
+      for (let v = o.mn; v <= o.mx + o.adim / 2; v += o.adim) g += `<line x1="${pl}" x2="${W - pr}" y1="${YT(v)}" y2="${YT(v)}" class="kg-iz${Math.abs(v) < 1e-9 ? ' sifir' : ''}"/><text x="${pl - 8}" y="${YT(v) + 4}" text-anchor="end" class="kg-et">${isY(v).replace('+', '')}</text>`;
     } else {
-      const oT = olcek(ls.flatMap((r) => S.map((x) => degerTL(r, x.k))), mod !== 'toplam'), oU = olcek(ls.flatMap((r) => S.map((x) => usdD(r, x.k))), mod !== 'toplam');
-      // iki eksen ayni yatay cizgilere oturur: sag eksen etiketleri sol eksenin cizgi seviyelerinde $ karsiligi
-      for (let v = oT.mn; v <= oT.mx + oT.adim / 2; v += oT.adim) { const y = oT.Y(v), u = oU.mn + ((oU.mx - oU.mn) * (v - oT.mn)) / (oT.mx - oT.mn || 1); g += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">${kisa(v)} ₺</text><text x="${W - pr + 6}" y="${y + 4}" text-anchor="start" font-size="11" fill="var(--text-3)">${kisa(u)} $</text>`; }
-      S.forEach((x) => { cizgi += pl2(ls.map((r, i) => [X(i), oT.Y(degerTL(r, x.k))]), x.renk, false) + pl2(ls.map((r, i) => [X(i), oU.Y(usdD(r, x.k))]), x.renk, true); });
+      const oT = temizOlcek(tl), oU = temizOlcek(us);
+      YT = (v) => pt + ih - ((v - oT.mn) / (oT.mx - oT.mn || 1)) * ih; YU = (v) => pt + ih - ((v - oU.mn) / (oU.mx - oU.mn || 1)) * ih;
+      for (let v = oT.mn; v <= oT.mx + oT.adim / 2; v += oT.adim) g += `<line x1="${pl}" x2="${W - pr}" y1="${YT(v)}" y2="${YT(v)}" class="kg-iz"/><text x="${pl - 8}" y="${YT(v) + 4}" text-anchor="end" class="kg-et" style="fill:${RENK_TL}">${kisaT(v, 'TRY')}</text>`;
+      for (let v = oU.mn; v <= oU.mx + oU.adim / 2; v += oU.adim) g += `<line x1="${W - pr}" x2="${W - pr + 4}" y1="${YU(v)}" y2="${YU(v)}" stroke="${RENK_USD}"/><text x="${W - pr + 8}" y="${YU(v) + 4}" class="kg-et" style="fill:${RENK_USD}">${kisaT(v, 'USD')}</text>`;
     }
-    const xAdim = Math.max(1, Math.ceil(ls.length / 7));
-    ls.forEach((r, i) => { if (i % xAdim === 0 || (i === ls.length - 1 && i % xAdim >= xAdim / 2)) g += `<text x="${X(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--text-3)">${fmtD(r.tarih).slice(0, 5)}</text>`; });
-    kutu._noktalar = { ls, X, S, W, iki: true };
+    const xAdim = Math.max(1, Math.ceil(ls.length / (dar ? 5 : 8)));
+    ls.forEach((r0, i) => { if (i % xAdim === 0 || (i === ls.length - 1 && i % xAdim >= xAdim / 2)) g += `<text x="${X(i)}" y="${H - 9}" text-anchor="middle" class="kg-et">${fmtD(r0.tarih).slice(0, 5)}</text>`; });
+    const vT = kgor === 'yuzde' ? tlY : tl, vU = kgor === 'yuzde' ? usY : us;
+    const yol = (vs, Y) => vs.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+    const tabanY = pt + ih;
+    g += `<defs><linearGradient id="kg-gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${RENK_TL}" stop-opacity=".22"/><stop offset="1" stop-color="${RENK_TL}" stop-opacity="0"/></linearGradient></defs>`;
+    g += `<path d="${yol(vT, YT)}L${X(ls.length - 1).toFixed(1)},${tabanY}L${X(0).toFixed(1)},${tabanY}Z" fill="url(#kg-gr)"/>`;
+    g += `<path d="${yol(vU, YU)}" class="kg-c" stroke="${RENK_USD}"/><path d="${yol(vT, YT)}" class="kg-c" stroke="${RENK_TL}"/>`;
+    // sag uc etiketleri (cakismasin)
+    const son = ls.length - 1; let yT = YT(vT[son]), yU = YU(vU[son]); if (Math.abs(yT - yU) < 20) { if (yT <= yU) { yT -= 10; yU += 10; } else { yT += 10; yU -= 10; } }
+    const etT = kgor === 'yuzde' ? `₺ ${isY(vT[son])}` : kisaT(vT[son], 'TRY'), etU = kgor === 'yuzde' ? `$ ${isY(vU[son])}` : kisaT(vU[son], 'USD');
+    g += `<circle cx="${X(son)}" cy="${YT(vT[son])}" r="4" fill="${RENK_TL}" stroke="var(--surface)" stroke-width="2"/><circle cx="${X(son)}" cy="${YU(vU[son])}" r="4" fill="${RENK_USD}" stroke="var(--surface)" stroke-width="2"/>`;
+    if (kgor === 'yuzde' && !dar) g += `<text x="${X(son) - 8}" y="${yT - 8}" text-anchor="end" class="kg-uc" style="fill:${RENK_TL}">${etT}</text><text x="${X(son) - 8}" y="${yU + 16}" text-anchor="end" class="kg-uc" style="fill:${RENK_USD}">${etU}</text>`;
+    g += `<line id="smt-imlec" x1="0" x2="0" y1="${pt}" y2="${pt + ih}" class="kg-im" visibility="hidden"/><circle id="kg-nt" r="5" fill="${RENK_TL}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/><circle id="kg-nu" r="5" fill="${RENK_USD}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`;
+    kutu._noktalar = { ls, X, S, W, iki: true, YT, YU, vT, vU, tl, us, sec };
     const a = ls[0], b = ls[ls.length - 1];
-    const yz = (v1, v2) => { const d = yuzdeS(v2, v1); return `<b style="color:${d > 0.05 ? 'var(--green)' : d < -0.05 ? 'var(--red)' : 'inherit'}">${d > 0 ? '+' : d < 0 ? '−' : ''}%${fmtN(Math.abs(Math.round(d * 10) / 10))}</b>`; };
-    const svg = `<svg id="smt-svg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;touch-action:pan-y" role="img" aria-label="Sermaye ₺ ve $ karşılaştırma">${g}${cizgi}
-        <line id="smt-imlec" x1="0" x2="0" y1="${pt}" y2="${pt + ih}" stroke="var(--text-3)" stroke-dasharray="3 3" visibility="hidden"/><rect x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent" id="smt-alan"/></svg>
-        <div class="tiny" style="margin-top:2px">Düz çizgi <b>₺</b>, kesik çizgi <b>$</b> (o günün kuruyla)${kgor === 'eksen' ? ' · sol eksen ₺, sağ eksen $' : ' · ikisi de başlangıç gününe göre % değişim'}. ₺ çizgisi $ çizgisinden hızlı yükseliyorsa artışın bir kısmı kurdan gelir.</div>
-        <div id="smt-bilgi" class="tiny" style="min-height:20px;margin-top:4px">Değerleri görmek için grafiğin üzerine gelin ya da dokunun.</div>`;
-    const ozet = `<div class="table-wrap" style="margin:10px -4px 0" data-usd-yok><table class="tbl"><thead><tr><th>Kalem</th><th class="r">₺ ${fmtD(a.tarih)}</th><th class="r">₺ ${fmtD(b.tarih)}</th><th class="r">₺ değişim</th><th class="r">$ ${fmtD(a.tarih)}</th><th class="r">$ ${fmtD(b.tarih)}</th><th class="r">$ değişim</th></tr></thead><tbody>${seri().map((x) =>
-      `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.renk};margin-right:6px"></i>${esc(x.ad)}</td><td class="r">${fmtTL(degerTL(a, x.k))}</td><td class="r"><b>${fmtTL(degerTL(b, x.k))}</b></td><td class="r">${yz(degerTL(a, x.k), degerTL(b, x.k))}</td><td class="r">${fmtUSD(usdD(a, x.k))}</td><td class="r"><b>${fmtUSD(usdD(b, x.k))}</b></td><td class="r">${yz(usdD(a, x.k), usdD(b, x.k))}</td></tr>`).join('')}
-      <tr><td class="tiny">1 $ (TCMB)</td><td class="r tiny" colspan="2">${fmtK(KUR[a.tarih])} ₺ → ${fmtK(KUR[b.tarih])} ₺</td><td class="r tiny">${yz(KUR[a.tarih], KUR[b.tarih])}</td><td colspan="3"></td></tr></tbody></table></div>`;
+    const yz = (v1, v2) => { const d = yuzdeS(v2, v1); return `<b style="color:${d > 0.05 ? 'var(--green)' : d < -0.05 ? 'var(--red)' : 'inherit'}">${isY(d)}</b>`; };
+    const kurD = yuzdeS(KUR[b.tarih], KUR[a.tarih]), fark = yuzdeS(tl[son], tl[0]) - yuzdeS(us[son], us[0]);
+    const svg = `<div class="kg-lej"><span><i style="background:${RENK_TL}"></i><b>₺</b> ${esc(sec.ad)} <em>${kgor === 'eksen' ? 'sol eksen' : ''}</em></span><span><i style="background:${RENK_USD}"></i><b>$</b> ${esc(sec.ad)} <em>${kgor === 'eksen' ? 'sağ eksen · o günün kuruyla' : 'o günün kuruyla'}</em></span></div>
+      <div class="kg-kap" style="position:relative"><svg id="smt-svg" class="kg-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Sermaye ₺ ve $ karşılaştırma">${g}<rect x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent" id="smt-alan"/></svg><div class="rg-ipucu" id="kg-ip" hidden></div></div>
+      <div class="kg-ozet"><div><span>₺ değişim</span>${yz(tl[0], tl[son])}</div><div><span>$ değişim</span>${yz(us[0], us[son])}</div><div><span>Dolar kuru</span>${yz(KUR[a.tarih], KUR[b.tarih])}</div>
+        <p class="tiny">${Math.abs(fark) < 0.05 ? 'Bu dönemde ₺ ve $ değişimi aynı.' : fark > 0 ? `₺ artışının yaklaşık <b>${fmtN(Math.round(fark * 10) / 10)} puanı</b> kurdan geliyor; dolar bazında gerçek değişim ${isY(yuzdeS(us[son], us[0]))}.` : `Dolar bazında ₺'den ${fmtN(Math.round(-fark * 10) / 10)} puan daha iyi (kur ${kurD < 0 ? 'düştü' : 'sabit kaldı'}).`}</p></div>
+      <div id="smt-bilgi" hidden></div>`;
+    const ozet = `<div class="table-wrap" style="margin:10px -4px 0" data-usd-yok><table class="tbl"><thead><tr><th>Kalem</th><th class="r">₺ ${fmtD(a.tarih)}</th><th class="r">₺ ${fmtD(b.tarih)}</th><th class="r">₺ değişim</th><th class="r">$ ${fmtD(a.tarih)}</th><th class="r">$ ${fmtD(b.tarih)}</th><th class="r">$ değişim</th></tr></thead><tbody>${KS().map((x) =>
+      `<tr class="click${x.k === sec.k ? ' kg-sec' : ''}" data-kk="${x.k}"><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.renk};margin-right:6px"></i>${esc(x.ad)}</td><td class="r">${fmtTL(degerTL(a, x.k))}</td><td class="r"><b>${fmtTL(degerTL(b, x.k))}</b></td><td class="r">${yz(degerTL(a, x.k), degerTL(b, x.k))}</td><td class="r">${fmtUSD(usdD(a, x.k))}</td><td class="r"><b>${fmtUSD(usdD(b, x.k))}</b></td><td class="r">${yz(usdD(a, x.k), usdD(b, x.k))}</td></tr>`).join('')}
+      <tr><td class="tiny">1 $ (TCMB)</td><td class="r tiny" colspan="2">${fmtK(KUR[a.tarih])} ₺ → ${fmtK(KUR[b.tarih])} ₺</td><td class="r tiny">${yz(KUR[a.tarih], KUR[b.tarih])}</td><td colspan="3"></td></tr></tbody></table></div><p class="tiny" style="margin:4px 2px 0">Tablodan bir satıra dokunarak grafikte o kalemi karşılaştırın.</p>`;
     return { svg, ozet };
   };
   const ciz = async () => {
@@ -4319,16 +4337,18 @@ async function sermayeTrend(kutu, K) {
         <input type="date" id="smt-1" value="${t1}" min="${ilk}" max="${son}" style="width:auto"> <span>–</span> <input type="date" id="smt-2" value="${t2}" min="${ilk}" max="${son}" style="width:auto">
         <div class="seg" id="smt-hiz" style="display:inline-flex">${[[7, '7 gün'], [30, '30 gün'], [90, '90 gün'], [0, 'Tümü']].map(([n, a]) => `<button type="button" data-n="${n}" style="padding:4px 10px">${a}</button>`).join('')}</div>
         <div class="seg" id="smt-pb" style="display:inline-flex"><button type="button" data-v="TRY" class="${pb === 'TRY' ? 'on' : ''}" style="padding:4px 12px;white-space:nowrap">₺ grafiği</button><button type="button" data-v="USD" class="${pb === 'USD' ? 'on' : ''}" style="padding:4px 12px;white-space:nowrap">$ grafiği</button><button type="button" data-v="IKI" class="${pb === 'IKI' ? 'on' : ''}" style="padding:4px 12px;white-space:nowrap">₺ + $ karşılaştır</button></div>
-        ${pb === 'IKI' ? `<div class="seg" id="smt-gor" style="display:inline-flex"><button type="button" data-v="eksen" class="${kgor === 'eksen' ? 'on' : ''}" style="padding:4px 10px;white-space:nowrap">Tutar (iki eksen)</button><button type="button" data-v="yuzde" class="${kgor === 'yuzde' ? 'on' : ''}" style="padding:4px 10px;white-space:nowrap">% değişim</button></div>` : ''}
-        <div class="seg" id="smt-mod" style="display:inline-flex"><button type="button" data-v="kalem" class="${mod === 'kalem' ? 'on' : ''}" style="padding:4px 10px">Kalemler</button><button type="button" data-v="toplam" class="${mod === 'toplam' ? 'on' : ''}" style="padding:4px 10px">Toplam</button></div>
+        ${pb === 'IKI' ? `<div class="seg" id="smt-gor" style="display:inline-flex"><button type="button" data-v="yuzde" class="${kgor === 'yuzde' ? 'on' : ''}" style="padding:4px 10px;white-space:nowrap">% değişim</button><button type="button" data-v="eksen" class="${kgor === 'eksen' ? 'on' : ''}" style="padding:4px 10px;white-space:nowrap">Tutar (iki eksen)</button></div>` : ''}
+        <div class="seg" id="smt-mod" style="display:${pb === 'IKI' ? 'none' : 'inline-flex'}"><button type="button" data-v="kalem" class="${mod === 'kalem' ? 'on' : ''}" style="padding:4px 10px">Kalemler</button><button type="button" data-v="toplam" class="${mod === 'toplam' ? 'on' : ''}" style="padding:4px 10px">Toplam</button></div>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:6px">${seri().map((x) => `<button type="button" data-gz="${x.k}" style="background:none;border:0;padding:2px 0;font:inherit;font-size:13px;color:inherit;cursor:pointer;opacity:${gizli.has(x.k) ? 0.35 : 1}"><i style="display:inline-block;width:14px;height:${x.kesik ? 2 : 3}px;background:${x.renk};vertical-align:middle;margin-right:6px;border-radius:2px"></i>${esc(x.ad)}</button>`).join('')}</div>
+      ${pb === 'IKI' ? `<div class="chips" id="smt-kk" style="flex-wrap:wrap">${KS().map((x) => `<button type="button" class="chip ${kkalem === x.k ? 'on' : ''}" data-kk="${x.k}">${esc(x.ad)}</button>`).join('')}</div>` : ''}
+      <div style="display:${pb === 'IKI' ? 'none' : 'flex'};flex-wrap:wrap;gap:4px 14px;margin-bottom:6px">${seri().map((x) => `<button type="button" data-gz="${x.k}" style="background:none;border:0;padding:2px 0;font:inherit;font-size:13px;color:inherit;cursor:pointer;opacity:${gizli.has(x.k) ? 0.35 : 1}"><i style="display:inline-block;width:14px;height:${x.kesik ? 2 : 3}px;background:${x.renk};vertical-align:middle;margin-right:6px;border-radius:2px"></i>${esc(x.ad)}</button>`).join('')}</div>
       ${svg}${ozet}
       <p class="tiny" style="margin-top:8px">${(() => { const h = tum.filter((x) => x.kaynak === 'hesap'); return h.length ? `${fmtD(h[0].tarih)} – ${fmtD(h[h.length - 1].tarih)} arası, o günlere kadarki stok, cari, kasa, çek ve ithalat hareketlerinden geriye dönük hesaplandı. ` : ''; })()}Bundan sonra her saat otomatik kaydedilir; her günün son kaydı o günün değeridir. Bir kaleme dokunarak grafikte gizleyip gösterebilirsiniz.${pb === 'USD' ? ' $ grafiğinde her günün değeri o günün TCMB dolar kuruyla çevrilir (hafta sonu: önceki iş günü kuru).' : ''}</p>`;
     $('#smt-1', kutu).onchange = (e) => { t1 = e.target.value || ilk; if (t1 > t2) t2 = t1; ciz(); };
     $('#smt-2', kutu).onchange = (e) => { t2 = e.target.value || son; if (t2 < t1) t1 = t2; ciz(); };
     $('#smt-hiz', kutu).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; t2 = son; t1 = n ? (addDays(son, -(n - 1)) < ilk ? ilk : addDays(son, -(n - 1))) : ilk; ciz(); };
     $('#smt-pb', kutu).onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.v === pb) return; pb = b.dataset.v; ciz(); };
+    $$('[data-kk]', kutu).forEach((b) => (b.onclick = () => { kkalem = b.dataset.kk; ciz(); }));
     $('#smt-gor', kutu)?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.dataset.v === kgor) return; kgor = b.dataset.v; ciz(); });
     $('#smt-mod', kutu).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; mod = b.dataset.v; gizli.clear(); ciz(); };
     $$('[data-gz]', kutu).forEach((b) => (b.onclick = () => { gizli.has(b.dataset.gz) ? gizli.delete(b.dataset.gz) : gizli.add(b.dataset.gz); ciz(); }));
@@ -4339,10 +4359,21 @@ async function sermayeTrend(kutu, K) {
         const { ls: L, X: XX, S: SS } = kutu._noktalar, bx = svgEl.getBoundingClientRect(), x = ((ev.clientX - bx.left) / bx.width) * (kutu._noktalar.W || W);
         let i = 0, en = Infinity; L.forEach((_, j) => { const d = Math.abs(XX(j) - x); if (d < en) { en = d; i = j; } });
         im.setAttribute('x1', XX(i)); im.setAttribute('x2', XX(i)); im.setAttribute('visibility', 'visible');
-        if (kutu._noktalar.iki) { bilgi.innerHTML = `<b>${fmtD(L[i].tarih)}</b> · ${SS.map((s) => `<span style="color:${s.renk};font-weight:700">●</span> ${esc(s.ad)} ${fmtTL(degerTL(L[i], s.k))} / ${fmtUSD(usdD(L[i], s.k))}${i ? ` <span style="opacity:.75">(₺ ${isY(yuzdeS(degerTL(L[i], s.k), degerTL(L[0], s.k)))} · $ ${isY(yuzdeS(usdD(L[i], s.k), usdD(L[0], s.k)))})</span>` : ''}`).join(' · ')} · <span class="tiny">1 $ = ${fmtK(KUR[L[i].tarih])} ₺</span>`; return; }
+        if (kutu._noktalar.iki) {
+          const N = kutu._noktalar, ip = $('#kg-ip', kutu), kap = ip.parentElement;
+          im.setAttribute('x1', XX(i)); im.setAttribute('x2', XX(i)); im.setAttribute('visibility', 'visible');
+          const nt = $('#kg-nt', kutu), nu = $('#kg-nu', kutu);
+          nt.setAttribute('cx', XX(i)); nt.setAttribute('cy', N.YT(N.vT[i])); nt.setAttribute('visibility', 'visible');
+          nu.setAttribute('cx', XX(i)); nu.setAttribute('cy', N.YU(N.vU[i])); nu.setAttribute('visibility', 'visible');
+          ip.innerHTML = `<b>${fmtD(L[i].tarih)}</b><div><i style="background:${RENK_TL}"></i><span>₺</span><b>${fmtTL(N.tl[i])}</b></div><div><i style="background:${RENK_USD}"></i><span>$</span><b>${fmtUSD(N.us[i])}</b></div>${i ? `<div><span>Başlangıca göre</span><b><span style="color:${RENK_TL}">${isY(yuzdeS(N.tl[i], N.tl[0]))}</span> · <span style="color:${RENK_USD}">${isY(yuzdeS(N.us[i], N.us[0]))}</span></b></div>` : ''}<div class="rg-ip-top"><span>1 $</span><b>${fmtK(KUR[L[i].tarih])} ₺</b></div>`;
+          ip.hidden = false;
+          const kr = kap.getBoundingClientRect(), iw2 = ip.offsetWidth; let lx = ev.clientX - kr.left + 14; if (lx + iw2 > kr.width) lx = ev.clientX - kr.left - iw2 - 14; ip.style.left = `${Math.max(0, lx)}px`; ip.style.top = '8px';
+          return;
+        }
         bilgi.innerHTML = `<b>${fmtD(L[i].tarih)}</b> · ${SS.map((s) => `<span style="color:${s.renk};font-weight:700">●</span> ${esc(s.ad)} ${fmtP(deger(L[i], s.k))}`).join(' · ')}${mod === 'kalem' ? ` · <b>Toplam ${fmtP(deger(L[i], 'toplam'))}</b>` : ''}${pb === 'USD' ? ` · <span class="tiny">1 $ = ${fmtK(KUR[L[i].tarih])} ₺</span>` : ''}`;
       };
       alan.addEventListener('pointermove', goster); alan.addEventListener('pointerdown', goster);
+      if (kutu._noktalar?.iki) alan.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') return; im.setAttribute('visibility', 'hidden'); ['#kg-nt', '#kg-nu'].forEach((q) => $(q, kutu)?.setAttribute('visibility', 'hidden')); const ip = $('#kg-ip', kutu); if (ip) ip.hidden = true; });
     }
     const hb = $$('#smt-hiz button', kutu), sec = t2 !== son ? null : hb.find((x) => +x.dataset.n && t1 === addDays(son, -(+x.dataset.n - 1))) || (t1 === ilk ? hb.find((x) => x.dataset.n === '0') : null);
     hb.forEach((x) => x.classList.toggle('on', x === sec));
@@ -12396,7 +12427,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.08';
+const APP_V = '4.09';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
