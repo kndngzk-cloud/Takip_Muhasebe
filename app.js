@@ -757,6 +757,18 @@ function viewLogin() {
 /* ------------------------------------------------------------------ */
 /* ANA SAYFA                                                           */
 /* ------------------------------------------------------------------ */
+// Ana sayfa kosesi: gunluk TCMB dolar / euro kuru ve bir onceki is gunune gore degisim
+async function anaKur(el) {
+  if (!el) return;
+  const dk = state.ayarlar?.doviz_kur || {}, u = num(dk.USD), e = num(dk.EUR);
+  if (!u && !e) { el.remove(); return; }
+  const t = String(dk.tarih || ''), iso = /^\d{2}\.\d{2}\.\d{4}$/.test(t) ? `${t.slice(6)}-${t.slice(3, 5)}-${t.slice(0, 2)}` : today();
+  const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); const once = d.toISOString().slice(0, 10);
+  const yaz = (ou, oe) => { el.innerHTML = `<span class="kk-t">TCMB ${esc(t)}</span><span class="kk"><b>$</b> ${fmtK(u)} ${ou ? degRozet(yuzdeDeg(u, ou), true) : ''}</span><span class="kk"><b>€</b> ${fmtK(e)} ${oe ? degRozet(yuzdeDeg(e, oe), true) : ''}</span>`; };
+  yaz();
+  const [ou, oe] = await Promise.all(['USD', 'EUR'].map((pb) => tcmbGecmis(once, pb).then((r) => num(r.kur)).catch(() => 0)));
+  if (el.isConnected) yaz(ou, oe);
+}
 async function viewHome() {
   topbar(state.ayarlar?.firma_adi || 'Ana Sayfa', { actions: `<button class="tb-btn" id="yenile" aria-label="Yenile" title="Yenile">${icon('yenile')}Yenile</button>` });
   const [oz, bek, urun, alacakli, plan14, cinAktif, nakit14, plSon] = await Promise.all([
@@ -774,6 +786,7 @@ async function viewHome() {
   const bekTop = (a) => fmtTL(a.reduce((t, s) => t + num(s.genel_toplam), 0));
   const alacak10 = alacakli.filter((c) => num(c.bakiye) > 0.005).sort((a, b) => num(b.bakiye) - num(a.bakiye)).slice(0, 10);
   $('#view').innerHTML = `
+    <a class="kur-kose" id="h-kur" href="#/raporlar" title="TCMB döviz satış kuru · raporlarda dolar görünümü"></a>
     <div id="h-b2b"></div>
     <div class="quick">
       <button class="q-blue" data-nav="#/siparis/yeni">${icon('order')}Yeni Sipariş</button>
@@ -819,6 +832,7 @@ async function viewHome() {
   $('#h-pl') && $$('[data-pl]', $('#h-pl')).forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('a')) return; plDetay(plSon.find((x) => x.id === +el.dataset.pl)); }));
   $$('[data-sipf]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); (state.ui.sip ||= { durum: 'Tümü', tip: 'Tümü', q: '' }).durum = a.dataset.sipf; go('#/siparisler'); }));
   $('#yenile')?.addEventListener('click', (e) => yenile(e.currentTarget));
+  anaKur($('#h-kur')).catch(() => {});
   $('#tum-alacak').onclick = (e) => { e.preventDefault(); state.ui.cari = { f: 'Bakiyesi olan', q: '', sirala: 'bakiye' }; go('#/cariler'); };
 }
 
@@ -3597,6 +3611,102 @@ async function musteriFiyat(c, x = null) {
 /* ------------------------------------------------------------------ */
 /* RAPORLAR                                                            */
 /* ------------------------------------------------------------------ */
+
+/* ---- Raporlarda dolar gorunumu ----
+   ₺ (eski), ₺ + $ (her tutarin altinda dolar karsiligi), $ (tutarlar dolar). Toplamlar ve tarihsiz tutarlar BUGUNKU TCMB kuruyla
+   (anlik deger); aylik / tarihli tutarlar O AYIN TCMB kuruyla (ay ortasi) ve bugunku kurla karsilastirilir (kur etkisi). */
+let AY_KUR_GOSTER = {};
+const RPB_ETIKET = { TRY: '₺', IKI: '₺ + $', USD: '$' };
+const raporPB = () => { if (!state.ui.raporPB) { try { state.ui.raporPB = localStorage.getItem('rapor_pb') || 'TRY'; } catch { state.ui.raporPB = 'TRY'; } } return state.ui.raporPB; };
+const usdKur = () => tcmbKur('USD') || guncelKur('USD') || 0;
+const fmtUSD = (v) => fmtPB(v, 'USD');
+const fmtUSDk = (v) => { const a = Math.abs(v); return a >= 1e6 ? `${fmtN(Math.round(v / 1e5) / 10)} mn $` : a >= 1e3 ? `${fmtN(Math.round(v / 100) / 10)} bin $` : `${fmtN(Math.round(v))} $`; };
+const AY_KUR = {}; try { Object.assign(AY_KUR, JSON.parse(localStorage.getItem('ay_kur') || '{}')); } catch { /* */ }
+// aylarin TCMB kuru (ayin 15'i; bu ay ve ilerisi icin bugunku kur). Gecmis kurlar tcmb_kurlar'da ve cihazda saklanir.
+async function ayKurlari(aylar, pb = 'USD') {
+  const bAy = today().slice(0, 7), out = {}, eksik = [];
+  for (const a of new Set(aylar)) {
+    if (!/^\d{4}-\d{2}$/.test(a)) continue;
+    if (a >= bAy) { out[a] = tcmbKur(pb) || guncelKur(pb); continue; }
+    if (AY_KUR[`${a}|${pb}`]) out[a] = AY_KUR[`${a}|${pb}`]; else eksik.push(a);
+  }
+  if (eksik.length) {
+    try { (await api.get('tcmb_kurlar', `select=tarih,kur&pb=eq.${pb}&tarih=in.(${eksik.map((a) => a + '-15').join(',')})`)).forEach((r) => { const a = String(r.tarih).slice(0, 7); if (num(r.kur) > 0) { out[a] = num(r.kur); AY_KUR[`${a}|${pb}`] = num(r.kur); } }); } catch { /* */ }
+    const kalan = eksik.filter((a) => !out[a]);
+    for (let i = 0; i < kalan.length; i += 4) await Promise.all(kalan.slice(i, i + 4).map((a) => tcmbGecmis(`${a}-15`, pb).then((r) => { out[a] = num(r.kur); AY_KUR[`${a}|${pb}`] = num(r.kur); }).catch(() => {})));
+    try { localStorage.setItem('ay_kur', JSON.stringify(AY_KUR)); } catch { /* */ }
+  }
+  return out;
+}
+const yuzdeDeg = (yeni, eski) => (eski ? ((yeni - eski) / Math.abs(eski)) * 100 : null);
+const degRozet = (d, tersRenk = false) => (d == null ? '' : `<b class="dvz-deg ${(d >= 0) !== tersRenk ? 'art' : 'az'}">${d >= 0 ? '▲' : '▼'} %${fmtN(Math.abs(Math.round(d * 10) / 10))}</b>`);
+// Raporlarin ustundeki kur bandi + ₺ / ₺+$ / $ secimi
+async function raporKurBandi(el, degisti) {
+  const pb = raporPB(), u = tcmbKur('USD'), e = tcmbKur('EUR'), t = state.ayarlar?.doviz_kur?.tarih || '';
+  const gun = (n) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+  const N = [['1 hafta', gun(7)], ['1 ay', gun(30)], ['3 ay', gun(91)], ['Yılbaşından', `${today().slice(0, 4)}-01-01`], ['1 yıl', gun(365)]];
+  el.innerHTML = `<div class="rk-ust"><div class="rk-kur"><span class="tiny">TCMB döviz satış${t ? ' · ' + esc(String(t)) : ''}</span><div><b>1 $ = ${u ? fmtK(u) + ' ₺' : '–'}</b><b>1 € = ${e ? fmtK(e) + ' ₺' : '–'}</b></div></div>
+      <div class="rk-sec"><span class="tiny">Tutarlar</span><div class="seg" id="rk-pb">${Object.entries(RPB_ETIKET).map(([k, v]) => `<button type="button" data-v="${k}" class="${pb === k ? 'on' : ''}">${v}</button>`).join('')}</div></div></div>
+    <div class="rk-deg" id="rk-deg"><span class="tiny">Dolardaki değişim yükleniyor…</span></div>
+    ${pb === 'TRY' ? '' : `<p class="tiny" style="margin:6px 0 0">Dolar tutarları: toplamlar ve tarihsiz tutarlar <b>bugünkü kurla</b> (anlık değer); aylık / tarihli tutarlar <b>o ayın TCMB kuruyla</b> (ay ortası). İkisi arasındaki fark “kur etkisi”dir: aynı ₺ tutarın bugün kaç dolar ettiği.${pb === 'USD' ? ' Grafikler o ayların kuruyla dolara çevrilir.' : ''}</p>`}`;
+  $('#rk-pb', el).onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (!b || b.dataset.v === raporPB()) return; state.ui.raporPB = b.dataset.v; try { localStorage.setItem('rapor_pb', b.dataset.v); } catch { /* */ } raporKurBandi(el, degisti); degisti(); };
+  if (!u) { $('#rk-deg', el).innerHTML = ''; return; }
+  const r = await Promise.all(N.map(([ad, d]) => tcmbGecmis(d, 'USD').then((x) => [ad, num(x.kur), x.kaynak_tarih]).catch(() => [ad, 0])));
+  if (!el.isConnected) return;
+  $('#rk-deg', el).innerHTML = `<span class="tiny">Dolar kuru değişimi:</span>${r.filter(([, k]) => k > 0).map(([ad, k, kt]) => `<span class="rk-d" title="${esc(fmtD(kt))}: ${fmtK(k)} ₺">${ad} ${degRozet(yuzdeDeg(u, k), true)}<small>${fmtK(k)} → ${fmtK(u)}</small></span>`).join('')}`;
+}
+// Raporun ₺ tutarlarini (metin olarak) dolara cevirir: $ modunda yerine, ₺ + $ modunda altina yazar.
+// Bir satirda [data-ay="YYYY-MM"] varsa o satirdaki tutarlar o ayin kuruyla da gosterilir.
+const TL_RE = /(?<![\d,.])([-−]?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)( mn| bin)? ₺/g;
+async function usdIsle(kok) {
+  const pb = raporPB(), kur = usdKur(); if (pb === 'TRY' || !(kur > 0) || !kok.isConnected) return;
+  const ayEl = (n) => n.parentElement.closest('[data-ay]') || n.parentElement.closest('tr')?.querySelector('[data-ay]');
+  const w = document.createTreeWalker(kok, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (!n.nodeValue.includes('₺') || n.parentElement.closest('svg,input,textarea,select,option,script,.usd-ok,[data-usd-yok],.rg-ipucu,.rk-bant') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  const ls = []; while (w.nextNode()) ls.push(w.currentNode);
+  if (!ls.length) return;
+  const bAy = today().slice(0, 7), aylar = [...new Set(ls.map((n) => ayEl(n)?.dataset.ay).filter((a) => a && a < bAy))];
+  const AK = aylar.length ? await ayKurlari(aylar) : {};
+  ls.forEach((n) => {
+    if (!n.isConnected) return;
+    const s = n.nodeValue; TL_RE.lastIndex = 0; if (!TL_RE.test(s)) return; TL_RE.lastIndex = 0;
+    const ay = ayEl(n)?.dataset.ay, ak = ay && ay < bAy ? AK[ay] : 0;
+    const fr = document.createDocumentFragment(); let son = 0, m;
+    while ((m = TL_RE.exec(s))) {
+      fr.append(s.slice(son, m.index)); son = m.index + m[0].length;
+      const v = parseNum(m[1].replace('−', '-')) * (m[2] === ' mn' ? 1e6 : m[2] === ' bin' ? 1e3 : 1), kisa = !!m[2];
+      const f = kisa ? fmtUSDk : fmtUSD, bugun = v / kur, sp = document.createElement('span');
+      sp.className = 'usd-ok';
+      if (ak > 0) {
+        const o = v / ak, d = yuzdeDeg(bugun, o);
+        sp.title = `${m[0]} · o ayın kuru ${fmtK(ak)} → ${f(o)} · bugünkü kur ${fmtK(kur)} → ${f(bugun)}`;
+        sp.innerHTML = pb === 'USD' ? `${esc(f(o))}<small class="usd-ek">bugün ${esc(f(bugun))} ${degRozet(d)}</small>` : `${esc(m[0])}<small class="usd-ek">${esc(f(o))} o ayın kuruyla · bugün ${esc(f(bugun))}</small>`;
+      } else {
+        sp.title = `${m[0]} · bugünkü kur ${fmtK(kur)}`;
+        sp.innerHTML = pb === 'USD' ? esc(f(bugun)) : `${esc(m[0])}<small class="usd-ek">≈ ${esc(f(bugun))}</small>`;
+      }
+      fr.append(sp);
+    }
+    fr.append(s.slice(son)); n.replaceWith(fr);
+  });
+}
+function usdIzle(kok) {
+  let bek = 0;
+  const mo = new MutationObserver(() => { if (!kok.isConnected) return mo.disconnect(); if (raporPB() === 'TRY') return; cancelAnimationFrame(bek); bek = requestAnimationFrame(() => usdIsle(kok).catch(() => {})); });
+  mo.observe(kok, { childList: true, subtree: true, characterData: true });
+  return mo;
+}
+// Tarihli tutarlarin dolar ozeti: o tarihlerin (ayin) kuruyla toplam, bugunku kurla toplam, kur etkisi
+async function dvzOzet(el, kalemler) {
+  if (!el) return;
+  if (raporPB() === 'TRY') { el.innerHTML = ''; return; }
+  const kur = usdKur(); if (!(kur > 0)) { el.innerHTML = ''; return; }
+  const AK = await ayKurlari(kalemler.flatMap((k) => k.ls.map((x) => String(x.t || '').slice(0, 7))));
+  if (!el.isConnected) return;
+  const R = kalemler.map((k) => { let tl = 0, o = 0; k.ls.forEach((x) => { const v = num(x.v), a = String(x.t || '').slice(0, 7); tl += v; o += v / (AK[a] || kur); }); return { ...k, tl, o, b: tl / kur }; });
+  el.innerHTML = `<div class="card dvz-ozet" data-usd-yok><h2 style="margin-bottom:6px">Dolar karşılığı</h2>
+    <div class="kpis" style="margin:0">${R.map((r) => kpi(esc(r.ad), fmtUSD(r.o), `işlem tarihlerinin kuruyla · bugünkü kurla <b>${fmtUSD(r.b)}</b> ${degRozet(yuzdeDeg(r.b, r.o))}`, r.renk || '')).join('')}</div>
+    <p class="tiny" style="margin:6px 2px 0">Her tutar kendi ayının TCMB kuruyla dolara çevrildi; “bugünkü kurla” aynı ₺ tutarın bugün (1 $ = ${fmtK(kur)} ₺) ettiği dolar. Fark kur etkisidir.</p></div>`;
+}
 const RAPORLAR = [
   ['grafik', 'Grafikler', 'Müşteri, platform, ürün, gider… istediğiniz veriyi ay ay grafikle karşılaştırın'],
   ['kar', 'Kâr', 'Ürün bazında satış, maliyet (FIFO/LIFO) ve brüt kâr'],
@@ -3640,10 +3750,13 @@ async function viewRaporlar() {
   const ui = state.ui.rapor ||= { bas: monthStart(), bit: today(), yontem: 'SIP', tur: 'kar' };
   ui.tur ||= 'kar';
   $('#view').innerHTML = `
+    <div class="card rk-bant" id="rk-bant"></div>
     <div class="rapor-sec" id="r-tur">${RAPORLAR.map(([k, t, d]) => `<button class="rapor-k ${ui.tur === k ? 'on' : ''}" data-k="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
     <div id="r-icerik"></div>`;
   const ciz = () => { const el = document.createElement('div'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; $('#r-icerik').replaceChildren(el); /* her rapor kendi kutusuna yazar: raporlar arasi hizli geciste eski raporun gec gelen sonucu yenisinin ustune yazilmaz */ ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
   $('#r-tur').onclick = (e) => { const b = e.target.closest('.rapor-k'); if (!b) return; ui.tur = b.dataset.k; $$('#r-tur .rapor-k').forEach((x) => x.classList.toggle('on', x === b)); ciz(); };
+  usdIzle($('#r-icerik'));
+  raporKurBandi($('#rk-bant'), ciz).catch(() => {});
   ciz();
 }
 
@@ -3691,9 +3804,11 @@ async function raporKar(el, ui) {
           <tbody>${Object.values(byU).sort((a, b) => b.satis - a.satis).map((o) => `<tr><td class="w"><a href="#/urun/${o.id}"><b>${esc(o.ad)}</b></a>${o.eksik ? ` <span class="tiny" style="color:var(--orange)">· ${fmtN(o.eksik)} birim maliyetsiz</span>` : ''}</td><td class="r" data-l="Miktar">${fmtN(o.miktar)}</td><td class="r" data-l="Satış">${fmtTL(o.satis)}</td><td class="r" data-l="Maliyet">${fmtTL(o.maliyet)}</td><td class="r" data-l="Kâr"><b>${fmtTL(o.kar)}</b></td><td class="r" data-l="Marj">${o.satis ? fmtN(Math.round((o.kar / o.satis) * 1000) / 10) + '%' : '–'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Bu aralıkta sevk edilmiş satış yok</td></tr>'}</tbody>
           ${rows.length ? `<tfoot><tr><td class="w">Toplam</td><td></td><td class="r" data-l="Satış">${fmtTL(satis)}</td><td class="r" data-l="Maliyet">${fmtTL(mal)}</td><td class="r" data-l="Kâr">${fmtTL(kar)}</td><td class="r">${satis ? fmtN(Math.round((kar / satis) * 1000) / 10) + '%' : ''}</td></tr></tfoot>` : ''}
         </table></div></div>
+        <div id="r-dvz"></div>
         <p class="tiny" style="margin:0 4px 10px">Kâr, sevk tarihine göre ve sevk edilmiş satışlar üzerinden hesaplanır. Satış tutarları KDV hariçtir. İthalattan gelen malların maliyeti dolar maliyeti × sevk günündeki TCMB kuruyla hesaplanır. “Siparişe göre”: her satış kendi siparişinde seçilen FIFO/LIFO ile hesaplanır; FIFO veya LIFO seçerseniz tüm satışlar o yöntemle yeniden hesaplanır (karşılaştırma için).</p>
         <div id="r-bek"></div>`;
       karBekleyen(el.querySelector('#r-bek'));
+      dvzOzet(el.querySelector('#r-dvz'), [{ ad: 'Satış (KDV hariç) · $', ls: rows.map((r) => ({ t: r.tarih, v: r.satis_tutari })) }, { ad: 'Maliyet · $', ls: rows.map((r) => ({ t: r.tarih, v: r.maliyet })), renk: 'orange' }, { ad: 'Brüt kâr · $', ls: rows.map((r) => ({ t: r.tarih, v: r.kar })), renk: 'green' }]).catch(() => {});
     } catch (e) { el.querySelector('#r-out').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   };
   tarihAraligiBagla(ui, run);
@@ -3815,12 +3930,14 @@ async function raporSatis(el, ui) {
         ${kpi('Toptan', fmtTL(kn.find((x) => x.k === 'Toptan')?.t || 0), `${kn.find((x) => x.k === 'Toptan')?.n || 0} sipariş`, 'orange')}
         ${kpi('Perakende + platform', fmtTL(top - (kn.find((x) => x.k === 'Toptan')?.t || 0)), `${f.length - (kn.find((x) => x.k === 'Toptan')?.n || 0)} sipariş`, 'green')}
       </div>
+      <div id="r-dvz"></div>
       ${rTablo('Satış kanalları', ['Kanal', 'Sipariş', 'Tutar (KDV dahil)', 'Pay'], kn.map((x) => [`<b>${esc(x.k)}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]))}
       ${rTablo('En çok satan ürünler', ['Ürün', 'Adet', 'Sipariş', 'Tutar (KDV hariç)', 'Ort. fiyat'], Object.values(U).sort((a, b) => b.adet - a.adet).slice(0, 25).map((u) => [`<b>${esc(u.ad)}</b> <span class="tiny">${esc(u.kod || '')}</span>`, fmtN(u.adet), fmtN(u.n.size), fmtTL(u.t), fmtTL(u.adet ? u.t / u.adet : 0)]))}
       ${rTablo('En çok alım yapan müşteriler', ['Müşteri', 'Sipariş', 'Tutar (KDV dahil)', 'Pay'], grp((s) => s.cari_id).slice(0, 20).map((x) => { const c = f.find((s) => String(s.cari_id) === String(x.k)); return [`${c?.cari_id ? `<a href="#/cari/${c.cari_id}"><b>${esc(c.cari_unvan || '—')}</b></a>` : '<b>—</b>'} <span class="tiny">${esc(c?.cari_tip || '')}</span>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]; }))}
       ${rTablo('Şehirler', ['Şehir', 'Sipariş', 'Tutar (KDV dahil)', 'Pay'], grp((s) => (s.sevk_sehri || '').toLocaleUpperCase('tr')).slice(0, 20).map((x) => [`<b>${esc(x.k)}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]))}
       ${rTablo('Gönderim şekli', ['Gönderim', 'Sipariş', 'Tutar (KDV dahil)'], grp((s) => s.gonderim_sekli).map((x) => [`<b>${esc(x.k)}</b>`, fmtN(x.n), fmtTL(x.t)]))}
-      ${rTablo('Aylık satış (tüm zamanlar)', ['Ay', 'Sipariş', 'R (KDV hariç)', 'GR', 'Platform (KDV dahil)', 'Toplam (KDV dahil)'], Object.keys(ay).sort().reverse().map((k) => [`<b>${AY[+k.slice(5) - 1]} ${k.slice(0, 4)}</b>`, fmtN(ay[k].n), fmtTL(ay[k].r), fmtTL(ay[k].gr), fmtTL(ay[k].p), `<b>${fmtTL(ay[k].top)}</b>`]), null, 'İptal edilen siparişler hariç, sipariş tarihine göre. Platform siparişlerinde tutar komisyon ve kargo düşülmüş net tutardır.')}`;
+      ${rTablo('Aylık satış (tüm zamanlar)', ['Ay', 'Sipariş', 'R (KDV hariç)', 'GR', 'Platform (KDV dahil)', 'Toplam (KDV dahil)'], Object.keys(ay).sort().reverse().map((k) => [`<b data-ay="${k}">${AY[+k.slice(5) - 1]} ${k.slice(0, 4)}</b>`, fmtN(ay[k].n), fmtTL(ay[k].r), fmtTL(ay[k].gr), fmtTL(ay[k].p), `<b>${fmtTL(ay[k].top)}</b>`]), null, 'İptal edilen siparişler hariç, sipariş tarihine göre. Platform siparişlerinde tutar komisyon ve kargo düşülmüş net tutardır.')}`;
+    dvzOzet(el.querySelector('#r-dvz'), [{ ad: 'Satış (KDV dahil) · $', ls: f.map((x) => ({ t: x.tarih, v: x.genel_toplam })) }]).catch(() => {});
   };
   tarihAraligiBagla(ui, run);
   run();
@@ -4205,15 +4322,17 @@ async function raporTahsilat(el, ui) {
         ${kpi('Perakende / platform', fmtTL(top - tTop), `${fmtN(f.length - toptan.length)} kayıt`, 'purple')}
         ${kpi('Ortalama tahsilat', f.length ? fmtTL(top / f.length) : '–', f.length ? `en büyük ${fmtTL(Math.max(...f.map((h) => num(h.alacak))))}` : '')}
       </div>
+      <div id="r-dvz"></div>
       ${filtreOzet().length > 1 || F.kay.length ? `<p class="tiny" style="margin:0 4px 10px">Uygulanan filtreler: ${filtreOzet().map(esc).join(' · ')}</p>` : ''}
       <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Özet<div class="seg" id="th-gor" style="margin-left:auto;font-size:13px">${Object.entries(GOR).map(([k, v]) => `<button type="button" data-v="${k}" class="${F.gor === k ? 'on' : ''}">${v[0]}</button>`).join('')}</div></div>
-      ${rTablo('', [g[1], 'Adet', 'Tutar', 'Pay'], grpSirali(f, F.gor).map((x) => [`<b>${esc(grpAd(F.gor, x.k))}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]), f.length ? ['<b>Toplam</b>', fmtN(f.length), `<b>${fmtTL(top)}</b>`, '100%'] : null)}
+      ${rTablo('', [g[1], 'Adet', 'Tutar', 'Pay'], grpSirali(f, F.gor).map((x) => [`<b${F.gor === 'ay' || F.gor === 'gun' ? ` data-ay="${esc(x.k.slice(0, 7))}"` : ''}>${esc(grpAd(F.gor, x.k))}</b>`, fmtN(x.n), fmtTL(x.t), yuzde(x.t, top)]), f.length ? ['<b>Toplam</b>', fmtN(f.length), `<b>${fmtTL(top)}</b>`, '100%'] : null)}
       <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Tahsilat listesi <span class="tiny" style="text-transform:none;letter-spacing:0">${fmtN(f.length)} kayıt</span>
         <select class="input" id="th-sira" style="margin-left:auto;width:auto;padding:6px 10px;font-size:13px">${[['tarih-', 'Yeniden eskiye'], ['tarih+', 'Eskiden yeniye'], ['tutar-', 'Tutar (büyükten)'], ['cari+', 'Cari adına göre']].map(([v, t]) => `<option value="${v}" ${F.sira === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="list"><div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>Cari</th><th>Kaynak</th><th>Belge / açıklama</th><th class="r">Tutar</th></tr></thead>
-        <tbody>${f.length ? f.slice(0, LIM).map((h) => `<tr><td class="w" style="white-space:nowrap">${fmtD(h.tarih)}</td><td data-l="Cari"><a href="#/cari/${h.cari_id}">${esc(h._c)}</a>${F.grp === 'Tümü' && h.hesap_grubu === 'LAMA' ? ' ' + grpBadge('LAMA') : ''}</td><td data-l="Kaynak">${esc(h._k)}</td><td data-l="Belge"><span class="tiny">${esc([h.belge_no, h.aciklama].filter(Boolean).join(' · ') || '–')}</span></td><td class="r" data-l="Tutar"><b>${fmtTL(h.alacak)}</b>${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? `<div class="tiny">${fmtPB(h.doviz_tutar, h.para_birimi)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Filtrelere uyan tahsilat yok</td></tr>'}</tbody>
+        <tbody>${f.length ? f.slice(0, LIM).map((h) => `<tr><td class="w" style="white-space:nowrap" data-ay="${String(h.tarih).slice(0, 7)}">${fmtD(h.tarih)}</td><td data-l="Cari"><a href="#/cari/${h.cari_id}">${esc(h._c)}</a>${F.grp === 'Tümü' && h.hesap_grubu === 'LAMA' ? ' ' + grpBadge('LAMA') : ''}</td><td data-l="Kaynak">${esc(h._k)}</td><td data-l="Belge"><span class="tiny">${esc([h.belge_no, h.aciklama].filter(Boolean).join(' · ') || '–')}</span></td><td class="r" data-l="Tutar"><b>${fmtTL(h.alacak)}</b>${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_tutar ? `<div class="tiny">${fmtPB(h.doviz_tutar, h.para_birimi)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Filtrelere uyan tahsilat yok</td></tr>'}</tbody>
         ${f.length ? `<tfoot><tr><td class="w"><b>Toplam</b></td><td></td><td></td><td></td><td class="r"><b>${fmtTL(top)}</b></td></tr></tfoot>` : ''}</table></div></div>
       ${f.length > LIM ? `<p class="tiny" style="margin:0 4px 10px">Ekranda ilk ${LIM} kayıt gösteriliyor; PDF çıktıda ${fmtN(f.length)} kaydın hepsi var.</p>` : ''}`;
+    dvzOzet(el.querySelector('#r-dvz'), [{ ad: 'Toplam tahsilat · $', ls: f.map((h) => ({ t: h.tarih, v: h.alacak })), renk: 'green' }]).catch(() => {});
   };
   tarihAraligiBagla(ui, run);
   const segBag = (s, k) => { $(s, el).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; F[k] = b.dataset.v; run(); }; };
@@ -11893,6 +12012,7 @@ const rgAylar = (a, b) => { const r = []; let [y, m] = a.split('-').map(Number);
 const rgAyAd = (ym, uzun) => `${(uzun ? RG_AY_UZUN : RG_AY)[+ym.slice(5) - 1]} ${uzun ? ym.slice(0, 4) : ym.slice(2, 4)}`;
 const rgDeger = (v, birim, kisa) => {
   if (birim === 'adet') return fmtN(Math.round(v * 100) / 100);
+  if (birim === 'usd') return kisa ? fmtUSDk(v) : fmtUSD(v);
   if (!kisa) return fmtTL(v);
   const a = Math.abs(v);
   return a >= 1e6 ? `${fmtN(Math.round(v / 1e5) / 10)} mn ₺` : a >= 1e3 ? `${fmtN(Math.round(v / 100) / 10)} bin ₺` : `${fmtN(Math.round(v))} ₺`;
@@ -11960,7 +12080,7 @@ function rgCiz(kap, aylar, seriler, tur, birim, renk) {
   const svg = $('svg', kap), ip = $('#rg-ipucu', kap), imlec = $('#rg-imlec', kap), vurgu = $('#rg-vurgu', kap);
   const goster = (i, cx, cy) => {
     const a = aylar[i], ls = seriler.map((s) => ({ s, v: s.ay[a] || 0 })).sort((x, y) => y.v - x.v);
-    ip.innerHTML = `<b>${rgAyAd(a, true)}</b>${ls.slice(0, 12).map(({ s, v }) => `<div><i style="background:${renk(s.k)}"></i><span>${esc(s.ad)}</span><b>${esc(rgDeger(v, birim))}</b></div>`).join('')}${ls.length > 12 ? `<div class="tiny">+${ls.length - 12} daha</div>` : ''}${seriler.length > 1 ? `<div class="rg-ip-top"><span>Toplam</span><b>${esc(rgDeger(toplamlar[i], birim))}</b></div>` : ''}`;
+    ip.innerHTML = `<b>${rgAyAd(a, true)}</b>${birim === 'usd' && AY_KUR_GOSTER[a] ? `<div class="tiny">1 $ = ${fmtK(AY_KUR_GOSTER[a])} ₺</div>` : ''}${ls.slice(0, 12).map(({ s, v }) => `<div><i style="background:${renk(s.k)}"></i><span>${esc(s.ad)}</span><b>${esc(rgDeger(v, birim))}</b></div>`).join('')}${ls.length > 12 ? `<div class="tiny">+${ls.length - 12} daha</div>` : ''}${seriler.length > 1 ? `<div class="rg-ip-top"><span>Toplam</span><b>${esc(rgDeger(toplamlar[i], birim))}</b></div>` : ''}`;
     ip.hidden = false;
     const kr = kap.getBoundingClientRect(), iw = ip.offsetWidth, ih = ip.offsetHeight;
     let lx = cx - kr.left + 14; if (lx + iw > kr.width) lx = cx - kr.left - iw - 14; if (lx < 0) lx = Math.max(0, (kr.width - iw) / 2);
@@ -12006,16 +12126,21 @@ async function raporGrafik(el) {
     el.querySelector('#rg-kir').innerHTML = Object.entries(v.kir).map(([k, t]) => `<option value="${k}" ${ui.kir === k ? 'selected' : ''}>${t}</option>`).join('');
     el.querySelector('#rg-acik').textContent = `${v.t}: ${v.d}.`;
   };
-  const ciz = () => {
-    const v = RG_VERI[ui.veri], [olcuAd, birim] = v.olcu[ui.olcu], kirAd = v.kir[ui.kir];
+  let AYK = {};
+  const ciz = async () => {
+    const v = RG_VERI[ui.veri], [olcuAd, birimTL] = v.olcu[ui.olcu], kirAd = v.kir[ui.kir];
     const [ilk, sonAy] = rgDonem(ui, satirlar), aylar = rgAylar(ilk, sonAy), ayS = new Set(aylar);
+    // $ modunda tutarlar her ayin kendi TCMB kuruyla dolara cevrilir (bu ay: bugunku kur)
+    const dvz = raporPB() === 'USD' && birimTL !== 'adet', kurB = usdKur(), birim = dvz && kurB > 0 ? 'usd' : birimTL;
+    if (birim === 'usd' && aylar.some((a) => !AYK[a])) { Object.assign(AYK, await ayKurlari(aylar)); if (!el.isConnected) return; }
+    let tlTop = 0;
     // toplama
     const S = new Map();
     satirlar.forEach((x) => {
       const a = x.t.slice(0, 7); if (!ayS.has(a)) return;
-      const [k, ad] = ui.kir === 'yok' ? ['toplam', 'Toplam'] : x.k[ui.kir] || ['—', '—'], val = x.o[ui.olcu] || 0;
+      const [k, ad] = ui.kir === 'yok' ? ['toplam', 'Toplam'] : x.k[ui.kir] || ['—', '—'], val0 = x.o[ui.olcu] || 0, val = birim === 'usd' ? val0 / (AYK[a] || kurB) : val0;
       const key = String(k ?? '—'); const s = S.get(key) || { k: key, ad: String(ad ?? '—'), ay: {}, top: 0 };
-      s.ay[a] = (s.ay[a] || 0) + val; s.top += val; S.set(key, s);
+      s.ay[a] = (s.ay[a] || 0) + val; s.top += val; s.tl = (s.tl || 0) + val0; S.set(key, s);
     });
     const tum = [...S.values()].filter((s) => Math.abs(s.top) > 1e-9).sort((a, b) => b.top - a.top);
     // gosterilecek seriler: en buyuk N (+ Diger) ya da secilenler
@@ -12024,13 +12149,14 @@ async function raporGrafik(el) {
     else if (ui.mod === 'sec' && ui.secili.length) seriler = ui.secili.map((k) => tum.find((s) => s.k === k) || S.get(k)).filter(Boolean).slice(0, 8);
     else {
       seriler = tum.slice(0, ui.n); const kalan = tum.slice(ui.n);
-      if (kalan.length) { const d = { k: '__diger', ad: `Diğer (${kalan.length})`, ay: {}, top: 0 }; kalan.forEach((s) => { aylar.forEach((a) => { if (s.ay[a]) d.ay[a] = (d.ay[a] || 0) + s.ay[a]; }); d.top += s.top; }); seriler.push(d); }
+      if (kalan.length) { const d = { k: '__diger', ad: `Diğer (${kalan.length})`, ay: {}, top: 0 }; kalan.forEach((s) => { aylar.forEach((a) => { if (s.ay[a]) d.ay[a] = (d.ay[a] || 0) + s.ay[a]; }); d.top += s.top; d.tl = (d.tl || 0) + (s.tl || 0); }); seriler.push(d); }
     }
     const renk = rgRenkAta(ui, seriler.filter((s) => s.k !== '__diger').map((s) => s.k));
     const gorunen = seriler.filter((s) => !ui.gizli.includes(s.k));
     const genelTop = seriler.reduce((t, s) => t + s.top, 0), ayTop = aylar.map((a) => seriler.reduce((t, s) => t + (s.ay[a] || 0), 0));
     const enIyi = ayTop.reduce((b, x, i) => (x > ayTop[b] ? i : b), 0), sonD = ayTop[ayTop.length - 1], onceD = ayTop[ayTop.length - 2];
     const degisim = aylar.length > 1 && onceD ? ((sonD - onceD) / Math.abs(onceD)) * 100 : null;
+    tlTop = seriler.reduce((t, s) => t + (s.tl || 0), 0); AY_KUR_GOSTER = birim === 'usd' ? AYK : {};
     son = { aylar, seriler, birim, olcuAd, kirAd, v, ayTop, genelTop };
     el.querySelector('#rg-mod').innerHTML = ui.kir === 'yok' ? '' : [[5, 'İlk 5'], [8, 'İlk 8']].map(([k, t]) => `<button type="button" data-n="${k}" class="${ui.mod !== 'sec' && ui.n === k ? 'on' : ''}">${t}</button>`).join('') + `<button type="button" data-n="sec" class="${ui.mod === 'sec' ? 'on' : ''}">Seçtiklerim${ui.secili.length ? ` (${ui.secili.length})` : ''}</button>`;
     el.querySelector('#rg-sec').hidden = ui.kir === 'yok';
@@ -12039,6 +12165,7 @@ async function raporGrafik(el) {
       <div class="kpis">
         ${kpi(`Toplam · ${esc(olcuAd.toLocaleLowerCase('tr-TR'))}`, esc(rgDeger(genelTop, birim)), `${aylar.length} ay${ui.kir !== 'yok' && ui.mod !== 'sec' ? ` · ${tum.length} ${esc(kirAd.toLocaleLowerCase('tr-TR'))}` : ''}`)}
         ${kpi('Aylık ortalama', esc(rgDeger(genelTop / aylar.length, birim)), 'seçili dönemde', 'purple')}
+        ${birim === 'usd' ? kpi('Bugünkü kurla', esc(fmtUSD(tlTop / kurB)), `<span data-usd-yok>aynı ${esc(fmtTL(tlTop))} bugün (1 $ = ${fmtK(kurB)} ₺)</span> · kur etkisi ${degRozet(yuzdeDeg(tlTop / kurB, genelTop))}`, 'orange') : ''}
         ${kpi('En yüksek ay', esc(rgAyAd(aylar[enIyi], true)), esc(rgDeger(ayTop[enIyi], birim)), 'green')}
         ${kpi(`${esc(rgAyAd(aylar[aylar.length - 1], true))}${aylar[aylar.length - 1] === today().slice(0, 7) ? ' (sürüyor)' : ''}`, esc(rgDeger(sonD, birim)), degisim == null ? 'önceki ay yok' : `önceki aya göre ${degisim >= 0 ? '▲' : '▼'} %${fmtN(Math.abs(Math.round(degisim)))}`, degisim == null ? '' : degisim >= 0 ? 'green' : 'orange')}
       </div>
@@ -12108,7 +12235,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.03';
+const APP_V = '4.04';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
