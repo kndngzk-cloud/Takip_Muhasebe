@@ -9714,11 +9714,16 @@ function kasaForm(k) {
       <p class="tiny" style="margin-top:-6px">Döviz için kur, toplamdaki TL karşılığı içindir; boşsa son kullanılan kur alınır.</p>
       <div class="field"><label>Tutar (<span id="ks-pbs">${PB[k?.para_birimi || 'TRY']}</span>)</label><input class="input" id="ks-t" inputmode="decimal" value="${k ? fmtN(k.tutar) : ''}"></div>
       <div class="field"><label>Açıklama</label><input class="input" id="ks-ac" value="${esc(k?.aciklama || '')}" placeholder="Örn. dükkandaki kasa, ofis kasası, nereden geldiği"></div>
-      ${k ? `<p class="tiny" style="margin-top:-6px">Ödeme, tahsilat ve çek tahsilinde bu kasa seçilirse tutar kendiliğinden değişir. Buradan elle değiştirmek sayım düzeltmesi gibidir.</p>
+      <div class="field" id="ks-dz" hidden><label>Düzeltme tarihi</label><input class="input" type="date" id="ks-dt" value="${today()}" max="${today()}"><div class="hint" id="ks-dzh"></div></div>
+      ${k ? `<p class="tiny" style="margin-top:-6px">Ödeme, tahsilat ve çek tahsilinde bu kasa seçilirse tutar kendiliğinden değişir. Tutarı buradan değiştirirseniz fark, seçtiğiniz tarihte “Bakiye düzeltmesi” hareketi olarak kaydedilir (sermaye grafiği o günden itibaren doğru görünür).</p>
         <div class="section-title" style="margin:10px 0 6px">Son hareketler</div><div id="ks-har"><div class="tiny">Yükleniyor…</div></div>` : ''}`,
     foot: `${k && isAdmin() ? `<button class="btn red" id="ks-del">${icon('trash')}</button>` : ''}${k ? '<button class="btn" id="ks-tr">⇄ Aktar</button>' : ''}<button class="btn" data-close>Vazgeç</button><button class="btn primary" id="ks-ok">Kaydet</button>`,
     onMount: (m) => {
       const dv = bindDoviz(m.el, 'ks-dv', () => { $('#ks-pbs', m.el).textContent = PB[dv.get().pb]; });
+      // tutar degisirse fark hareket olarak yazilir: duzeltme tarihi sorulur
+      const dzGoster = () => { const t = parseNum($('#ks-t', m.el).value), f = isNaN(t) ? 0 : t - num(k?.tutar); const ac = Math.abs(f) > 0.005;
+        $('#ks-dz', m.el).hidden = !ac; if (ac) $('#ks-dzh', m.el).textContent = k ? `Fark ${f > 0 ? '+' : ''}${fmtPB(f, dv.get().pb)} bu tarihte “Bakiye düzeltmesi” olarak kasaya işlenir.` : 'Açılış bakiyesi bu tarihte kasaya giriş olarak işlenir.'; };
+      $('#ks-t', m.el).addEventListener('input', dzGoster);
       $('#ks-tr', m.el)?.addEventListener('click', async () => { const tum = await api.get('kasa', 'select=*&order=sira.asc,id.asc').catch(() => []); if (tum.length < 2) return toast('Aktarım için en az iki hesap olmalı', 'err'); m.close(); kasaAktar(tum, k.id); });
       if (k) api.get('kasa_hareketleri', `select=*&kasa_id=eq.${k.id}&order=tarih.desc,id.desc&limit=30`).then(async (hs) => {
         // her hareketin kaynagi: cari hareket, odeme plani ya da cek
@@ -9749,7 +9754,17 @@ function kasaForm(k) {
         const d = dv.get();
         const row = { ad, para_birimi: d.pb, kur: d.pb !== 'TRY' && d.kur > 0 ? d.kur : null, tutar: t, aciklama: $('#ks-ac', m.el).value.trim() || null, guncelleme: new Date().toISOString() };
         if (row.kur) kurHatirla(d.pb, row.kur);
-        try { await busy(e.currentTarget, () => (k ? api.update('kasa', `id=eq.${k.id}`, row) : api.insert('kasa', [row]))); m.close(); toast('Kaydedildi', 'ok'); render(); } catch (err) { fail(err); }
+        // bakiye dogrudan degistirilmez: fark (yeni kasada acilis bakiyesi) tarihli bir kasa hareketi olarak yazilir, bakiyeyi tetikleyici gunceller
+        const dzT = $('#ks-dt', m.el).value || today(), fark = Math.round((t - num(k?.tutar)) * 100) / 100;
+        delete row.tutar;
+        try {
+          await busy(e.currentTarget, async () => {
+            let kid = k?.id;
+            if (k) await api.update('kasa', `id=eq.${k.id}`, row); else { const [y] = await api.insert('kasa', [{ ...row, tutar: 0 }]); kid = y.id; }
+            if (Math.abs(fark) > 0.005) await api.insert('kasa_hareketleri', [{ kasa_id: kid, tarih: dzT, tutar: fark, aciklama: k ? `Bakiye düzeltmesi${row.aciklama && row.aciklama !== k.aciklama ? ' · ' + row.aciklama : ''}` : 'Açılış bakiyesi', kaynak: k ? 'duzeltme' : 'acilis' }]);
+          });
+          m.close(); toast(Math.abs(fark) > 0.005 ? (k ? 'Kaydedildi · fark bakiye düzeltmesi olarak işlendi' : 'Kaydedildi · açılış bakiyesi işlendi') : 'Kaydedildi', 'ok'); render();
+        } catch (err) { fail(err); }
       };
       $('#ks-del', m.el)?.addEventListener('click', async () => {
         if (!await confirmBox('Silinsin mi?', `${esc(k.ad)} kasadan silinecek.`, 'Sil', true)) return;
@@ -12448,7 +12463,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.10';
+const APP_V = '4.11';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
