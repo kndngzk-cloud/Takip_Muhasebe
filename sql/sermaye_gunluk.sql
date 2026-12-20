@@ -6,3 +6,5 @@
 -- public.sermaye_tarihte(p date): o gunun sermayesini hareketlerden hesaplar (bugun icin sermaye_ozet ile birebir ayni).
 -- 30.10.2026 - 26.11.2026 arasi bununla dolduruldu (kaynak='hesap'). Kasa: bugunku bakiye - o gunden sonraki kasa hareketleri
 -- (elle yapilan bakiye duzeltmeleri hareket olarak kaydedilmedigi icin geriye dogru gorulmez).
+-- 20.12.2026: sermaye_tarihte siparis durumunu O GUNKU haliyle kullanir (sql/sermaye_tarihte_sevk.sql); kaynak='hesap' gunleri yeniden hesaplandi.
+-- Saatlik 'kayit' satirlari zaten v_cariler uzerinden sevk bazli (sevk bekleyen siparisin satisi alacakta sayilmaz) oldugu icin degistirilmedi.
