@@ -3349,7 +3349,7 @@ async function odemeLinkleri(c) {
     return `<div class="row ol-satir" style="align-items:flex-start;gap:10px">
       <div class="main-col">
         ${l.ad ? `<div class="t" style="margin-bottom:4px"><b>${esc(l.ad)}</b></div>` : ''}
-        <div class="t">${tipBadge(l.fatura_tipi)} ${l.hesap_grubu === 'LAMA' ? grpBadge('LAMA') + ' ' : ''}${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : l.komisyon === 'Cariden' ? 'b-purple' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : l.komisyon === 'Cariden' ? 'bizden, cariden düşülür' : 'bizden'}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
+        <div class="t">${tipBadge(l.fatura_tipi)} ${l.hesap_grubu === 'LAMA' ? grpBadge('LAMA') + ' ' : ''}${l.max_taksit > 1 ? `<span class="badge b-blue">${l.max_taksit} taksite kadar</span>` : '<span class="badge">Tek çekim</span>'} <span class="badge ${l.komisyon === 'Müşteri' ? 'b-orange' : l.komisyon === 'Cariden' ? 'b-purple' : ''}">Komisyon ${l.komisyon === 'Müşteri' ? 'müşteriden' : l.komisyon === 'Cariden' ? 'bizden, cariden düşülür' : 'bizden'}${l.komisyon !== 'Firma' && l.komisyonsuz_taksit > 0 ? ` · ${l.komisyonsuz_taksit === 1 ? 'tek çekim' : l.komisyonsuz_taksit + ' taksite kadar'} bizden` : ''}</span> ${l.aktif ? '<span class="badge b-green">Açık</span>' : '<span class="badge b-red">Kapalı</span>'}</div>
         <div class="st">${fmtD(l.olusturma)} oluşturuldu${l.bakiye_goster ? ' · bakiye görünür' : ' · bakiye gizli'}${od.length ? ` · <b>${od.length} ödeme, ${fmtTL(top)}</b>` : ' · henüz ödeme yok'}</div>
         ${l.aciklama ? `<div class="tiny">${esc(l.aciklama)}</div>` : ''}
       </div>
@@ -3376,6 +3376,7 @@ async function odemeLinkleri(c) {
         </div>
         <div class="field"><label>Komisyonu kim öder?</label><div class="seg" id="ol-km"><button type="button" data-v="Firma" class="on">Biz öderiz</button><button type="button" data-v="Cariden">Biz öderiz, cariden düş</button><button type="button" data-v="Müşteri">Müşteri öder</button></div>
           <div class="hint" id="ol-kh"></div></div>
+        <div class="field" id="ol-ks-alan" style="display:none"><label>Şu taksite kadar komisyonu biz öderiz</label><select class="input" id="ol-ks">${komsuzSecenek(0, 3)}</select></div>
         <label class="check" style="margin:2px 0 10px"><input type="checkbox" id="ol-bk" checked> <span>Ödeme sayfasında seçilen hesabın bakiyesi görünsün</span></label>
         <div class="field"><label>Müşteriye not <span class="tiny" style="font-weight:500">isteğe bağlı, ödeme sayfasında görünür</span></label><textarea class="input" id="ol-ac" rows="2" placeholder="örn. Kasım ayı faturalarınız için"></textarea></div>
         <div class="btn-row" style="margin:0"><button class="btn primary" id="ol-yeni">${icon('cash')}Link oluştur</button>${isAdmin() ? '<button class="btn" id="ol-or">Komisyon oranları ve sayfa bilgileri</button>' : ''}</div>
@@ -3397,12 +3398,13 @@ async function odemeLinkleri(c) {
           ? `Müşteri yazdığı tutarı öder (örn. 30.000 TL karttan çekilir), PayTR komisyonunu siz ödersiniz; ama cariye seçilen taksitin komisyonu düşülmüş tutar tahsilat olarak yazılır ve tahsilata “komisyon cariden düşüldü” notu eklenir. Oranlar: ${o}`
           : 'Müşteri yazdığı tutarı öder, taksitler vade farksızdır; PayTR komisyonu sizden kesilir.';
       };
-      $('#ol-km', m.el).addEventListener('click', () => setTimeout(kh)); $('#ol-tk', m.el).onchange = kh; kh();
+      const ks = () => { const km = $('#ol-km button.on', m.el)?.dataset.v, el = $('#ol-ks', m.el); $('#ol-ks-alan', m.el).style.display = km === 'Firma' ? 'none' : ''; el.innerHTML = komsuzSecenek(+el.value || 0, +$('#ol-tk', m.el).value || 1); };
+      $('#ol-km', m.el).addEventListener('click', () => setTimeout(() => { kh(); ks(); })); $('#ol-tk', m.el).onchange = () => { kh(); ks(); }; kh(); ks();
       $('#ol-or', m.el)?.addEventListener('click', () => odemeLinkAyar(() => { m.close(); odemeLinkleri(c); }));
       const kopyala = async (l) => { try { await navigator.clipboard.writeText(odemeLinkUrl(l.token)); toast('Link kopyalandı', 'ok'); } catch { toast(odemeLinkUrl(l.token)); } };
       $('#ol-yeni', m.el).onclick = (e) => busy(e.currentTarget, async () => {
         const [l] = await api.insert('odeme_linkleri', {
-          cari_id: c.id, fatura_tipi: $('#ol-tip button.on', m.el)?.dataset.v || 'R', hesap_grubu: grupSec($('#ol-grp', m.el)), max_taksit: +$('#ol-tk', m.el).value || 1, komisyon: $('#ol-km button.on', m.el)?.dataset.v || 'Firma',
+          cari_id: c.id, fatura_tipi: $('#ol-tip button.on', m.el)?.dataset.v || 'R', hesap_grubu: grupSec($('#ol-grp', m.el)), max_taksit: +$('#ol-tk', m.el).value || 1, komisyon: $('#ol-km button.on', m.el)?.dataset.v || 'Firma', komisyonsuz_taksit: ($('#ol-km button.on', m.el)?.dataset.v || 'Firma') === 'Firma' ? 0 : Math.min(+$('#ol-ks', m.el).value || 0, +$('#ol-tk', m.el).value || 1),
           bakiye_goster: $('#ol-bk', m.el).checked, ad: $('#ol-ad', m.el).value.trim() || null, aciklama: $('#ol-ac', m.el).value.trim() || null
         });
         m.close(); await odemeLinkleri(c);
@@ -10710,7 +10712,17 @@ document.addEventListener('click', (e) => {
    Portaldan gelen siparis once "Onay bekliyor" talebidir (stok ve cariye dokunmaz); onaylaninca gercek siparis acilir. */
 // Ayarlar > Odeme linki > Link alan adi (orn. gradde.netlify.app) tanimliysa bayi portali adresi de onunla verilir
 const bayiUrl = () => `https://${musteriAlan()}/bayi`;
-const B2B_VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: false, ekstre_gr: true, kart_odeme: false, odeme_tipi: 'GR', max_taksit: 1, komisyon: 'Firma', fatura: 'GR' };
+// "Su taksite kadar komisyonu biz odeyelim" secenekleri (0 = hepsi kurala gore)
+const komsuzSecenek = (sec, max) => Array.from({ length: max + 1 }, (_, i) => i).map((n) => `<option value="${n}" ${n === Math.min(sec, max) ? 'selected' : ''}>${n === 0 ? 'Hiçbiri (her taksitte kural geçerli)' : n === 1 ? 'Tek çekim' : `${n} taksite kadar`}</option>`).join('');
+// bayi kullanicisi formu: komisyon "Biz öderiz" ise komisyonsuz taksit alani gizli; en fazla taksit degisince secenekler guncellenir
+document.addEventListener('change', (e) => {
+  const el = e.target; if (!el.matches?.('[data-yv="komisyon"], [data-yv="max_taksit"]')) return;
+  const kap = el.closest('.card') || document; const ks = $('[data-yv="komisyonsuz_taksit"]', kap), alan = $('[data-ks-alan]', kap);
+  if (!ks || !alan) return;
+  alan.style.display = $('[data-yv="komisyon"]', kap).value === 'Firma' ? 'none' : '';
+  ks.innerHTML = komsuzSecenek(+ks.value || 0, +$('[data-yv="max_taksit"]', kap).value || 1);
+});
+const B2B_VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: false, ekstre_gr: true, kart_odeme: false, odeme_tipi: 'GR', max_taksit: 1, komisyon: 'Firma', komisyonsuz_taksit: 0, fatura: 'GR' };
 const B2B_YETKI = [
   ['Sipariş', [['siparis', 'Sipariş verebilsin', 'Sadece size özel fiyatı tanımlı ürünleri görür; fiyatları değiştiremez'], ['tum_urunler', 'Özel fiyatı olmayan ürünleri de liste fiyatıyla görsün', ''], ['stok', 'Stok durumunu görsün', 'Stokta / az stok / yok / yolda (adet gösterilmez)'], ['oto_onay', 'Siparişleri onay beklemeden işlensin', 'Risk limiti aşılırsa yine onayınıza düşer']]],
   ['Görüntüleme', [['siparislerim', 'Sipariş geçmişini görsün', 'Siparişleri, durumu (hazırlanıyor / sevk edildi), kalemleri'], ['ekstre_gr', 'Cari hareketlerini ve bakiyesini görsün', 'R ve GR hareketleri tek cari hesap olarak birlikte görünür (bakiye = R + GR); R/GR harfleri gösterilmez']]],
@@ -10718,7 +10730,7 @@ const B2B_YETKI = [
 ];
 const b2bYetkiOzet = (y) => {
   y = { ...B2B_VARS, ...(y || {}) };
-  return [y.siparis && `Sipariş${y.oto_onay ? ' (onaysız)' : ''}`, y.siparislerim && 'Geçmiş', (y.ekstre_r || y.ekstre_gr) && 'Ekstre', y.kart_odeme && `Kart${y.max_taksit > 1 ? ` (${y.max_taksit} taksit${y.komisyon === 'Müşteri' ? ', komisyon müşteride' : y.komisyon === 'Cariden' ? ', komisyon cariden' : ''})` : ''}`].filter(Boolean).join(' · ') || 'Yetki yok';
+  return [y.siparis && `Sipariş${y.oto_onay ? ' (onaysız)' : ''}`, y.siparislerim && 'Geçmiş', (y.ekstre_r || y.ekstre_gr) && 'Ekstre', y.kart_odeme && `Kart${y.max_taksit > 1 ? ` (${y.max_taksit} taksit${y.komisyon === 'Müşteri' ? ', komisyon müşteride' : y.komisyon === 'Cariden' ? ', komisyon cariden' : ''}${y.komisyon !== 'Firma' && +y.komisyonsuz_taksit > 0 ? `, ${+y.komisyonsuz_taksit === 1 ? 'tek çekim' : y.komisyonsuz_taksit + ' taksite kadar'} bizden` : ''})` : ''}`].filter(Boolean).join(' · ') || 'Yetki yok';
 };
 function b2bYetkiFormu(y) {
   y = { ...B2B_VARS, ...(y || {}) };
@@ -10726,13 +10738,16 @@ function b2bYetkiFormu(y) {
   return `${B2B_YETKI.map(([g, l]) => `<div class="section-title" style="margin-top:10px">${g}</div><div class="card" style="margin:0 0 6px;padding:6px 12px">${l.map(([k, t, a]) => `<label class="check" style="display:flex;gap:10px;align-items:flex-start;padding:7px 0"><input type="checkbox" data-y="${k}" ${y[k] ? 'checked' : ''} style="margin-top:3px"><span><b style="font-weight:600">${t}</b>${a ? `<div class="tiny">${a}</div>` : ''}</span></label>`).join('')}
       ${g === 'Ödeme' ? `<div class="grid2" style="margin:6px 0"><div class="field"><label>En fazla taksit</label><select class="input" data-yv="max_taksit">${Array.from({ length: 12 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${+y.max_taksit === n ? 'selected' : ''}>${n === 1 ? 'Tek çekim' : `${n} taksite kadar`}</option>`).join('')}</select></div>
         <div class="field"><label>Komisyonu kim öder?</label><select class="input" data-yv="komisyon">${[['Firma', 'Biz öderiz'], ['Cariden', 'Biz öderiz, cariden düş'], ['Müşteri', 'Müşteri öder']].map(([v, a]) => `<option value="${v}" ${(y.komisyon || 'Firma') === v ? 'selected' : ''}>${a}</option>`).join('')}</select></div></div>
-        <p class="tiny" style="margin:0 0 6px">Komisyon oranları Ayarlar'daki ödeme linki oranlarından alınır. <b>Müşteri öder</b>: müşteri taksiti seçer, tutar o taksitin komisyonuyla artar; cariye yazdığı tutar düşer. <b>Cariden düş</b>: müşteri yazdığı tutarı öder, cariye komisyon düşülmüş tutar yazılır. Değişiklik müşterinin bir sonraki ödemesinden itibaren geçerli.</p>` : ''}</div>`).join('')}
+        <div class="field" data-ks-alan ${(y.komisyon || 'Firma') === 'Firma' ? 'style="display:none"' : ''}><label>Şu taksite kadar komisyonu biz öderiz</label><select class="input" data-yv="komisyonsuz_taksit">${komsuzSecenek(+y.komisyonsuz_taksit || 0, +y.max_taksit || 1)}</select>
+          <div class="tiny" style="margin-top:4px">Seçtiğiniz taksite kadar müşteriye ek ücret çıkmaz, komisyon bizden. Üstündeki taksitlerde yukarıdaki kural uygulanır.</div></div>
+        <p class="tiny" style="margin:0 0 6px">Komisyon oranları Ayarlar'daki ödeme linki oranlarından alınır. <b>Müşteri öder</b>: müşteri taksiti seçer, tutar o taksitin komisyonuyla artar; cariye yazdığı tutar düşer. <b>Cariden düş</b>: müşteri yazdığı tutarı öder, cariye komisyon düşülmüş tutar yazılır. Örnek: en fazla 6 taksit, “Müşteri öder”, 3 taksite kadar biz öderiz → 1-3 taksit ek ücretsiz, 4-6 taksitte komisyon müşteriden. Değişiklik müşterinin bir sonraki ödemesinden itibaren geçerli.</p>` : ''}</div>`).join('')}
     <p class="tiny" style="margin:8px 2px 0">Portaldan gelen siparişler <b>GR</b> sipariş olarak açılır, kartla ödemeler <b>GR</b> hesabına düşer. Müşteri cari hesabını, siparişlerini ve bakiyesini R ve GR birlikte tek hesap olarak görür; R/GR ile ilgili hiçbir şey görmez.</p>`;
 }
 const b2bYetkiOku = (el) => {
   const y = { ...B2B_VARS };
   $$('[data-y]', el).forEach((c) => { y[c.dataset.y] = c.checked; });
-  $$('[data-yv]', el).forEach((s) => { y[s.dataset.yv] = s.dataset.yv === 'max_taksit' ? +s.value : s.value; });
+  $$('[data-yv]', el).forEach((s) => { y[s.dataset.yv] = s.dataset.yv === 'max_taksit' || s.dataset.yv === 'komisyonsuz_taksit' ? +s.value : s.value; });
+  y.komisyonsuz_taksit = y.komisyon === 'Firma' ? 0 : Math.min(+y.komisyonsuz_taksit || 0, +y.max_taksit || 1);
   y.fatura = 'GR'; y.odeme_tipi = 'GR'; y.ekstre_r = false; // portal her zaman GR
   return y;
 };
@@ -12495,7 +12510,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.18';
+const APP_V = '4.19';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

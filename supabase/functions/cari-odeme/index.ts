@@ -6,6 +6,7 @@
 // (odenecek = tutar / (1 - oran)), cariye yine musterinin yazdigi tutar duser.
 // "Cariden" ise musteri yazdigi tutari oder (komisyonu firma oder) ama cariye secilen taksitin komisyonu dusulmus tutar
 // tahsilat olarak yazilir (tutar * (1 - oran)); tahsilat aciklamasina not duser (paytr_link_odendi).
+// komisyonsuz_taksit (Müşteri / Cariden linklerinde): o taksit sayisina kadar oran 0 (komisyonu firma oder), sonrasi kurala gore.
 //  POST JSON {islem:"durum", t, cb}      -> o odeme denemesinin durumu (odendiyse makbuz bilgisiyle)
 //  POST JSON {islem:"makbuz_pdf", t, no, pdf} -> makbuz PDF'i kaydedilir, 30 gunluk indirme baglantisi doner (sadece bu linkin makbuzu)
 //  POST form (PayTR bildirimi)           -> hash dogrulanir, basariliysa tahsilat cariye duser, "OK" doner
@@ -134,7 +135,9 @@ Deno.serve(async (req) => {
     const [ay] = await rest("ayarlar?select=firma_adi,odeme_link&id=eq.1").catch(() => [null]);
     const firma = (ay?.firma_adi || "").trim();
     const ol = (ay?.odeme_link || {}) as Record<string, any>;
-    const oran = (k: number) => { const v = Number(ol.oranlar?.[String(k)]); return isFinite(v) && v >= 0 && v < 50 ? v : null; };
+    // komisyonsuz_taksit: bu taksit sayisina kadar komisyonu firma oder (oran 0); sonrasi linkin komisyon kuralina gore (Müşteri / Cariden)
+    const ucretsiz = Math.max(0, Math.min(12, Math.round(Number(l.komisyonsuz_taksit) || 0)));
+    const oran = (k: number) => { if (k <= ucretsiz) return 0; const v = Number(ol.oranlar?.[String(k)]); return isFinite(v) && v >= 0 && v < 50 ? v : null; };
     const musteri = l.komisyon === "Müşteri", cariden = l.komisyon === "Cariden";
     // musteri oduyorsa / cariden dusulecekse secilebilecek taksitler (orani tanimli olanlar)
     const secenek = musteri || cariden ? Array.from({ length: l.max_taksit }, (_, i) => i + 1).filter((k) => oran(k) !== null).map((k) => ({ taksit: k, oran: oran(k) })) : [];
@@ -157,7 +160,7 @@ Deno.serve(async (req) => {
         const liste = (sip as Record<string, any>[]).map((x) => ({ fis: x.fis_no ?? null, tarih: x.tarih, tutar: Math.round((net.get(x.id) || 0) * 100) / 100 }));
         bekleyen = { toplam: Math.round(liste.reduce((t, x) => t + x.tutar, 0) * 100) / 100, siparisler: liste };
       }
-      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, grup: birlesik && (grup === "LAMA" || Math.abs(Number(c?.bakiye_lama) || 0) > 0.005) ? grup : null, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : cariden ? "Cariden" : "Firma", secenek,
+      return json({ firma, unvan: c?.unvan || "", bakiye, bekleyen, grup: birlesik && (grup === "LAMA" || Math.abs(Number(c?.bakiye_lama) || 0) > 0.005) ? grup : null, odemeler: odenen.map(makbuzBilgi), max_taksit: l.max_taksit, aciklama: l.aciklama || "", komisyon: musteri ? "Müşteri" : cariden ? "Cariden" : "Firma", komisyonsuz: musteri || cariden ? Math.min(ucretsiz, l.max_taksit) : 0, secenek,
         iletisim: { web: ol.web || "", telefon: ol.telefon || "", eposta: ol.eposta || "" } });
     }
 

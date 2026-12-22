@@ -90,7 +90,7 @@
         ${(borc !== null && borc > 0.005) || bek > 0.005 ? `<div class="hizli">${borc !== null && borc > 0.005 ? `<button type="button" data-hz="${borc}">Bakiyenin tamamı · ${tl(borc)}</button>` : ''}${bek > 0.005 ? `<button type="button" data-hz="${bek}">Sevk bekleyen · ${tl(bek)}</button>` : ''}${bek > 0.005 && borc > 0.005 ? `<button type="button" data-hz="${Math.round((borc + bek) * 100) / 100}">Bakiye + sevk bekleyen · ${tl(borc + bek)}</button>` : ''}</div>` : ''}
       </div>
       ${secli ? `<div class="bolum"><label class="b">Ödeme seçeneği</label><div class="secenekler" id="sec"></div>
-        <div class="bilgi" style="margin-top:10px">${tik}<span>${cariden ? 'Kartınızdan yazdığınız tutar çekilir; seçtiğiniz seçeneğin hizmet bedeli düşülerek kalan tutar cari hesabınıza işlenir.' : 'Seçtiğiniz seçeneğin hizmet bedeli tutara eklenir; cari hesabınıza yazdığınız tutar işlenir.'}${b.secenek.length > 1 ? ' Ödeme sayfasında da aynı taksit sayısını seçin.' : ''}</span></div></div>`
+        <div class="bilgi" style="margin-top:10px">${tik}<span>${b.komisyonsuz > 0 ? `${b.komisyonsuz === 1 ? 'Tek çekimde' : `${b.komisyonsuz} taksite kadar`} ek ücret yoktur.${b.secenek.some((x) => x.oran > 0) ? ` ${b.komisyonsuz === 1 ? 'Taksitli ödemelerde' : 'Daha fazla taksitte'} ${cariden ? 'seçeneğin hizmet bedeli, cari hesabınıza işlenecek tutardan düşülür.' : 'seçeneğin hizmet bedeli tutara eklenir.'}` : ''}` : cariden ? 'Kartınızdan yazdığınız tutar çekilir; seçtiğiniz seçeneğin hizmet bedeli düşülerek kalan tutar cari hesabınıza işlenir.' : 'Seçtiğiniz seçeneğin hizmet bedeli tutara eklenir; cari hesabınıza yazdığınız tutar işlenir.'}${b.secenek.length > 1 ? ' Ödeme sayfasında da aynı taksit sayısını seçin.' : ''}</span></div></div>`
         : `<div class="bolum"><div class="bilgi">${tik}<span>${b.max_taksit > 1 ? `Kartınız uygunsa ödeme sayfasında <b>${b.max_taksit} taksite kadar vade farksız</b> ödeyebilirsiniz.` : 'Ödeme tek çekim olarak alınır, ek ücret yoktur.'}</span></div></div>`}
       <div class="bolum">
         <div class="ozet" id="ozet"></div>
@@ -117,17 +117,17 @@
         $('#sec').innerHTML = b.secenek.map((x) => {
           const o = t > 0 ? (cariden ? t : Math.ceil((t / (1 - x.oran / 100)) * 100) / 100) : 0;
           return `<label class="secenek"><input type="radio" name="sec" value="${x.taksit}" ${x.taksit === secili ? 'checked' : ''}>
-            <span class="a"><b>${x.taksit === 1 ? 'Tek çekim' : `${x.taksit} taksit`}</b><small>${t > 0 ? (x.taksit > 1 ? `${x.taksit} × ${tl(o / x.taksit)}` : 'Peşin') : `Hizmet bedeli %${nf.format(x.oran)}`}</small></span>
+            <span class="a"><b>${x.taksit === 1 ? 'Tek çekim' : `${x.taksit} taksit`}</b><small>${t > 0 ? (x.taksit > 1 ? `${x.taksit} × ${tl(o / x.taksit)}` : 'Peşin') : (x.oran > 0 ? `Hizmet bedeli %${nf.format(x.oran)}` : 'Ek ücret yok')}</small></span>
             <span class="t">${t > 0 ? (cariden ? `<small style="display:block;font-weight:500">hesaba</small>${tl(Math.floor(t * (1 - x.oran / 100) * 100) / 100)}` : tl(o)) : ''}</span></label>`;
         }).join('');
       }
       const ok = isFinite(t) && t >= 1;
       $('#ozet').innerHTML = !ok ? '' : cariden ? `
         <div><span class="sil">Kartınızdan çekilecek</span><span>${tl(t)}</span></div>
-        ${s ? `<div><span class="sil">Hizmet bedeli %${nf.format(s.oran)} (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>−${tl(t - cari)}</span></div>` : ''}
+        ${s && s.oran > 0 ? `<div><span class="sil">Hizmet bedeli %${nf.format(s.oran)} (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>−${tl(t - cari)}</span></div>` : ''}
         <div class="top"><span>Cari hesabınıza işlenecek</span><span>${tl(cari)}</span></div>` : `
         <div><span class="sil">Cari hesabınıza işlenecek</span><span>${tl(t)}</span></div>
-        ${s ? `<div><span class="sil">Hizmet bedeli (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>${tl(odenecek - t)}</span></div>` : ''}
+        ${s && s.oran > 0 ? `<div><span class="sil">Hizmet bedeli (${s.taksit === 1 ? 'tek çekim' : s.taksit + ' taksit'})</span><span>${tl(odenecek - t)}</span></div>` : ''}
         <div class="top"><span>Kartınızdan çekilecek</span><span>${tl(odenecek)}</span></div>`;
       $('#ode-y').textContent = ok ? `${tl(odenecek)} güvenle öde` : 'Güvenle öde';
     };
