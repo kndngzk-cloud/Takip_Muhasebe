@@ -9214,11 +9214,11 @@ async function viewVergiSim() {
       <td class="w"><select class="input vs-u" style="padding:6px 8px;font-size:14px;min-width:160px"><option value="">Yeni model (listede yok)</option>${eviyeler.map((u) => `<option value="${u.id}" ${u.id === s.urun_id ? 'selected' : ''}>${esc(u.ad)}</option>`).join('')}</select>
         ${s.urun_id ? '' : `<input class="input vs-ad" style="margin-top:6px;padding:6px 8px;font-size:14px" value="${esc(s.ad || '')}" placeholder="Model adı (isteğe bağlı)">`}
         <label class="check" style="font-size:13px;padding:4px 0 0;font-weight:600"><input type="checkbox" class="vs-dam" ${s.dam ? 'checked' : ''} style="width:16px;height:16px"> Damlalıklı</label></td>
-      <td class="r" data-l="İç ölçü cm"><span style="white-space:nowrap">${inp('vs-en', s.en, 56, 'en')} × ${inp('vs-boy', s.boy, 56, 'boy')}</span></td>
+      <td class="r" data-l="İç ölçü cm"><span style="white-space:nowrap">${inp('vs-en', s.en, 56, 'en')} × ${inp('vs-boy', s.boy, 56, 'boy')}</span>${s.dam ? '<div class="tiny">haznenin iç ölçüsü</div>' : ''}</td>
       <td class="r" data-l="Derinlik cm">${inp('vs-der', s.der, 60, 'cm')}</td>
       <td class="r" data-l="Sac kalınlığı mm"><span style="white-space:nowrap" title="Hazne · Çerçeve (damlalığın çerçevesi dahil tüm üst yüzey) · Damlalık orta kısmı">${(() => { const [g, c, d] = kalParca(s.kal); const k = (cls, val, ph, t) => `<input class="input ${cls}" inputmode="decimal" title="${t}" style="width:52px;padding:6px 6px;text-align:right" value="${esc(val)}" placeholder="${ph}">`;
         return `${k('vs-kg1', g, 'hazne', 'Hazne sacı')} ${k('vs-kc', c, 'çerç.', 'Çerçeve sacı')}${s.dam ? ' ' + k('vs-kd', d, 'damla', 'Damlalık orta sacı') : ''}`; })()}</span></td>
-      <td class="r" data-l="Çerçeve eni cm">${inp('vs-cer', s.cer, 60, num(S.ref.cer) ? fmtN(num(S.ref.cer)) : 'cm')}</td>
+      <td class="r" data-l="Çerçeve eni cm">${s.dam ? '<span class="tiny" title="Damlalıklı eviyede çerçeve dış ölçüden hesaplanır">dış ölçüden</span>' : inp('vs-cer', s.cer, 60, num(S.ref.cer) ? fmtN(num(S.ref.cer)) : 'cm')}</td>
       ${!damVar ? '' : s.dam ? `<td class="r" data-l="Dış ölçü cm"><span style="white-space:nowrap">${inp('vs-disen', s.disEn, 56, 'en')} × ${inp('vs-disboy', s.disBoy, 56, 'boy')}</span></td>
       <td class="r" data-l="Damlalık cm"><span style="white-space:nowrap">${inp('vs-den', s.den, 52, 'en')} × ${inp('vs-dboy', s.dboy, 52, 'boy')} × ${inp('vs-dder', s.dder, 44, 'der')}</span></td>` : '<td class="r tiny">—</td><td class="r tiny">—</td>'}
       <td class="r" data-l="Göz">${inp('vs-goz', s.goz, 46, '1')}</td>
@@ -9232,7 +9232,7 @@ async function viewVergiSim() {
       const s = S.satirlar[+tr.dataset.i];
       const oku = () => {
         const n = (c) => parseNum($(c, tr).value) || '';
-        Object.assign(s, { en: n('.vs-en'), boy: n('.vs-boy'), der: n('.vs-der'), kal: kalBirles($('.vs-kg1', tr).value, $('.vs-kc', tr).value, $('.vs-kd', tr) ? $('.vs-kd', tr).value : kalParca(s.kal)[2]), cer: n('.vs-cer'),
+        Object.assign(s, { en: n('.vs-en'), boy: n('.vs-boy'), der: n('.vs-der'), kal: kalBirles($('.vs-kg1', tr).value, $('.vs-kc', tr).value, $('.vs-kd', tr) ? $('.vs-kd', tr).value : kalParca(s.kal)[2]), cer: $('.vs-cer', tr) ? n('.vs-cer') : s.cer,
           ...(s.dam ? { disEn: n('.vs-disen'), disBoy: n('.vs-disboy'), den: n('.vs-den'), dboy: n('.vs-dboy'), dder: n('.vs-dder') } : {}), goz: n('.vs-goz') || 1, kgElle: n('.vs-kg'), adet: n('.vs-adet'), fob: n('.vs-fob'), satis: n('.vs-sat'), sifon: +$('.vs-s', tr).value || 0, ad: $('.vs-ad', tr)?.value || '' });
         const kh = kgHesap(s); $('.vs-kg', tr).placeholder = kh ? fmtN(kh) : 'kg'; $('.vs-kgt', tr).textContent = kgEt(s);
         hesap();
@@ -12493,7 +12493,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.16';
+const APP_V = '4.17';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
