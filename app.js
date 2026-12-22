@@ -9129,6 +9129,9 @@ async function viewVergiSim() {
      + cift gozde ara duvar en x derinlik; cerceve iç olcunun disinda cevreleyen serit: (en+2c)(boy+2c) - en x boy */
   // kalinlik "0,55 + 2" -> govde 0,55 mm, cerceve 2 mm (tek sayi: ikisi ayni)
   const kalOku = (t) => { const p = String(t ?? '').split('+').map((x) => parseNum(x)).filter((x) => x > 0); return p.length ? { d: p[2] || p[0], g: p[0], c: p[1] || p[0] } : null; };
+  // kalinlik ayri kutulardan: hazne (govde) / cerceve / damlalik orta -> "g + c + d" metni (eski kayitlarla uyumlu)
+  const kalParca = (t) => { const p = String(t ?? '').split('+').map((x) => x.trim()); return [p[0] || '', p[1] || '', p[2] || '']; };
+  const kalBirles = (g, c, d) => { g = String(g || '').trim(); c = String(c || '').trim(); d = String(d || '').trim(); if (!g) return ''; return d ? `${g} + ${c || g} + ${d}` : c ? `${g} + ${c}` : g; };
   const kalYaz = (k) => (k ? (k.d !== k.g ? `${fmtN(k.g)} + ${fmtN(k.c)} + ${fmtN(k.d)}` : k.c !== k.g ? `${fmtN(k.g)} + ${fmtN(k.c)}` : fmtN(k.g)) : '');
   // agirlik puani: govde alani x govde kalinligi + cerceve alani x cerceve kalinligi
   // DAMLALIKLI eviye: dis olcu (toplam en x boy) yazilirsa cerceve = dis olcu alani - hazne agzi - damlalik alani;
@@ -9174,12 +9177,12 @@ async function viewVergiSim() {
       <div class="grid3">
         <div class="field"><label>İç ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-ren" inputmode="decimal" value="${v(S.ref.en)}"><span>×</span><input class="input" id="vs-rboy" inputmode="decimal" value="${v(S.ref.boy)}"></div></div>
         <div class="field"><label>Derinlik (cm)</label><input class="input" id="vs-rder" inputmode="decimal" value="${v(S.ref.der)}" placeholder="bilinmiyorsa boş"></div>
-        <div class="field"><label>Kalınlık mm (gövde + çerçeve)</label><input class="input" id="vs-rkal" value="${esc(S.ref.kal || '')}" placeholder="örn. 0,55 + 2"></div>
+        <div class="field"><label>Sac kalınlığı mm</label><div style="display:flex;gap:6px;align-items:flex-start"><div style="flex:1"><input class="input" id="vs-rkg1" inputmode="decimal" value="${esc(kalParca(S.ref.kal)[0])}" placeholder="0,55"><div class="hint">hazne</div></div><div style="flex:1"><input class="input" id="vs-rkc" inputmode="decimal" value="${esc(kalParca(S.ref.kal)[1])}" placeholder="2"><div class="hint">çerçeve</div></div></div></div>
       </div>
       <div class="grid3"><div class="field"><label>Dış ölçü (en × boy, cm)</label><div style="display:flex;gap:6px;align-items:center"><input class="input" id="vs-rdisen" inputmode="decimal" value="${v(S.ref.disEn)}" placeholder="isteğe bağlı"><span>×</span><input class="input" id="vs-rdisboy" inputmode="decimal" value="${v(S.ref.disBoy)}"></div><div class="hint">Yazılırsa çerçeve, dış ölçüden hazne ağzı çıkarılarak hesaplanır (çerçeve eni gerekmez)</div></div></div>
       <div class="grid3"><div class="field"><label>Çerçeve eni (cm)</label><input class="input" id="vs-rcer" inputmode="decimal" value="${v(S.ref.cer)}" placeholder="örn. 1,5"><div class="hint">İç ölçünün dışında kalan kalın çerçeve şeridinin genişliği. Eviye satırında çerçeve eni boş bırakılırsa bu kullanılır</div></div>
         <div class="field"><label>Ağırlığı (kg)</label><input class="input" id="vs-rkg" inputmode="decimal" value="${v(S.ref.kg)}"></div></div>
-      <p class="tiny" style="margin-top:-4px">Kalınlığı "gövde + çerçeve" şeklinde yaz (örn. <b>0,55 + 2</b>); tek sayı yazarsan ikisi aynı kabul edilir. Damlalıklı eviyede üçüncü sayı damlalığın sac kalınlığıdır (örn. <b>0,55 + 2 + 0,8</b>; yazılmazsa gövdeyle aynı). Damlalıklı eviyede satıra <b>dış ölçü</b> ve <b>damlalık</b> ölçüsünü yaz: çerçeve = dış ölçü − hazne ağzı − damlalık, yani her yerde farklı genişlikteki çerçeve kendiliğinden hesaplanır. Derinlik ve kalınlık hem referansa hem eviyeye yazılırsa hesaba girer; boşsa sadece en × boy oranı kullanılır. Ağırlığı biliyorsan eviye satırında "kg" kutusuna yazman yeterli, o geçerli olur.</p>
+      <p class="tiny" style="margin-top:-4px">Sac kalınlıkları üç ayrı kutu: <b>hazne</b> (taban ve yan duvarlar), <b>çerçeve</b> (eviyenin üst yüzeyi: hazne ve damlalık etrafındaki tüm çerçeve), <b>damlalık orta</b> (damlalığın çukur kısmı). Boş bırakılan çerçeve / damlalık, hazne kalınlığıyla sayılır. Damlalıklı eviyede satıra <b>dış ölçü</b> ve <b>damlalık</b> ölçüsünü yaz: çerçeve = dış ölçü − hazne ağzı − damlalık, yani her yerde farklı genişlikteki çerçeve kendiliğinden hesaplanır. Derinlik ve kalınlık hem referansa hem eviyeye yazılırsa hesaba girer; boşsa sadece en × boy oranı kullanılır. Ağırlığı biliyorsan eviye satırında "kg" kutusuna yazman yeterli, o geçerli olur.</p>
       <details class="gum"><summary>Vergi oranları ve gözetim</summary>
         <div class="grid3">
           <div class="field"><label>Eviye GV %</label><input class="input" id="vs-egv" inputmode="decimal" value="${v(S.ev.gv)}"></div>
@@ -9195,7 +9198,7 @@ async function viewVergiSim() {
       </details>
     </div>
     <div class="section-title">Eviyeler <a href="#" id="vs-ekle">+ Eviye ekle</a></div>
-    <div class="list"><div class="table-wrap"><table class="tbl stack" id="vs-tbl"><thead><tr><th>Eviye</th><th class="r">İç ölçü en × boy (cm)</th><th class="r">Derinlik</th><th class="r">Kalınlık mm</th><th class="r">Çerçeve eni cm</th><th class="r">Dış ölçü en × boy</th><th class="r">Damlalık en × boy × der.</th><th class="r">Göz</th><th class="r">Ağırlık kg</th><th class="r">Adet</th><th class="r">FOB $/adet</th><th>Sifon</th><th class="r">Satış ₺ (KDV hariç)</th><th></th></tr></thead><tbody></tbody></table></div></div>
+    <div class="list"><div class="table-wrap"><table class="tbl stack" id="vs-tbl"><thead><tr><th>Eviye</th><th class="r">İç ölçü en × boy (cm)</th><th class="r">Derinlik</th><th class="r">Sac kalınlığı mm<div class="tiny" style="text-transform:none;font-weight:500">hazne · çerçeve · damlalık orta</div></th><th class="r">Çerçeve eni cm</th><th class="r">Dış ölçü en × boy</th><th class="r">Damlalık en × boy × der.</th><th class="r">Göz</th><th class="r">Ağırlık kg</th><th class="r">Adet</th><th class="r">FOB $/adet</th><th>Sifon</th><th class="r">Satış ₺ (KDV hariç)</th><th></th></tr></thead><tbody></tbody></table></div></div>
     <div id="vs-sf"></div>
     <div id="vs-out"></div>
     <div class="btn-row"><button class="btn" id="vs-sifirla">Sıfırla</button><button class="btn primary" id="vs-cin">${icon('ship')}İthalat siparişi olarak aç</button></div>`;
@@ -9207,7 +9210,8 @@ async function viewVergiSim() {
         ${s.urun_id ? '' : `<input class="input vs-ad" style="margin-top:6px;padding:6px 8px;font-size:14px" value="${esc(s.ad || '')}" placeholder="Model adı (isteğe bağlı)">`}</td>
       <td class="r" data-l="İç ölçü cm"><span style="white-space:nowrap">${inp('vs-en', s.en, 56, 'en')} × ${inp('vs-boy', s.boy, 56, 'boy')}</span></td>
       <td class="r" data-l="Derinlik cm">${inp('vs-der', s.der, 60, 'cm')}</td>
-      <td class="r" data-l="Kalınlık mm"><input class="input vs-kal" style="width:96px;padding:6px 8px;text-align:right" value="${esc(s.kal || '')}" placeholder="0,55 + 2"></td>
+      <td class="r" data-l="Sac kalınlığı mm"><span style="white-space:nowrap" title="Hazne · Çerçeve (damlalığın çerçevesi dahil tüm üst yüzey) · Damlalık orta kısmı">${(() => { const [g, c, d] = kalParca(s.kal); const k = (cls, val, ph, t) => `<input class="input ${cls}" inputmode="decimal" title="${t}" style="width:52px;padding:6px 6px;text-align:right" value="${esc(val)}" placeholder="${ph}">`;
+        return `${k('vs-kg1', g, 'hazne', 'Hazne sacı')} ${k('vs-kc', c, 'çerç.', 'Çerçeve sacı')} ${k('vs-kd', d, 'damla', 'Damlalık orta sacı')}`; })()}</span></td>
       <td class="r" data-l="Çerçeve eni cm">${inp('vs-cer', s.cer, 60, num(S.ref.cer) ? fmtN(num(S.ref.cer)) : 'cm')}</td>
       <td class="r" data-l="Dış ölçü cm"><span style="white-space:nowrap">${inp('vs-disen', s.disEn, 56, 'en')} × ${inp('vs-disboy', s.disBoy, 56, 'boy')}</span></td>
       <td class="r" data-l="Damlalık cm"><span style="white-space:nowrap">${inp('vs-den', s.den, 52, 'en')} × ${inp('vs-dboy', s.dboy, 52, 'boy')} × ${inp('vs-dder', s.dder, 44, 'der')}</span></td>
@@ -9222,7 +9226,7 @@ async function viewVergiSim() {
       const s = S.satirlar[+tr.dataset.i];
       const oku = () => {
         const n = (c) => parseNum($(c, tr).value) || '';
-        Object.assign(s, { en: n('.vs-en'), boy: n('.vs-boy'), der: n('.vs-der'), kal: $('.vs-kal', tr).value.trim(), cer: n('.vs-cer'), disEn: n('.vs-disen'), disBoy: n('.vs-disboy'), den: n('.vs-den'), dboy: n('.vs-dboy'), dder: n('.vs-dder'), goz: n('.vs-goz') || 1, kgElle: n('.vs-kg'), adet: n('.vs-adet'), fob: n('.vs-fob'), satis: n('.vs-sat'), sifon: +$('.vs-s', tr).value || 0, ad: $('.vs-ad', tr)?.value || '' });
+        Object.assign(s, { en: n('.vs-en'), boy: n('.vs-boy'), der: n('.vs-der'), kal: kalBirles($('.vs-kg1', tr).value, $('.vs-kc', tr).value, $('.vs-kd', tr).value), cer: n('.vs-cer'), disEn: n('.vs-disen'), disBoy: n('.vs-disboy'), den: n('.vs-den'), dboy: n('.vs-dboy'), dder: n('.vs-dder'), goz: n('.vs-goz') || 1, kgElle: n('.vs-kg'), adet: n('.vs-adet'), fob: n('.vs-fob'), satis: n('.vs-sat'), sifon: +$('.vs-s', tr).value || 0, ad: $('.vs-ad', tr)?.value || '' });
         const kh = kgHesap(s); $('.vs-kg', tr).placeholder = kh ? fmtN(kh) : 'kg'; $('.vs-kgt', tr).textContent = kgEt(s);
         hesap();
       };
@@ -9290,7 +9294,7 @@ async function viewVergiSim() {
 
   const hesap = () => {
     const n = (id) => parseNum($(id).value);
-    S.ref = { en: n('#vs-ren') || '', boy: n('#vs-rboy') || '', der: n('#vs-rder') || '', kal: $('#vs-rkal').value.trim(), cer: n('#vs-rcer') || '', disEn: n('#vs-rdisen') || '', disBoy: n('#vs-rdisboy') || '', kg: n('#vs-rkg') || '' };
+    S.ref = { en: n('#vs-ren') || '', boy: n('#vs-rboy') || '', der: n('#vs-rder') || '', kal: kalBirles($('#vs-rkg1').value, $('#vs-rkc').value, ''), cer: n('#vs-rcer') || '', disEn: n('#vs-rdisen') || '', disBoy: n('#vs-rdisboy') || '', kg: n('#vs-rkg') || '' };
     Object.assign(S, { kur: n('#vs-kur') || '', kur2: n('#vs-kur2') || '', kdv: n('#vs-kdv') || 0, navlun: n('#vs-nav') || 0, sigorta: n('#vs-sig') || 0, masraf: n('#vs-mas') || 0, masrafK: $('#vs-masK').value.trim() === '' ? '' : (n('#vs-masK') || 0) });
     $('#vs-masK').placeholder = S.masraf ? fmtN(S.masraf) : '0';
     S.ev = { gv: n('#vs-egv') || 0, igv: n('#vs-eigv') || 0, goz: n('#vs-egoz') || 0 };
@@ -9335,7 +9339,7 @@ async function viewVergiSim() {
       </div>`;
   };
 
-  ['#vs-ren', '#vs-rboy', '#vs-rder', '#vs-rkal', '#vs-rcer', '#vs-rdisen', '#vs-rdisboy', '#vs-rkg'].forEach((s) => { $(s).oninput = () => { hesap(); satirCiz(); }; });
+  ['#vs-ren', '#vs-rboy', '#vs-rder', '#vs-rkg1', '#vs-rkc', '#vs-rcer', '#vs-rdisen', '#vs-rdisboy', '#vs-rkg'].forEach((s) => { $(s).oninput = () => { hesap(); satirCiz(); }; });
   ['#vs-kur', '#vs-kur2', '#vs-kdv', '#vs-nav', '#vs-sig', '#vs-mas', '#vs-masK', '#vs-egv', '#vs-eigv', '#vs-egoz', '#vs-sgv', '#vs-sigv', '#vs-sgoz'].forEach((s) => { $(s).oninput = hesap; });
   $('#vs-ekle').onclick = (e) => { e.preventDefault(); S.satirlar.push(yeniSatir(null)); satirCiz(); };
   $('#vs-sifirla').onclick = () => { try { localStorage.removeItem(VSIM_KEY); localStorage.removeItem(VSIM_KEY + '_kayit'); } catch {} render(); };
@@ -12481,7 +12485,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.14';
+const APP_V = '4.15';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
