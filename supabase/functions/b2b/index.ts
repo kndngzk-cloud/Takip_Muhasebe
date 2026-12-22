@@ -40,14 +40,16 @@ async function rest(path: string, init: RequestInit = {}) {
 }
 const n = (v: unknown) => { const x = Number(v); return isFinite(x) ? x : 0; };
 const r2 = (v: number) => Math.round(v * 100) / 100;
-const VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: true, ekstre_gr: false, kart_odeme: false, odeme_tipi: "R", max_taksit: 1, fatura: "R" };
+const VARS = { siparis: true, oto_onay: false, tum_urunler: false, stok: true, siparislerim: true, ekstre_r: true, ekstre_gr: false, kart_odeme: false, odeme_tipi: "R", max_taksit: 1, komisyon: "Firma", fatura: "R" };
 type Yetki = typeof VARS;
 const yetki = (y: Record<string, unknown>): Yetki => {
   const v = { ...VARS, ...(y || {}) } as Yetki;
   // portal her zaman GR: eski kayitlardaki R / "ikisi" secimleri yok sayilir; ekstre yetkisi tek (R ya da GR isaretliyse acik)
   v.fatura = "GR"; v.odeme_tipi = "GR";
   v.ekstre_gr = !!(v.ekstre_r || v.ekstre_gr); v.ekstre_r = false;
-  v.max_taksit = Math.min(3, Math.max(1, Math.round(n(v.max_taksit) || 1)));
+  v.max_taksit = Math.min(12, Math.max(1, Math.round(n(v.max_taksit) || 1)));
+  // kart komisyonunu kim oder (odeme linki ile ayni): Firma = biz oderiz, Cariden = biz oderiz cariden dusulur, Müşteri = musteri oder
+  if (!["Firma", "Cariden", "Müşteri"].includes(v.komisyon)) v.komisyon = "Firma";
   return v;
 };
 const faturalar = (y: Yetki) => (y.fatura === "ikisi" ? ["R", "GR"] : [y.fatura]);
@@ -277,9 +279,9 @@ Deno.serve(async (req) => {
       // portal odemeleri her zaman GR hesabina duser (R/GR sorulmaz); LAMA / GRADDE grubunu musteri secer (her gruba ayri link)
       const tip = "GR";
       const grup = grupAl(b.grup) || "GRADDE";
-      const ist = { cari_id: c.id, fatura_tipi: tip, hesap_grubu: grup, max_taksit: y.max_taksit, bakiye_goster: y.ekstre_gr, aktif: true };
+      const ist = { cari_id: c.id, fatura_tipi: tip, hesap_grubu: grup, max_taksit: y.max_taksit, komisyon: y.komisyon, bakiye_goster: y.ekstre_gr, aktif: true };
       const isaret = `Bayi portalı #${u.id} · ${tip}${grup === "LAMA" ? " · LAMA" : ""}`; // linkin adi (yonetici odeme linkleri listesinde gorur; musteriye gosterilmez)
-      const SEC = "id,token,fatura_tipi,hesap_grubu,max_taksit,bakiye_goster,aktif,cari_id";
+      const SEC = "id,token,fatura_tipi,hesap_grubu,max_taksit,komisyon,bakiye_goster,aktif,cari_id";
       let [l] = await rest(`odeme_linkleri?select=${SEC}&cari_id=eq.${c.id}&ad=eq.${encodeURIComponent(isaret)}&order=id.desc&limit=1`);
       if (!l && u.odeme_link_id && grup === "GRADDE") { // ilk surumde acilan link (tek hesap)
         const [e] = await rest(`odeme_linkleri?select=${SEC}&id=eq.${u.odeme_link_id}`);
@@ -288,8 +290,8 @@ Deno.serve(async (req) => {
       if (!l) {
         [l] = await rest("odeme_linkleri", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...ist, ad: isaret, aciklama: "Bayi portalından kartla ödeme" }) });
         if (!u.odeme_link_id && grup === "GRADDE") await rest(`b2b_kullanicilari?id=eq.${u.id}`, { method: "PATCH", body: JSON.stringify({ odeme_link_id: l.id }) });
-      } else if (l.max_taksit !== ist.max_taksit || l.bakiye_goster !== ist.bakiye_goster || !l.aktif) {
-        await rest(`odeme_linkleri?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ max_taksit: ist.max_taksit, bakiye_goster: ist.bakiye_goster, aktif: true }) });
+      } else if (l.max_taksit !== ist.max_taksit || l.komisyon !== ist.komisyon || l.bakiye_goster !== ist.bakiye_goster || !l.aktif) {
+        await rest(`odeme_linkleri?id=eq.${l.id}`, { method: "PATCH", body: JSON.stringify({ max_taksit: ist.max_taksit, komisyon: ist.komisyon, bakiye_goster: ist.bakiye_goster, aktif: true }) });
       }
       return json({ token: l.token });
     }
