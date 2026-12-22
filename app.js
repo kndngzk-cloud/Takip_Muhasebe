@@ -7366,8 +7366,10 @@ async function viewOdemeTakvimi() {
   };
   const draw = () => {
     const q = norm(ui.q);
-    if (!ui.odenen && !q && $('#gn-gun')) { $('#lst').innerHTML = ''; $('#gn-gun').hidden = false; gunGoster(); return; }
-    if ($('#gn-gun')) $('#gn-gun').hidden = !!q; // aramada: arama sonuclari gosterilir, gun listesi gizlenir
+    // "Tümü" iken takvimde secili gunun listesi; aramada ya da bir tur filtresi (Çek & senet, Platform…) secilince TUM tarihler listelenir
+    const tumu = ui.f === 'Tümü';
+    if (!ui.odenen && !q && tumu && $('#gn-gun')) { $('#lst').innerHTML = ''; $('#gn-gun').hidden = false; gunGoster(); return; }
+    if ($('#gn-gun')) $('#gn-gun').hidden = !!q || !tumu;
     const f = data.filter(FILT[ui.f]).filter((p) => !q || norm([p.aciklama, p.kategori, p.cari_unvan, p.fabrika_ad, p.kesideci, p.kaynak, p.belge_no, p.cin_no ? `${cinNo(p.cin_no, p.cin_kod)} CN-${p.cin_no}` : '', p.fis_no].filter(Boolean).join(' ')).includes(q));
     if (!f.length) { $('#lst').innerHTML = '<div class="list"><div class="empty">Kayıt yok</div></div>'; return; }
     const tarihler = [...new Set(f.filter((p) => p.vade && p.vade >= bugun).map((p) => p.vade))].sort();
@@ -7376,7 +7378,8 @@ async function viewOdemeTakvimi() {
       ...tarihler.map((d) => [gunAd(d), f.filter((p) => p.vade === d)]),
       ['Tarihi belli değil', f.filter((p) => !p.vade)]
     ];
-    $('#lst').innerHTML = gruplar.filter(([, a]) => a.length).map(([t, a]) => `<div class="section-title" data-sd="${a[0]?.vade && a[0].vade >= bugun ? a[0].vade : ''}">${t} <span class="tiny" style="text-transform:none;letter-spacing:0">${a.length} kalem${ui.odenen ? '' : ` · ödeme ${fmtTL(top(a.filter((p) => p.yon === 'Ödeme')))} · gelecek ${fmtTL(top(a.filter((p) => p.yon === 'Tahsilat')))}`}</span></div>
+    const ozet = !tumu && !ui.odenen ? `<div class="card" style="margin:10px 0 4px;padding:10px 14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(ui.f)} · ${f.length} kalem</b><span>${top(f.filter((p) => p.yon === 'Tahsilat')) ? `gelecek <b class="num" style="color:var(--green)">${fmtTL(top(f.filter((p) => p.yon === 'Tahsilat')))}</b>` : ''}${top(f.filter((p) => p.yon === 'Ödeme')) ? ` · ödenecek <b class="num" style="color:var(--orange)">${fmtTL(top(f.filter((p) => p.yon === 'Ödeme')))}</b>` : ''}</span></div>` : '';
+    $('#lst').innerHTML = ozet + gruplar.filter(([, a]) => a.length).map(([t, a]) => `<div class="section-title" data-sd="${a[0]?.vade && a[0].vade >= bugun ? a[0].vade : ''}">${t} <span class="tiny" style="text-transform:none;letter-spacing:0">${a.length} kalem${ui.odenen ? '' : ` · ödeme ${fmtTL(top(a.filter((p) => p.yon === 'Ödeme')))} · gelecek ${fmtTL(top(a.filter((p) => p.yon === 'Tahsilat')))}`}</span></div>
       <div class="list">${a.map((p) => (p._n ? nakitRow(p) : planRow(p, { baslik: true }))).join('')}</div>`).join('');
     bindPlanRows($('#lst'), f.filter((p) => !p._n), null);
     bindNakitRows($('#lst'), f.filter((p) => p._n));
@@ -12510,7 +12513,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.19';
+const APP_V = '4.20';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
