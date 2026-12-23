@@ -2342,6 +2342,7 @@ async function viewUrunDetay(id) {
   const yolC = Object.values(yolK.filter((k) => !(k.dahil_urun_ids || []).length && num(k.miktar) - num(k.devreden) > 0)
     .reduce((m, k) => { const x = (m[k.cin_siparis_id] ||= { ...k.cin_siparisler, adet: 0 }); x.adet += num(k.miktar) - num(k.devreden); return m; }, {}));
   if (!u) { $('#view').innerHTML = '<div class="card empty">Ürün bulunamadı</div>'; return; }
+  await satisFiyatEkle(har);
   topbar(u.ad, { back: true, actions: `<button class="tb-btn" id="ed">${icon('edit')}Düzenle</button>` });
   $('#view').innerHTML = `${notKart('urunler', u.id)}
     <div class="card">
@@ -2404,17 +2405,28 @@ async function viewUrunDetay(id) {
   bindHareketEdit();
 }
 
+// Sevk / iade hareketlerine siparisteki satis fiyati eklenir (h._satis: [{fiyat, doviz, pb, tip}]); stok hareketinde fiyat tutulmaz
+async function satisFiyatEkle(har) {
+  const ids = [...new Set(har.filter((h) => h.siparis_id).map((h) => h.siparis_id))];
+  if (!ids.length) return har;
+  const K = [];
+  for (let i = 0; i < ids.length; i += 150) K.push(...await api.get('siparis_kalemleri', `select=siparis_id,urun_id,birim_fiyat,doviz_fiyat,siparisler(para_birimi,fatura_tipi)&siparis_id=in.(${ids.slice(i, i + 150).join(',')})&limit=5000`).catch(() => []));
+  const M = {}; K.forEach((k) => (M[`${k.siparis_id}-${k.urun_id}`] ||= []).push(k));
+  har.forEach((h) => { const L = M[`${h.siparis_id}-${h.urun_id}`]; if (L) h._satis = [...new Map(L.map((k) => [`${k.birim_fiyat}|${k.doviz_fiyat}`, { fiyat: num(k.birim_fiyat), doviz: k.doviz_fiyat, pb: k.siparisler?.para_birimi || 'TRY', tip: k.siparisler?.fatura_tipi }])).values()]; });
+  return har;
+}
+const satisHucre = (h) => (h._satis || []).map((x) => `<div><b>${fmtTL(x.fiyat)}</b>${x.pb !== 'TRY' && x.doviz != null ? ` <span class="tiny">(${fmtPB(x.doviz, x.pb)})</span>` : ''}<div class="tiny">satış${x.tip === 'R' ? ', KDV hariç' : ''}</div></div>`).join('');
 function hareketTable(har, showUrun) {
   if (!har.length) return '<div class="empty">Hareket yok</div>';
-  return `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th>${showUrun ? '<th>Ürün</th>' : ''}<th>İşlem</th><th class="r">Miktar</th><th class="r">Birim maliyet</th><th>Belge / açıklama</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
+  return `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th>${showUrun ? '<th>Ürün</th>' : ''}<th>İşlem</th><th class="r">Miktar</th><th class="r">Fiyat / maliyet</th><th>Belge / açıklama</th>${isAdmin() ? '<th></th>' : ''}</tr></thead>
     <tbody>${har.map((h) => `<tr>
       <td class="num">${fmtD(h.tarih)}</td>
       ${showUrun ? `<td class="w"><a href="#/urun/${h.urun_id}"><b>${esc(h.urunler?.ad)}</b></a></td>` : ''}
       <td>${islemBadge(h)}${h.fatura_tipi ? ' ' + tipBadge(h.fatura_tipi) : ''}</td>
       <td class="r ${h.tur === 'Giriş' ? '' : 'pos'}"><b>${h.tur === 'Giriş' ? '+' : '−'}${fmtN(h.miktar)}</b></td>
-      <td class="r" ${h.tur === 'Giriş' ? 'data-l="Maliyet"' : ''}>${h.tur === 'Giriş'
+      <td class="r" ${h.tur === 'Giriş' ? 'data-l="Maliyet"' : h._satis ? 'data-l="Satış fiyatı"' : ''}>${h.tur === 'Giriş'
         ? (isAdmin() ? `<input class="input mal-in" data-id="${h.id}" inputmode="decimal" style="width:110px;padding:6px 8px;text-align:right;font-size:14px" placeholder="girin" value="${h.birim_maliyet !== null ? fmtN(h.birim_maliyet) : ''}">` : (h.birim_maliyet !== null ? fmtTL(h.birim_maliyet) : '–'))
-        : ''}${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_maliyet !== null ? `<div class="tiny">${fmtPB(h.doviz_maliyet, h.para_birimi)} × ${fmtN(h.kur)}</div>` : ''}</td>
+        : satisHucre(h)}${h.para_birimi && h.para_birimi !== 'TRY' && h.doviz_maliyet !== null ? `<div class="tiny">${fmtPB(h.doviz_maliyet, h.para_birimi)} × ${fmtN(h.kur)}</div>` : ''}</td>
       <td class="small w">${h.siparisler && h.siparis_id ? `<a href="#/siparis/${h.siparis_id}">Fiş ${h.siparisler.fis_no}</a> · ${h.siparisler.cari_id ? `<a href="#/cari/${h.siparisler.cari_id}">${esc(h.siparisler.cariler?.unvan || '')}</a>` : esc(h.siparisler.cariler?.unvan || '')}` : h.cin_kalemler?.cin_siparis_id ? `<a href="#/cin/${h.cin_kalemler.cin_siparis_id}">İthalat ${esc(cinNo(h.cin_kalemler.cin_siparisler?.no, h.cin_kalemler.cin_siparisler?.kod))}</a>${h.aciklama ? ' · ' + esc(h.aciklama) : ''}` : h.cari_id && h.tedarikci ? `<a href="#/cari/${h.cari_id}">${esc(h.tedarikci)}</a>${[h.belge_no, h.aciklama].filter(Boolean).map((x) => ' · ' + esc(x)).join('')}` : esc([h.tedarikci, h.belge_no, h.aciklama].filter(Boolean).join(' · ') || '')}${h.islem === 'Alış' && !h.siparis_id && !h.cin_kalem_id ? `<div><a href="#" class="h-prt tiny" data-id="${h.id}">${icon('print')} Alış fişi</a></div>` : ''}<div>${notIk('stok_hareketleri', h.id)}</div></td>
       ${isAdmin() ? `<td class="push">${!h.siparis_id && !h.cin_kalem_id ? `<button class="icon-btn h-del" data-id="${h.id}" ${h.cari_id ? `data-cari="${h.cari_id}" data-ted="${esc(h.tedarikci || '')}"` : ''} title="Sil">${icon('trash')}</button>` : ''}</td>` : ''}
     </tr>`).join('')}</tbody></table></div>`;
@@ -2438,6 +2450,7 @@ async function viewStokHareketleri() {
   topbar('Stok Hareketleri', { back: true, actions: `<button class="tb-btn" data-fn="malAlisi">${icon('inbox')}Mal alışı</button>` });
   const ui = state.ui.har ||= { f: 'Tümü', q: '' };
   const data = await api.get('stok_hareketleri', 'select=*,urunler(ad,kod),siparisler(fis_no,cari_id,cariler(unvan)),cin_kalemler(cin_siparis_id,cin_siparisler(no,kod))&order=tarih.desc,id.desc&limit=3000');
+  await satisFiyatEkle(data);
   $('#view').innerHTML = `
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" placeholder="Ürün, fiş, tedarikçi ara…" value="${esc(ui.q)}"></div></div>
     <div class="chips" id="c1">${['Tümü', 'Girişler', 'R alışlar', 'GR alışlar', 'Maliyeti eksik', 'Sevkler', 'Sayım / fire'].map((d) => `<button class="chip ${ui.f === d ? 'on' : ''}" data-f="${d}">${d}</button>`).join('')}</div>
@@ -12601,7 +12614,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.21';
+const APP_V = '4.22';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
