@@ -5,6 +5,9 @@
 //   { eylem: "kes", siparis_id: 123 }     -> siparisin faturasini keser, isbasi_faturalar'a yazar.
 //        Isbasi faturayi olusturur ama IMZALAMAZ; imza / GIB gonderimi Isbasi'nda elle yapilir (07.12.2026, INT2026000000001).
 //        Durum Isbasi'ndaki kayittan okunur: eGovernmentInvoice.isSended / description ("İMZALANDI").
+//   { eylem: "serbest_onizle" | "serbest_kes", serbest: {cari_id, belge?, aciklama?, kdv_dahil, cariye_isle, hesap_grubu?, satirlar:[{ad, miktar, birim?, fiyat, kdv}]} }
+//        -> SIPARISSIZ fatura (orn. Hepsiburada fatura talepleri: kampanya katki payi, hizmet bedeli). Alici cari kartindan;
+//        satirlar elle. Ayni belge no ile ikinci kez kesilmez. cariye_isle ise kesilince cariye "Borç kaydı" yazilir (fatura no ile).
 //   { eylem: "durum", fatura_id: 6 }      -> faturanin Isbasi'ndaki imza / GIB durumunu okuyup kayda yazar
 //   { eylem: "pdf", fatura_id: 6 }        -> GIB'e gidip imzalanmis faturanin PDF'ini Isbasi'ndan indirir, 'faturalar' deposuna yazar,
 //        30 gun gecerli imzali baglanti doner ({ ok, url, ad, eposta, telefon }). Logo destek (08.12.2026): PDF, GIB gonderimi
@@ -186,10 +189,14 @@ function jsonPdfBul(o: unknown, d = 0): { b64?: string; url?: string } | null {
   return null;
 }
 async function pdfAl(fid: number, a: Record<string, string>) {
-  const [f] = await rest(`isbasi_faturalar?select=id,siparis_id,isbasi_id,ettn,fatura_no,durum,gib_durum,pdf_yol,ortam&id=eq.${fid}`);
+  const [f] = await rest(`isbasi_faturalar?select=id,siparis_id,cari_id,isbasi_id,ettn,fatura_no,durum,gib_durum,pdf_yol,ortam&id=eq.${fid}`);
   if (!f?.isbasi_id || f.durum !== "Kesildi") return { ok: false, hata: "İşbaşı'nda oluşmuş fatura bulunamadı" };
   const ad = `Fatura-${f.fatura_no || f.isbasi_id}.pdf`;
   const iletisim = async () => {
+    if (!f.siparis_id) { // siparissiz fatura: alici cari karti
+      const [c] = f.cari_id ? await rest(`cariler?select=unvan,eposta,telefon&id=eq.${f.cari_id}`).catch(() => []) : [];
+      return { unvan: c?.unvan || "", eposta: c?.eposta || "", telefon: c?.telefon || "" };
+    }
     const [s] = await rest(`v_siparisler?select=cari_unvan,cari_id&id=eq.${f.siparis_id}`).catch(() => []);
     const [c] = s?.cari_id ? await rest(`cariler?select=eposta,telefon&id=eq.${s.cari_id}`).catch(() => []) : [];
     // site siparisinde musteri e-postasi / telefonu platform siparisindedir (faturaya giden e-posta oradan)
@@ -270,11 +277,11 @@ async function faturaEposta(fid: number, a: Record<string, string>, adresEl = ""
   await rest(`isbasi_faturalar?id=eq.${fid}`, { method: "PATCH", body: JSON.stringify({ eposta_durum: r.ok ? "Gönderildi" : "Hata", eposta_adres: adres, eposta_zaman: new Date().toISOString(), eposta_hata: r.ok ? null : r.hata }) }).catch(() => {});
   return r.ok ? { ok: true, adres } : { ok: false, hata: `E-posta gönderilemedi: ${r.hata}` };
 }
-// cron: imzalanmis ve henuz gonderilmemis (son 3 gun) canli faturalar; Brevo 'Otomatik' acik olmali
+// cron: imzalanmis ve henuz gonderilmemis (son 3 gun) canli SIPARIS faturalari (siparissiz faturalar otomatik e-postalanmaz); Brevo 'Otomatik' acik olmali
 async function otoEposta(a: Record<string, string>) {
   const b = await brevoAyar();
   if (!b.aktif || !b.key) return { ok: true, atlandi: "otomatik kapalı" };
-  const L = await rest(`isbasi_faturalar?select=id&ortam=eq.canli&durum=eq.Kesildi&eposta_durum=is.null&olusturma=gte.${new Date(Date.now() - 3 * 86400e3).toISOString()}&order=id.asc&limit=5`);
+  const L = await rest(`isbasi_faturalar?select=id&ortam=eq.canli&durum=eq.Kesildi&eposta_durum=is.null&siparis_id=not.is.null&olusturma=gte.${new Date(Date.now() - 3 * 86400e3).toISOString()}&order=id.asc&limit=5`);
   const sonuc: Record<string, unknown>[] = [];
   for (const x of L) { try { const r = await faturaEposta(x.id, a); sonuc.push({ id: x.id, ok: r.ok, ...(r.ok ? {} : { hata: (r as any).hata, bekle: (r as any).bekle }) }); } catch (e) { sonuc.push({ id: x.id, hata: String(e).slice(0, 150) }); } }
   return { ok: true, sonuc };
@@ -384,6 +391,96 @@ async function govdeHazirla(siparisId: number, a: Record<string, string>, ek: Re
   return { body, ortam, site, toplam: r2(num(s.genel_toplam)) };
 }
 
+// ---- Siparissiz (serbest) fatura ----
+// cari kartindan alici (siparis faturasindaki site disi yol ile ayni kurallar)
+function aliciCari(c: Record<string, any>) {
+  const ad = String(c?.unvan || "").trim();
+  if (!ad) throw new Error("Cari bulunamadı");
+  const vkn = String(c.vergi_no || "").replace(/\D/g, "");
+  if (!vkn) throw new Error(`${ad} carisinde vergi no / TC kimlik no yok. Cari kartına ekleyip tekrar deneyin.`);
+  if (vkn.length !== 10 && vkn.length !== 11) throw new Error(`Vergi no / TCKN hatalı: ${vkn} (VKN 10, TCKN 11 hane olmalı)`);
+  const sahis = vkn.length === 11;
+  const adres = String(c.adres || "").trim();
+  let sehir = String(c.sehir || "").trim();
+  if (!sehir) { const w = adres.split(/[\s,/]+/).filter(Boolean); sehir = w.reverse().find((x) => ilBul(x) >= 0) || ""; }
+  const il = ilBul(sehir);
+  if (il >= 0) sehir = ILLER[il];
+  if (!adres || !sehir) throw new Error(`${ad}: fatura için adres ve şehir gerekli (cari kartına ekleyin)`);
+  const ilce = String(c.ilce || "").trim() || ilceBul(adres, sehir);
+  if (kucuk(ilce) === "merkez" && BUYUKSEHIR.includes(sehir)) throw new Error(`${ad}: ${sehir} için ilçe gerekli (büyükşehirde "Merkez" ilçe yok). Cari kartındaki İlçe alanına ilçeyi yazıp tekrar deneyin.`);
+  const eposta = String(c.eposta || "").trim();
+  return { code: "", isPerson: sahis, name: ad, tcknVkn: vkn, taxOffice: String(c.vergi_dairesi || ""), country: "Türkiye", city: sehir, district: ilce,
+    postalCode: posta(adres, il), address: adres, email: eposta, emailAddress: eposta, phone: String(c.telefon || ""), ...(sahis ? bolAd(ad) : {}) };
+}
+type Serbest = { cari_id: number; belge: string; aciklama: string; kdv_dahil: boolean; cariye_isle: boolean; hesap_grubu: string; satirlar: { ad: string; miktar: number; birim: string; fiyat: number; kdv: number }[] };
+function serbestOku(x: any): Serbest {
+  if (!x || typeof x !== "object") throw new Error("Fatura bilgisi yok");
+  const cari_id = Math.round(num(x.cari_id)); if (!cari_id) throw new Error("Alıcı cari seçilmedi");
+  const satirlar = (Array.isArray(x.satirlar) ? x.satirlar : []).map((r: any) => ({
+    ad: String(r?.ad || "").trim().slice(0, 200), miktar: r4(num(r?.miktar) || 1), birim: String(r?.birim || "Adet").trim().slice(0, 20) || "Adet",
+    fiyat: r4(num(r?.fiyat)), kdv: Math.round(num(r?.kdv)) })).filter((r: any) => r.ad || r.fiyat);
+  if (!satirlar.length) throw new Error("En az bir satır girin");
+  for (const r of satirlar) {
+    if (!r.ad) throw new Error("Her satıra açıklama (hizmet / ürün adı) yazın");
+    if (!(r.fiyat > 0)) throw new Error(`${r.ad}: tutar girin`);
+    if (!(r.miktar > 0)) throw new Error(`${r.ad}: miktar hatalı`);
+    if (![0, 1, 10, 20].includes(r.kdv)) throw new Error(`${r.ad}: KDV oranı %0, %1, %10 ya da %20 olmalı`);
+  }
+  return { cari_id, belge: String(x.belge || "").trim().slice(0, 100), aciklama: String(x.aciklama || "").trim().slice(0, 500), kdv_dahil: !!x.kdv_dahil,
+    cariye_isle: x.cariye_isle !== false, hesap_grubu: x.hesap_grubu === "LAMA" ? "LAMA" : "GRADDE", satirlar };
+}
+async function serbestHazirla(x: unknown, a: Record<string, string>) {
+  const ortam = String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli";
+  const g = serbestOku(x);
+  const [c] = await rest(`cariler?select=*&id=eq.${g.cari_id}`);
+  if (!c) throw new Error("Cari bulunamadı");
+  if (g.belge) {
+    const once = await rest(`isbasi_faturalar?select=id,fatura_no&cari_id=eq.${g.cari_id}&ortam=eq.${ortam}&durum=eq.Kesildi&serbest->>belge=eq.${encodeURIComponent(g.belge)}`);
+    if (once.length) throw new Error(`${g.belge} için fatura zaten kesilmiş${once[0].fatura_no ? ` (${once[0].fatura_no})` : ""}`);
+  }
+  // birim fiyat KDV haric gider; "KDV dahil" girildiyse ayrilir
+  const salesInvoiceDetails = g.satirlar.map((r, i) => ({
+    quantity: r.miktar, price: g.kdv_dahil ? r4(r.fiyat / (1 + r.kdv / 100)) : r.fiyat, taxRate: r.kdv,
+    productDetail: { itemCode: `HZM${String(i + 1).padStart(2, "0")}`, name: r.ad, vat: r.kdv, unit: r.birim, itemType: 1 } }));
+  const toplam = r2(salesInvoiceDetails.reduce((t, d) => { const net = r2(d.quantity * d.price); return t + net + r2(net * d.taxRate / 100); }, 0));
+  const body: Record<string, unknown> = {
+    invoiceId: 0, invoiceDate: tarihSaat(new Date()), currency: "TL", exchangeRate: 1, vatIncluded: false,
+    description: [g.belge, g.aciklama].filter(Boolean).join(" · "), customer: aliciCari(c), salesInvoiceDetails };
+  return { body, ortam, g, c, toplam };
+}
+async function serbestKes(x: unknown, a: Record<string, string>, otoGib = false) {
+  const { body, ortam, g, c, toplam } = await serbestHazirla(x, a);
+  const o = await giris(a);
+  const r = await isbasi(o, "/api/v1.0/invoices/integrationInvoices", { method: "POST", body: JSON.stringify(body) });
+  const isbasiId = r.ok ? ara(r.j?.data ?? r.j, ["invoiceId", "id"]) : null;
+  const kayit: Record<string, unknown> = {
+    siparis_id: null, cari_id: g.cari_id, serbest: g, ortam, durum: r.ok ? "Kesildi" : "Hata", isbasi_id: isbasiId, tur: "Siparişsiz",
+    tutar: toplam, hata: r.ok ? null : String(r.j?.message || r.t || `HTTP ${r.status}`).slice(0, 500), istek: body, yanit: r.j ?? { ham: r.t.slice(0, 2000), status: r.status } };
+  if (r.ok && isbasiId) {
+    const d = await isbasi(o, `/api/v1.0/invoices/${encodeURIComponent(isbasiId)}`).catch(() => null);
+    if (d?.ok) {
+      kayit.fatura_no = ara(d.j?.data, ["number", "invoiceNumber", "einvoiceNumber", "documentNumber"]); kayit.ettn = ara(d.j?.data, ["guid", "uuid", "ettn"]);
+      const gd = gibDurumu(d.j?.data); kayit.gib_durum = gd.gib_durum; kayit.gib_hata = gd.gib_hata; kayit.gib_zaman = gd.gib_zaman;
+    }
+  }
+  const [yaz] = await rest("isbasi_faturalar", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(kayit) });
+  // cariye borc: faturanin KDV dahil toplami (R hesabi)
+  let cari: string | null = null;
+  if (r.ok && g.cariye_isle && toplam > 0) {
+    try {
+      const [h] = await rest("cari_hareketler", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({
+        tarih: tarihSaat(new Date()).slice(0, 10), cari_id: g.cari_id, islem: "Borç kaydı", fatura_tipi: "R", hesap_grubu: g.hesap_grubu, borc: toplam, alacak: 0,
+        para_birimi: "TRY", kur: 1, belge_no: yaz.fatura_no || g.belge || null,
+        aciklama: ["Siparişsiz fatura", yaz.fatura_no, g.belge, g.aciklama || g.satirlar.map((s) => s.ad).join(", ")].filter(Boolean).join(" · ").slice(0, 500) }) });
+      await rest(`isbasi_faturalar?id=eq.${yaz.id}`, { method: "PATCH", body: JSON.stringify({ cari_hareket_id: h.id }) });
+      cari = "işlendi";
+    } catch (err) { cari = `işlenemedi: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200); }
+  }
+  let gib: Record<string, unknown> | null = null;
+  if (r.ok && ortam === "canli" && otoGib && yaz.gib_durum !== "Gönderildi") gib = await gibGonder(yaz.id, a, null, o).catch((err) => ({ ok: false, hata: err instanceof Error ? err.message : String(err) }));
+  return { ok: r.ok, hata: kayit.hata, unvan: c.unvan, fatura: { id: yaz.id, durum: yaz.durum, fatura_no: yaz.fatura_no, ettn: yaz.ettn, hata: yaz.hata, ortam }, cari, gib };
+}
+
 async function faturaKes(siparisId: number, a: Record<string, string>, ek: Record<string, any> | null = null, otoGib = false) {
   const { body, ortam, site, toplam } = await govdeHazirla(siparisId, a, ek);
   const o = await giris(a);
@@ -477,6 +574,14 @@ Deno.serve(async (req) => {
       const r = await isbasi(o, yol, { method: metod, ...(metod === "GET" ? {} : { body: JSON.stringify(body.govde ?? {}) }), headers: { UserId: o.userId, UserEmail: o.email, UserName: o.email, DeviceType: "WEB" } });
       await rest("isbasi_faturalar", { method: "POST", body: JSON.stringify({ siparis_id: Number(body.siparis_id) || null, ortam: String(a.sunucu || TEST_SUNUCU).includes("-test.") ? "test" : "canli", durum: "Teshis", hata: `${metod} ${yol}`.slice(0, 200), istek: body.govde ?? null, yanit: { ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 3000) } }) }).catch(() => {});
       return json({ ok: r.ok, status: r.status, yanit: r.j ?? r.t.slice(0, 3000) });
+    }
+    if (body.eylem === "serbest_onizle") {
+      try { const h = await serbestHazirla(body.serbest, a); return json({ ok: true, govde: h.body, ortam: h.ortam, tur: "Siparişsiz", toplam: h.toplam }); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
+    }
+    if (body.eylem === "serbest_kes") {
+      try { return json(await serbestKes(body.serbest, a, !!e?.aktif)); }
+      catch (err) { return json({ ok: false, hata: err instanceof Error ? err.message : String(err) }); }
     }
     if (body.eylem === "kes") {
       const id = Number(body.siparis_id); if (!id) return json({ hata: "siparis_id gerekli" }, 400);
