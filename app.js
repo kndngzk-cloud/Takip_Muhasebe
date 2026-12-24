@@ -6178,7 +6178,7 @@ async function viewPaytr() {
       && (!q || norm(`${p.siparis_no || ''} ${p.kart_no || ''} ${p.kart_marka || ''} ${p.cari_unvan || ''} ${fmtN(p.islem_tutari)} ${p.islem_tutari} ${p.makbuz_no ? 'makbuz ' + p.makbuz_no : ''} ${p.durum === 'Perakende' ? 'perakende' : ''} ${p.fis_no ? 'fiş ' + p.fis_no : ''} ${p.site_siparis_no || ''} ${p.site || ''}`).includes(q)));
     const bek = data.filter((p) => p.durum === 'Bekliyor' && (!ui.hesap || p.hesap === ui.hesap));
     const net = (arr) => arr.reduce((a, p) => a + (p.islem_tipi === 'İade' ? -1 : 1) * num(p.islem_tutari), 0);
-    if (data.length) $('#sum').innerHTML = `<b style="color:var(--red)">${bek.length} eşleşmemiş</b> ödeme · ${fmtTL(net(bek))} &nbsp;·&nbsp; listede ${f.length} işlem`;
+    if (data.length) $('#sum').innerHTML = `<b style="color:var(--red)">${bek.length} eşleşmemiş</b> ödeme · ${fmtTL(net(bek))} &nbsp;·&nbsp; listede ${f.length} işlem · <b class="num" style="color:var(--text)">toplam ${fmtTL(net(f))}</b>${f.some((p) => p.islem_tipi === 'İade') ? ' <span class="muted">(iadeler düşülmüş)</span>' : ''}`;
     if (!data.length) return;
     const gr = {}; f.slice(0, 600).forEach((p) => (gr[p.islem_tarihi] ||= []).push(p));
     $('#lst').innerHTML = Object.keys(gr).length ? Object.entries(gr).map(([d, a]) => `<div class="section-title">${fmtD(d)} <span class="tiny" style="text-transform:none;letter-spacing:0">${a.length} işlem · ${fmtTL(net(a))}</span></div>
@@ -12614,7 +12614,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.22';
+const APP_V = '4.23';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
