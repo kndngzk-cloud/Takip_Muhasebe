@@ -3833,6 +3833,7 @@ const RAPORLAR = [
   ['platform', 'Platform kârlılığı', 'Hepsiburada, Trendyol, Koçtaş ve doğrudan satışın karşılaştırması'],
   ['satis', 'Satış analizi', 'Aylık satış, en çok satan ürünler, müşteriler, şehirler'],
   ['alacak', 'Alacak yaşlandırma', 'Kimden ne kadar alacak var, ne kadar süredir bekliyor'],
+  ['skor', 'Alacak skoru', 'Alacaklar ne kadar canlı: yaş, tazelik, tahsilat hızı, tutar ve gecikmeden 0-100 puan'],
   ['stok', 'Stok ve sipariş önerisi', 'Stok değeri, satış hızı, stok kaç gün yeter, ne zaman sipariş verilmeli'],
   ['tahsilat', 'Tahsilatlar', 'Aylık tahsilatlar, ödeme şekline ve kaynağa göre'],
   ['nakit', 'Nakit akışı tahmini', 'Önümüzdeki 12 hafta kasaya ne girecek, ne çıkacak'],
@@ -3873,7 +3874,7 @@ async function viewRaporlar() {
     <div class="card rk-bant" id="rk-bant"></div>
     <div class="rapor-sec" id="r-tur">${RAPORLAR.map(([k, t, d]) => `<button class="rapor-k ${ui.tur === k ? 'on' : ''}" data-k="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
     <div id="r-icerik"></div>`;
-  const ciz = () => { const el = document.createElement('div'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; $('#r-icerik').replaceChildren(el); /* her rapor kendi kutusuna yazar: raporlar arasi hizli geciste eski raporun gec gelen sonucu yenisinin ustune yazilmaz */ ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
+  const ciz = () => { const el = document.createElement('div'); el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; $('#r-icerik').replaceChildren(el); /* her rapor kendi kutusuna yazar: raporlar arasi hizli geciste eski raporun gec gelen sonucu yenisinin ustune yazilmaz */ ({ grafik: raporGrafik, kar: raporKar, platform: raporPlatform, satis: raporSatis, alacak: raporAlacak, skor: raporSkor, stok: raporStok, tahsilat: raporTahsilat, nakit: raporNakit, sermaye: raporSermaye })[ui.tur](el, ui).catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }); };
   $('#r-tur').onclick = (e) => { const b = e.target.closest('.rapor-k'); if (!b) return; ui.tur = b.dataset.k; $$('#r-tur .rapor-k').forEach((x) => x.classList.toggle('on', x === b)); ciz(); };
   usdIzle($('#r-icerik'));
   raporKurBandi($('#rk-bant'), ciz).catch(() => {});
@@ -4094,6 +4095,85 @@ async function raporAlacak(el) {
     </div>
     ${rTablo('', ['Cari', 'Bakiye', ...D, 'En eski açık borç'], satir.map((s) => [`<a href="#/cari/${s.c.id}"><b>${esc(s.c.unvan)}</b></a> <span class="tiny">${esc([s.c.tip, s.c.sehir].filter(Boolean).join(' · '))}</span>`, `<b>${fmtTL(s.c.bakiye)}</b>${Math.abs(num(s.c.bakiye_lama)) > 0.005 ? `<div class="tiny">GRADDE ${fmtTL(s.c.bakiye_gradde)} · LAMA ${fmtTL(s.c.bakiye_lama)}</div>` : ''}`, ...s.kova.map((v, i) => (v > 0.005 ? `<span style="${i === 3 ? 'color:var(--red);font-weight:700' : i ? 'color:var(--orange)' : ''}">${fmtTL(v)}</span>` : '–')), s.enEski ? fmtD(s.enEski) : '–']),
       ['Toplam', fmtTL(top), ...T.map(fmtTL), ''], 'Açılış bakiyeleri, açılış tarihinden itibaren yaşlandırılır.')}`;
+}
+
+/* ---- Alacak canlilik skoru (0-100) ----
+   Musteri (toptan) carilerinin acik alacaklari FIFO ile yaslandirilir (tahsilat en eski borctan duser).
+   5 degisken: ortalama yas %25, tazelik (0-30 gun payi) %20, tahsilat hizi (30 gun tahsilat / 30 gun onceki alacak) %25,
+   tutar (alacak kac aylik satisa esit, son 90 gun ortalamasi) %15, gecikme (61-90 ve 90+ payi) %15.
+   Gecmis gunler ayni hareketlerden geriye donuk hesaplanir (sevk bekleyenler bakiyeye girmez). */
+const SKOR_AGIRLIK = { yas: 0.25, taze: 0.2, tah: 0.25, tutar: 0.15, gec: 0.15 };
+const skKis = (x) => Math.max(0, Math.min(1, x));
+function skorAnlik(rows, D) {
+  const d30 = gunEksi(30, D), d90 = gunEksi(90, D), Dt = new Date(D + 'T12:00:00Z');
+  const by = new Map();
+  for (const h of rows) { if (h.tarih > D) continue; let a = by.get(h.k); if (!a) by.set(h.k, (a = [])); a.push(h); }
+  const per = new Map(); const T = { A: 0, yasT: 0, taze: 0, g6190: 0, g90: 0, sat30: 0, sat90: 0, tah30: 0 };
+  for (const [k, hs] of by) {
+    const o = { A: 0, yasT: 0, taze: 0, g6190: 0, g90: 0, sat30: 0, sat90: 0, tah30: 0 };
+    let odeme = 0, bor = 0;
+    for (const h of hs) { odeme += h.a; bor += h.b; if (h.islem === 'Satış' && h.tarih > d90) { o.sat90 += h.b; if (h.tarih > d30) o.sat30 += h.b; } if (h.islem === 'Tahsilat' && h.tarih > d30) o.tah30 += h.a; }
+    if (bor - odeme > 0.005) for (const h of hs) {
+      let b = h.b; if (b <= 0) continue; const dd = Math.min(b, odeme); b -= dd; odeme -= dd; if (b <= 0.005) continue;
+      const gun = Math.max(0, Math.floor((Dt - new Date(h.tarih + 'T12:00:00Z')) / 86400000));
+      o.A += b; o.yasT += b * gun; if (gun <= 30) o.taze += b; else if (gun > 90) o.g90 += b; else if (gun > 60) o.g6190 += b;
+    }
+    per.set(k, o); for (const x in T) T[x] += o[x];
+  }
+  return { T, per };
+}
+function skorPuan(o, A0) {
+  if (!(o.A > 0.005)) return null;
+  const yas = o.yasT / o.A, taze = o.taze / o.A, baz = A0 > 0.005 ? A0 : o.A, hiz = o.tah30 / baz, aylik = o.sat90 / 3, oran = aylik > 0 ? o.A / aylik : 9, gec = (o.g6190 + 2 * o.g90) / o.A;
+  const p = { yas: skKis((90 - yas) / 75) * 100, taze: skKis(taze / 0.5) * 100, tah: skKis(hiz / 0.5) * 100, tutar: skKis((4 - oran) / 3) * 100, gec: skKis(1 - 2 * gec) * 100 };
+  return { p, skor: Object.keys(SKOR_AGIRLIK).reduce((t, k) => t + p[k] * SKOR_AGIRLIK[k], 0), yas, taze, hiz, oran, gec };
+}
+async function raporSkor(el, ui) {
+  ui.skGrp ||= 'Tümü';
+  const [cariler, har] = await Promise.all([cache.cariler(), api.get('v_cari_ekstre', 'select=id,cari_id,tarih,islem,borc,alacak,sevk_bekliyor,hesap_grubu&order=tarih.asc,id.asc&limit=50000')]);
+  const CM = new Map(cariler.map((c) => [c.id, c]));
+  const musteri = (c) => c && !/perakende|tedarik/i.test(String(c.tip || ''));
+  const ciz = () => {
+    const g = ui.skGrp;
+    const rows = har.filter((h) => !h.sevk_bekliyor && musteri(CM.get(h.cari_id)) && (g === 'Tümü' || (h.hesap_grubu || 'GRADDE') === g))
+      .map((h) => ({ k: h.cari_id, tarih: h.tarih, islem: h.islem, b: num(h.borc), a: num(h.alacak) }));
+    if (!rows.length) { el.innerHTML = '<div class="card empty">Hesaplanacak müşteri hareketi yok.</div>'; return; }
+    const memo = new Map(), an = (D) => { if (!memo.has(D)) memo.set(D, skorAnlik(rows, D)); return memo.get(D); };
+    const puanG = (D) => { const s = an(D), s0 = an(gunEksi(30, D)); return skorPuan(s.T, s0.T.A); };
+    const bugun = today(), ilk = gunEksi(-30, rows[0].tarih), ls = [];
+    for (let D = ilk > bugun ? bugun : ilk; D <= bugun; D = gunEksi(-1, D)) { const p = puanG(D); if (p) ls.push({ t: D, v: Math.round(p.skor * 10) / 10 }); }
+    const P = puanG(bugun), S = an(bugun), S0 = an(gunEksi(30, bugun));
+    if (!P) { el.innerHTML = `${ust()}<div class="card empty">Şu an açık müşteri alacağı yok.</div>`; bagla(); return; }
+    const once = (n) => ls.find((x) => x.t === gunEksi(n, bugun))?.v;
+    const renk = (v) => (v >= 70 ? 'green' : v >= 50 ? 'orange' : 'red');
+    const fark = (n) => { const o = once(n); return o == null ? '' : `${n} gün önce ${fmtN(Math.round(o))} ${degRozet(P.skor - o).replace('%', '')}`; };
+    const pt = (k) => `<b>${fmtN(Math.round(P.p[k]))}</b> puan · ağırlık %${SKOR_AGIRLIK[k] * 100}`;
+    const lst = [...S.per].filter(([, o]) => o.A > 0.005).map(([k, o]) => ({ c: CM.get(k), o, p: skorPuan(o, S0.per.get(k)?.A || 0) })).sort((a, b) => b.o.A - a.o.A);
+    const pr = (v) => `<b style="color:var(--${renk(v)})">${fmtN(Math.round(v))}</b>`;
+    el.innerHTML = `${ust()}
+      <div class="kpis">
+        ${kpi('Alacak canlılık skoru', `<span style="color:var(--${renk(P.skor)})">${fmtN(Math.round(P.skor))}</span> <span class="tiny">/ 100</span>`, [fark(7), fark(30)].filter(Boolean).join('<br>'), renk(P.skor))}
+        ${kpi('Toplam alacak', fmtTL(S.T.A), `${lst.length} müşteri · 30 gün önce ${fmtTL(S0.T.A)}`)}
+      </div>
+      <div class="kpis">
+        ${kpi('Ortalama yaş', `${fmtN(Math.round(P.yas))} gün`, pt('yas'))}
+        ${kpi('Tazelik', yuzde(S.T.taze, S.T.A), `son 30 günün satışından · ${pt('taze')}`)}
+        ${kpi('Tahsilat hızı', fmtN(Math.round(P.hiz * 1000) / 10) + '%', `30 günde ${fmtTL(S.T.tah30)} · ${pt('tah')}`)}
+        ${kpi('Tutar', `${fmtN(Math.round(P.oran * 10) / 10)} aylık satış`, `aylık ort. satış ${fmtTL(S.T.sat90 / 3)} · ${pt('tutar')}`)}
+        ${kpi('Gecikme', yuzde(S.T.g6190 + S.T.g90, S.T.A), `61-90 gün ${fmtTL(S.T.g6190)} · 90+ ${fmtTL(S.T.g90)} · ${pt('gec')}`)}
+      </div>
+      <div class="card"><h2 style="margin-bottom:6px">Skorun günlük değişimi</h2><div id="sk-graf"></div></div>
+      ${rTablo('Müşteri bazında', ['Cari', 'Alacak', 'Ort. yaş', 'Son 30 gün tahsilat', 'Son 30 gün satış', 'Skor'], lst.map((x) => [
+        `<a href="#/cari/${x.c?.id}"><b>${esc(x.c?.unvan || '')}</b></a>`, fmtTL(x.o.A), `${fmtN(Math.round(x.p.yas))} gün`, fmtTL(x.o.tah30), fmtTL(x.o.sat30), pr(x.p.skor)]),
+        ['Toplam', fmtTL(S.T.A), `${fmtN(Math.round(P.yas))} gün`, fmtTL(S.T.tah30), fmtTL(S.T.sat30), pr(P.skor)],
+        'Puanlar: yaş 15 gün ve altı 100, 90 gün ve üstü 0 · tazelik: alacağın %50’si son 30 günden ise 100 · tahsilat hızı: 30 günde dönem başı alacağın %50’si tahsil edildiyse 100 · tutar: alacak 1 aylık satış ve altı 100, 4 aylık satış ve üstü 0 · gecikme: 61-90 günlük alacak payı 1, 90+ payı 2 kat sayılır, %50’de 0. Perakende müşteriler ve sevk bekleyen siparişler dahil değildir.')}`;
+    bagla();
+    kurGrafik(el.querySelector('#sk-graf'), ls, (v) => fmtN(Math.round(v)), false);
+  };
+  const ust = () => `<div class="card"><h2>Alacak canlılık skoru</h2><p class="small muted" style="margin:0 0 8px">Müşteri alacaklarının ne kadar “canlı” olduğunu 0-100 arası puanlar. Eski alacak tahsil edilip yerine yeni satış geldikçe skor artar; alacak tahsil edilmeden yaşlandıkça düşer.</p>
+    <div class="seg" id="sk-g">${['Tümü', ...GRUPLAR].map((x) => `<button type="button" data-v="${x}" class="${ui.skGrp === x ? 'on' : ''}">${x === 'Tümü' ? 'GRADDE + LAMA' : x}</button>`).join('')}</div></div>`;
+  const bagla = () => { const sg = el.querySelector('#sk-g'); if (sg) sg.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ui.skGrp = b.dataset.v; ciz(); }; };
+  ciz();
 }
 
 /* ---- 5) Stok ve siparis onerisi ---- */
@@ -12614,7 +12694,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.23';
+const APP_V = '4.24';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
