@@ -4128,20 +4128,27 @@ function skorPuan(o, A0) {
   const p = { yas: skKis((90 - yas) / 75) * 100, taze: skKis(taze / 0.5) * 100, tah: skKis(hiz / 0.5) * 100, tutar: skKis((4 - oran) / 3) * 100, gec: skKis(1 - 2 * gec) * 100 };
   return { p, skor: Object.keys(SKOR_AGIRLIK).reduce((t, k) => t + p[k] * SKOR_AGIRLIK[k], 0), yas, taze, hiz, oran, gec };
 }
+async function skorVeriAl() {
+  const [cariler, har] = await Promise.all([cache.cariler(), api.get('v_cari_ekstre', 'select=id,cari_id,tarih,islem,borc,alacak,sevk_bekliyor,hesap_grubu&order=tarih.asc,id.asc&limit=50000')]);
+  return { CM: new Map(cariler.map((c) => [c.id, c])), har };
+}
+/* gruba gore gunluk skor serisi: ls [{t, v, P}] (ilk hareketten 30 gun sonra baslar) */
+function skorSerisi(V, g) {
+  const musteri = (c) => c && !/perakende|tedarik/i.test(String(c.tip || ''));
+  const rows = V.har.filter((h) => !h.sevk_bekliyor && musteri(V.CM.get(h.cari_id)) && (g === 'Tümü' || (h.hesap_grubu || 'GRADDE') === g))
+    .map((h) => ({ k: h.cari_id, tarih: h.tarih, islem: h.islem, b: num(h.borc), a: num(h.alacak) }));
+  const memo = new Map(), an = (D) => { if (!memo.has(D)) memo.set(D, skorAnlik(rows, D)); return memo.get(D); };
+  const puanG = (D) => { const s = an(D), s0 = an(gunEksi(30, D)); return skorPuan(s.T, s0.T.A); };
+  const ls = [];
+  if (rows.length) { const bugun = today(), ilk = gunEksi(-30, rows[0].tarih); for (let D = ilk > bugun ? bugun : ilk; D <= bugun; D = gunEksi(-1, D)) { const P = puanG(D); if (P) ls.push({ t: D, v: Math.round(P.skor * 10) / 10, P }); } }
+  return { rows, an, puanG, ls };
+}
 async function raporSkor(el, ui) {
   ui.skGrp ||= 'Tümü';
-  const [cariler, har] = await Promise.all([cache.cariler(), api.get('v_cari_ekstre', 'select=id,cari_id,tarih,islem,borc,alacak,sevk_bekliyor,hesap_grubu&order=tarih.asc,id.asc&limit=50000')]);
-  const CM = new Map(cariler.map((c) => [c.id, c]));
-  const musteri = (c) => c && !/perakende|tedarik/i.test(String(c.tip || ''));
+  const V = await skorVeriAl(), CM = V.CM;
   const ciz = () => {
-    const g = ui.skGrp;
-    const rows = har.filter((h) => !h.sevk_bekliyor && musteri(CM.get(h.cari_id)) && (g === 'Tümü' || (h.hesap_grubu || 'GRADDE') === g))
-      .map((h) => ({ k: h.cari_id, tarih: h.tarih, islem: h.islem, b: num(h.borc), a: num(h.alacak) }));
-    if (!rows.length) { el.innerHTML = '<div class="card empty">Hesaplanacak müşteri hareketi yok.</div>'; return; }
-    const memo = new Map(), an = (D) => { if (!memo.has(D)) memo.set(D, skorAnlik(rows, D)); return memo.get(D); };
-    const puanG = (D) => { const s = an(D), s0 = an(gunEksi(30, D)); return skorPuan(s.T, s0.T.A); };
-    const bugun = today(), ilk = gunEksi(-30, rows[0].tarih), ls = [];
-    for (let D = ilk > bugun ? bugun : ilk; D <= bugun; D = gunEksi(-1, D)) { const p = puanG(D); if (p) ls.push({ t: D, v: Math.round(p.skor * 10) / 10 }); }
+    const { rows, an, puanG, ls } = skorSerisi(V, ui.skGrp), bugun = today();
+    if (!rows.length) { el.innerHTML = `${ust()}<div class="card empty">Hesaplanacak müşteri hareketi yok.</div>`; bagla(); return; }
     const P = puanG(bugun), S = an(bugun), S0 = an(gunEksi(30, bugun));
     if (!P) { el.innerHTML = `${ust()}<div class="card empty">Şu an açık müşteri alacağı yok.</div>`; bagla(); return; }
     const once = (n) => ls.find((x) => x.t === gunEksi(n, bugun))?.v;
@@ -12553,6 +12560,68 @@ function rgCiz(kap, aylar, seriler, tur, birim, renk) {
   svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') gizle(); });
 }
 
+/* Grafikler ekrani: alacak skorunun ve 5 degiskeninin gunluk degisimi (cok cizgili) */
+const SKOR_SERI = [['skor', 'Toplam skor', 'var(--accent)'], ['yas', 'Ortalama yaş', 'var(--purple)'], ['taze', 'Tazelik', 'var(--green)'], ['tah', 'Tahsilat hızı', '#0d9488'], ['tutar', 'Tutar', 'var(--orange)'], ['gec', 'Gecikme', 'var(--red)']];
+async function rgSkorKart(kap) {
+  if (!kap) return;
+  const ui = state.ui.rgSkor ||= { grp: 'Tümü', gun: 90, acik: ['skor'] };
+  kap.innerHTML = '<div class="card"><div class="loading"><div class="spinner"></div>Alacak skoru hesaplanıyor…</div></div>';
+  let V; try { V = await skorVeriAl(); } catch (e) { kap.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  const seriMemo = {};
+  const ciz = () => {
+    if (!kap.isConnected) return;
+    const sr = seriMemo[ui.grp] ||= skorSerisi(V, ui.grp);
+    const bas = ui.gun ? gunEksi(ui.gun) : '0000', ls = sr.ls.filter((x) => x.t >= bas);
+    const deger = (x, k) => (k === 'skor' ? x.P.skor : x.P.p[k]);
+    const son = ls[ls.length - 1], ilk = ls[0];
+    kap.innerHTML = `<div class="card">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <h2 style="margin:0">Alacak skoru · günlük <span class="tiny" style="font-weight:500;text-transform:none;letter-spacing:0">· 0-100 puan</span></h2>
+        <a class="tiny" href="#/raporlar" id="rgs-detay">Ayrıntılı rapor →</a>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <div class="seg" id="rgs-g">${['Tümü', ...GRUPLAR].map((x) => `<button type="button" data-v="${x}" class="${ui.grp === x ? 'on' : ''}">${x === 'Tümü' ? 'GRADDE + LAMA' : x}</button>`).join('')}</div>
+        <div class="seg" id="rgs-d">${[[30, '30 gün'], [90, '90 gün'], [180, '6 ay'], [0, 'Tümü']].map(([k, t]) => `<button type="button" data-v="${k}" class="${ui.gun === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      </div>
+      <div class="rg-lejant" id="rgs-l">${SKOR_SERI.map(([k, t, r]) => `<button class="${ui.acik.includes(k) ? '' : 'kapali'}" data-s="${k}" title="Göster / gizle"><i style="background:${r}"></i><span>${t}</span>${son ? `<small>${fmtN(Math.round(deger(son, k)))}</small>` : ''}</button>`).join('')}</div>
+      <div id="rgs-graf" style="position:relative"></div>
+      <p class="tiny" style="margin:6px 2px 0">${son && ilk ? `${fmtD(ilk.t)}: <b>${fmtN(Math.round(ilk.P.skor))}</b> → ${fmtD(son.t)}: <b>${fmtN(Math.round(son.P.skor))}</b> · ` : ''}Değişkenleri açıp kapatarak skoru neyin oynattığını görebilirsiniz. Güne dokunun: o günün puanları görünür.</p>
+    </div>`;
+    kap.querySelector('#rgs-g').onclick = (e) => { const b = e.target.closest('button'); if (b) { ui.grp = b.dataset.v; ciz(); } };
+    kap.querySelector('#rgs-d').onclick = (e) => { const b = e.target.closest('button'); if (b) { ui.gun = +b.dataset.v; ciz(); } };
+    kap.querySelector('#rgs-l').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s; ui.acik = ui.acik.includes(k) ? ui.acik.filter((x) => x !== k) : [...ui.acik, k]; if (!ui.acik.length) ui.acik = ['skor']; ciz(); };
+    kap.querySelector('#rgs-detay').onclick = (e) => { const b = document.querySelector('.rapor-k[data-k="skor"]'); if (b) { e.preventDefault(); b.click(); window.scrollTo(0, 0); } };
+    const g = kap.querySelector('#rgs-graf');
+    if (!ls.length) { g.innerHTML = '<div class="empty">Bu dönem için skor yok.</div>'; return; }
+    const ser = SKOR_SERI.filter(([k]) => ui.acik.includes(k));
+    const W = Math.max(300, g.clientWidth || 600), H = 260, M = { s: 34, sg: 10, u: 10, a: 26 }, pw = W - M.s - M.sg, ph = H - M.u - M.a;
+    const X = (i) => M.s + (ls.length === 1 ? pw / 2 : (i / (ls.length - 1)) * pw), Y = (v) => M.u + ph - (v / 100) * ph;
+    let s = '';
+    [0, 25, 50, 75, 100].forEach((v) => { s += `<line x1="${M.s}" x2="${W - M.sg}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${M.s - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">${v}</text>`; });
+    const her = Math.max(1, Math.ceil(ls.length / 6));
+    ls.forEach((x, i) => { if (i % her === 0 || i === ls.length - 1) s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-3)">${fmtD(x.t).slice(0, 5)}</text>`; });
+    ser.forEach(([k, , r]) => { s += `<path d="${ls.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(deger(x, k)).toFixed(1)}`).join('')}" fill="none" stroke="${r}" stroke-width="${k === 'skor' ? 2.8 : 1.6}" stroke-linejoin="round"${k === 'skor' ? '' : ' opacity=".9"'}/>`; });
+    s += `<line id="rgs-im" x1="0" x2="0" y1="${M.u}" y2="${M.u + ph}" stroke="var(--text-3)" stroke-dasharray="3 3" visibility="hidden"/><g id="rgs-n"></g><rect id="rgs-a" x="${M.s}" y="${M.u}" width="${pw}" height="${ph}" fill="transparent"/>`;
+    g.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block;max-width:100%;touch-action:pan-y" role="img" aria-label="Alacak skoru günlük grafik">${s}</svg><div class="rg-ipucu" id="rgs-ip" hidden></div>`;
+    const svg = g.querySelector('svg'), im = g.querySelector('#rgs-im'), nk = g.querySelector('#rgs-n'), ip = g.querySelector('#rgs-ip');
+    const goster = (e) => {
+      const rc = svg.getBoundingClientRect(), x = ((e.clientX - rc.left) / rc.width) * W;
+      let i = 0, en = Infinity; ls.forEach((_, j) => { const d = Math.abs(X(j) - x); if (d < en) { en = d; i = j; } });
+      im.setAttribute('x1', X(i)); im.setAttribute('x2', X(i)); im.setAttribute('visibility', 'visible');
+      nk.innerHTML = ser.map(([k, , r]) => `<circle cx="${X(i)}" cy="${Y(deger(ls[i], k))}" r="4" fill="${r}" stroke="var(--surface)" stroke-width="2"/>`).join('');
+      ip.innerHTML = `<b>${fmtD(ls[i].t)}</b>${SKOR_SERI.map(([k, t, r]) => `<div><i style="background:${r}"></i><span>${t}</span><b>${fmtN(Math.round(deger(ls[i], k)))}</b></div>`).join('')}<div class="tiny">Alacak ${fmtTL(sr.an(ls[i].t).T.A)}</div>`;
+      ip.hidden = false;
+      const kr = g.getBoundingClientRect(), iw = ip.offsetWidth, ih = ip.offsetHeight;
+      let lx = e.clientX - kr.left + 14; if (lx + iw > kr.width) lx = e.clientX - kr.left - iw - 14; if (lx < 0) lx = Math.max(0, (kr.width - iw) / 2);
+      ip.style.left = `${lx}px`; ip.style.top = `${Math.max(0, Math.min(e.clientY - kr.top - ih / 2, H - ih))}px`;
+    };
+    const rect = g.querySelector('#rgs-a');
+    rect.addEventListener('pointermove', goster); rect.addEventListener('pointerdown', goster);
+    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { im.setAttribute('visibility', 'hidden'); nk.innerHTML = ''; ip.hidden = true; } });
+  };
+  ciz();
+}
+
 async function raporGrafik(el) {
   let kayitli = {}; try { kayitli = JSON.parse(localStorage.getItem('rg_ayar') || '{}'); } catch { kayitli = {}; }
   const ui = state.ui.rgrafik ||= { veri: 'satis', olcu: 'top', kir: 'cari', tur: 'yigin', mod: 'en', n: 8, donem: 'tum', secili: [], gizli: [], ara: '', ...kayitli };
@@ -12575,7 +12644,9 @@ async function raporGrafik(el) {
       </div>
       <p class="tiny" id="rg-acik" style="margin:8px 0 0"></p>
     </div>
-    <div id="rg-out"><div class="loading"><div class="spinner"></div></div></div>`;
+    <div id="rg-out"><div class="loading"><div class="spinner"></div></div></div>
+    <div id="rg-skor"></div>`;
+  rgSkorKart(el.querySelector('#rg-skor'));
   let satirlar = [], son = null;
   const secenekleriYaz = () => {
     const v = RG_VERI[ui.veri];
@@ -12694,7 +12765,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.24';
+const APP_V = '4.25';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
