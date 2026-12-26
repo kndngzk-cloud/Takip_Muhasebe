@@ -886,8 +886,10 @@ async function viewHome() {
     api.get('v_platform_siparisler', `select=*&or=(durum.in.(${encodeURIComponent('Bekliyor,Onay bekliyor,Eşleşmedi,Hata')}),iade_durum.eq.${encodeURIComponent('Talep bekliyor')},and(iade_durum.eq.${encodeURIComponent('İade talebi')},iade_teslim.is.null),and(hata.not.is.null,iade_islendi.is.true,iade_durum.eq.${encodeURIComponent('Kabul edildi')}))&order=tarih.asc&limit=30`).catch(() => [])
   ]);
   const eksi = urun.filter((u) => u.aktif && u.stok_takibi !== false && (num(u.sevk_sonrasi_stok) < 0 || num(u.real_stok) < 0));
-  const bekSt = bek.filter((s) => !yoldaMi(s)), bekYl = bek.filter(yoldaMi);
-  const bekTop = (a) => fmtTL(a.reduce((t, s) => t + num(s.genel_toplam), 0));
+  const bekYl = bek.filter(yoldaMi), kis = await cinDisiSiparisler(bekYl).catch(() => ({}));
+  // ithalata bagli ama ithalatta olmayan urunu de olan siparisler stoktan listesinde de gorunur (o urunler depodan gidecek)
+  const bekSt = [...bek.filter((s) => !yoldaMi(s)), ...bekYl.filter((s) => kis[s.id]).map((s) => ({ ...s, _kismi: kis[s.id] }))];
+  const bekTop = (a) => fmtTL(a.reduce((t, s) => t + (s._kismi ? s._kismi.tutar : num(s.genel_toplam)), 0));
   const alacak10 = alacakli.filter((c) => num(c.bakiye) > 0.005).sort((a, b) => num(b.bakiye) - num(a.bakiye)).slice(0, 10);
   $('#view').innerHTML = `
     <a class="kur-kose" id="h-kur" href="#/raporlar" title="TCMB döviz kurları · dokunun: değişim ve grafik"></a>
@@ -976,8 +978,8 @@ const odemeBekler = (s) => s.perakende_odeme === 'Linkle' && s.durum !== 'İptal
 function siparisRow(s, sevkBtn = false, ozet = false) {
   return `<div class="row" data-go="#/siparis/${s.id}">
     <div class="main-col"><div class="t">${esc(s.cari_unvan)}${ozet && s.urun_ozet && s.cari_tip !== 'Perakende' ? ` <span class="sp-ozet sp-ozet-tam">${esc(s.urun_ozet)}</span>` : ''}${s.cari_tip === 'Perakende' && (s.urun_ozet || s.platform) ? ` <span class="sp-ozet">${s.platform ? `<b style="color:${PL_RENK[s.platform] || 'inherit'}">${esc(s.platform)}</b>${s.urun_ozet ? ' · ' : ''}` : ''}${esc(s.urun_ozet || '')}</span>` : ''}</div>
-      <div class="st"><span class="num">Fiş ${s.fis_no}</span>· ${fmtD(s.tarih)} ${tipBadge(s.fatura_tipi)} ${durumBadge(s.durum)}${odemeBekler(s) ? ' <span class="badge b-red">Ödeme bekleniyor</span>' : ''}${s.durum === 'Beklemede' ? sonKargoBadge(s.son_kargo) : ''}${s.cin_no ? ` <span class="badge b-blue">${cinNo(s.cin_no, s.cin_kod)}${s.cin_durum !== 'Teslim Alındı' ? ' · yolda' : ''}</span>` : ''} ${s.gonderim_sekli ? `<span class="tiny">${esc(s.gonderim_sekli)}</span>` : ''}</div>${notSatir('siparisler', s.id)}</div>
-    <div class="end"><div class="amt">${fmtTL(s.genel_toplam)}</div>
+      <div class="st"><span class="num">Fiş ${s.fis_no}</span>· ${fmtD(s.tarih)} ${tipBadge(s.fatura_tipi)} ${durumBadge(s.durum)}${odemeBekler(s) ? ' <span class="badge b-red">Ödeme bekleniyor</span>' : ''}${s.durum === 'Beklemede' ? sonKargoBadge(s.son_kargo) : ''}${s.cin_no ? ` <span class="badge b-blue">${cinNo(s.cin_no, s.cin_kod)}${s.cin_durum !== 'Teslim Alındı' ? ' · yolda' : ''}</span>` : ''} ${s.gonderim_sekli ? `<span class="tiny">${esc(s.gonderim_sekli)}</span>` : ''}</div>${s._kismi ? `<div class="tiny" style="color:var(--orange);font-weight:600;margin-top:2px">Stoktan verilecek (ithalatta yok): ${esc(s._kismi.ad)}</div>` : ''}${notSatir('siparisler', s.id)}</div>
+    <div class="end"><div class="amt">${fmtTL(s._kismi ? s._kismi.tutar : s.genel_toplam)}</div>${s._kismi ? `<div class="tiny">fiş toplamı ${fmtTL(s.genel_toplam)}</div>` : ''}
       ${sevkBtn && s.durum === 'Beklemede' ? `<button class="btn sm green" style="margin-top:6px" data-sevk="${s.id}" data-fis="${s.fis_no}">${icon('truck')}Sevk et</button>` : ''}</div>
   </div>`;
 }
@@ -7381,6 +7383,25 @@ async function viewCinDetay(id) {
 }
 
 /* Ithalata bagli sipariste ithalatta olmayan urun: uyari (o urun stoktan ya da baska yerden verilecekse sorun yok) */
+/* Ithalata bagli bekleyen siparislerde ithalatta olmayan kalemler: { siparis_id: { ad: 'Urun x 10, ...', tutar (KDV dahil pay) } } */
+async function cinDisiSiparisler(sip) {
+  const ids = sip.map((s) => s.id), cins = [...new Set(sip.map((s) => s.cin_siparis_id).filter(Boolean))];
+  if (!ids.length) return {};
+  const [kal, ck] = await Promise.all([
+    api.get('siparis_kalemleri', `select=siparis_id,urun_id,miktar,birim_fiyat,urunler(ad,birim)&siparis_id=in.(${ids.join(',')})&limit=5000`),
+    api.get('cin_kalemler', `select=cin_siparis_id,urun_id,dahil_urun_ids&cin_siparis_id=in.(${cins.join(',')})&limit=5000`)
+  ]);
+  const VAR = {}; ck.forEach((x) => { const v = (VAR[x.cin_siparis_id] ||= new Set()); v.add(x.urun_id); (x.dahil_urun_ids || []).forEach((d) => v.add(d)); });
+  const out = {};
+  for (const s of sip) {
+    const v = VAR[s.cin_siparis_id] || new Set(), d = kal.filter((k) => k.siparis_id === s.id && !v.has(k.urun_id));
+    if (!d.length) continue;
+    const ara = d.reduce((t, k) => t + num(k.miktar) * num(k.birim_fiyat), 0), oran = num(s.ara_toplam) > 0 ? num(s.genel_toplam) / num(s.ara_toplam) : 1;
+    out[s.id] = { ad: d.map((k) => `${k.urunler?.ad || '#' + k.urun_id} × ${fmtN(num(k.miktar))}`).join(', '), tutar: Math.min(num(s.genel_toplam), ara * oran) };
+  }
+  return out;
+}
+
 async function cinDisiUrunler(cinId, kalemler) {
   const k = await api.get('cin_kalemler', `select=urun_id,dahil_urun_ids&cin_siparis_id=eq.${cinId}`);
   const var_ = new Set(); k.forEach((x) => { var_.add(x.urun_id); (x.dahil_urun_ids || []).forEach((d) => var_.add(d)); });
@@ -12765,7 +12786,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.27';
+const APP_V = '4.28';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
