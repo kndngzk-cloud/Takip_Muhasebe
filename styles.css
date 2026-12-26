@@ -1333,8 +1333,9 @@ html[data-gorunum="dolgun"] :is(.card, .list, .kpi) { border-bottom-width: 3px; 
 .kg-ozet p { flex: 1 1 260px; margin: 0; }
 tr.kg-sec td { background: var(--accent-soft); }
 /* Notlar fosforlu kalem gibi: sari zemin, koyu yazi (acik ve koyu temada ayni) */
-.not-satir, html.koyu .not-satir, .row .ar-not { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; background: #ffee32; color: #1d1a00 !important; font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-top: 5px; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
+.not-satir, html.koyu .not-satir, .row .ar-not { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; background: rgba(255, 230, 50, .38); color: var(--text) !important; box-shadow: inset 0 0 0 1px rgba(255, 220, 40, .55); font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-top: 5px; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 .row .ar-not { display: inline-block; background: #ff5ec8; color: #2b0020 !important; }
 .not-satir svg { margin-top: 0; }
 .row .ar-not, .not-satir span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
 .row .ar-not { width: fit-content; }
+html.koyu .not-satir { background: rgba(255, 228, 60, .34); color: #fff8d0 !important; }
