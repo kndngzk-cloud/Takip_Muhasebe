@@ -3932,7 +3932,7 @@ async function satisGiderleri(sipIds, bas, bit) {
   const kartSip = {}; kart.forEach((x) => { if (x.siparis_id) kartSip[x.siparis_id] = (kartSip[x.siparis_id] || 0) + num(x.bize_kalan); });
   return { kanal, pzKom, pzKargo, kart, kartKaynak, kartBize, kartKes, kartSip, toplam: pzKom + pzKargo + kartBize };
 }
-function satisGiderKart(sg, brutKar, kdv, notu = '') {
+function satisGiderKart(sg, brutKar, kdv, notu = '', satis = 0) {
   const h = (v) => v / (1 + kdv), netKar = brutKar - h(sg.toplam);
   const sat = (ad, v, alt) => `<tr><td><b>${ad}</b>${alt ? `<div class="tiny">${alt}</div>` : ''}</td><td class="r" style="color:${v < -0.5 ? 'var(--red)' : 'inherit'}"><b>${v < -0.5 ? '−' : ''}${fmtTL(Math.abs(v))}</b></td></tr>`;
   const kk = Object.entries(sg.kartKaynak).map(([k, v]) => `${esc(k)} ${fmtTL(h(v.bize))}`).join(' · ');
@@ -3942,7 +3942,8 @@ function satisGiderKart(sg, brutKar, kdv, notu = '') {
       ${sat('Pazaryeri komisyonları', -h(sg.pzKom), Object.entries(sg.kanal).filter(([, k]) => k.kom).map(([p, k]) => `${esc(p)} ${fmtTL(h(k.kom))}`).join(' · ') || 'bu dönemde yok')}
       ${sat('Kargo kesintileri', -h(sg.pzKargo), 'pazaryerinin hakedişten düştüğü kargo (kesinleşmemişse tahmin)')}
       ${sat('Kart / PayTR komisyonu', -h(sg.kartBize), `sadece bize kalan kısım: PayTR kesintisi ${fmtTL(h(sg.kartKes))}, müşteriye yansıtılan ${fmtTL(h(sg.kartKes - sg.kartBize))}${kk ? `<br>${kk}` : ''}`)}
-    </tbody><tfoot><tr><td>Net satış kârı</td><td class="r" style="color:${netKar >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtTL(netKar)}</td></tr></tfoot></table></div>
+    </tbody><tfoot><tr><td>Net satış kârı</td><td class="r" style="color:${netKar >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtTL(netKar)}</td></tr>
+      <tr><td class="tiny">Net kârın brüt kâra oranı${satis ? ' · net kâr marjı (net kâr / satış)' : ''}</td><td class="r">%${Math.abs(brutKar) > 0.5 ? fmtN(Math.round((netKar / brutKar) * 1000) / 10) : '–'}${satis ? ` · %${fmtN(Math.round((netKar / satis) * 1000) / 10)}` : ''}</td></tr></tfoot></table></div>
     ${notu ? `<p class="tiny" style="margin:6px 2px 0">${notu}</p>` : ''}</div>`;
 }
 
@@ -3996,7 +3997,7 @@ async function raporKar(el, ui) {
       karBekleyen(el.querySelector('#r-bek'));
       satisGiderleri(rows.map((r) => r.siparis_id), ui.grp === 'Tümü' ? (ui.bas || null) : '9999-12-31', ui.bit || null).then((sg) => {
         const yer = el.querySelector('#r-sg'); if (!yer) return;
-        yer.innerHTML = satisGiderKart(sg, kar, num(state.ayarlar?.kdv_orani ?? 0.2) || 0.2, ui.grp === 'Tümü' ? 'Kart komisyonu çekim tarihine, pazaryeri kesintileri sevk tarihine göre. Kart komisyonları PayTR işlem dökümünden her gün kendiliğinden gelir.' : 'Ürün grubu seçiliyken kart komisyonu gösterilmez (grup ayrımı yok); pazaryeri kesintileri bu gruptaki siparişlerden.');
+        yer.innerHTML = satisGiderKart(sg, kar, num(state.ayarlar?.kdv_orani ?? 0.2) || 0.2, ui.grp === 'Tümü' ? 'Kart komisyonu çekim tarihine, pazaryeri kesintileri sevk tarihine göre. Kart komisyonları PayTR işlem dökümünden her gün kendiliğinden gelir.' : 'Ürün grubu seçiliyken kart komisyonu gösterilmez (grup ayrımı yok); pazaryeri kesintileri bu gruptaki siparişlerden.', satis);
       }).catch((e) => { const yer = el.querySelector('#r-sg'); if (yer) yer.innerHTML = `<div class="card tiny">Satış giderleri yüklenemedi: ${esc(e.message || e)}</div>`; });
       dvzOzet(el.querySelector('#r-dvz'), [{ ad: 'Satış (KDV hariç) · $', ls: rows.map((r) => ({ t: r.tarih, v: r.satis_tutari })) }, { ad: 'Maliyet · $', ls: rows.map((r) => ({ t: r.tarih, v: r.maliyet })), renk: 'orange' }, { ad: 'Brüt kâr · $', ls: rows.map((r) => ({ t: r.tarih, v: r.kar })), renk: 'green' }]).catch(() => {});
     } catch (e) { el.querySelector('#r-out').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
@@ -4433,14 +4434,15 @@ async function sermayeKopru(kutu) {
     const sg = await satisGiderleri(kar.map((r) => r.siparis_id), bas, b).catch(() => null);
     // mutabakat icin: donemdeki tum stok ve kasa hareketleri, ithalat odemeleri, a gunu fotografindan SONRA girilen gecmis tarihli kayitlar
     const g0 = Ra.guncelleme || (a + 'T23:59:59Z'), G = encodeURIComponent(g0);
-    const [stH, kasaT, ithO, gcStok, gcCari, gcKasa, urL, kasalar] = await Promise.all([
+    const [stH, kasaT, ithO, gcStok, gcCari, gcKasa, urL, kasalar, plB] = await Promise.all([
       api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
       api.get('kasa_hareketleri', `select=tutar,kasa_id&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
       api.get('v_odeme_takvimi', `select=tutar_tl&odendi=is.true&yon=eq.${E('Ödeme')}&cin_siparis_id=not.is.null&odeme_tarihi=gte.${bas}&odeme_tarihi=lte.${b}&limit=5000`),
       api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet,belge_no,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
       api.get('v_cari_ekstre', `select=islem,borc,alacak,belge_no,cari_unvan,tarih,sevk_bekliyor&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
       api.get('kasa_hareketleri', `select=tutar,kasa_id,kaynak,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
-      cache.urunler(), api.get('kasa', 'select=id,para_birimi,kur').catch(() => [])
+      cache.urunler(), api.get('kasa', 'select=id,para_birimi,kur').catch(() => []),
+      api.get('platform_siparisler', `select=tarih,sevk_tarihi,net,brut,komisyon,kargo_kesinti,kargo_tahmin,platform,iade_durum&durum=eq.${E('Aktarıldı')}&platform=not.in.(${E('gradde.com.tr,eviyeshop.com,Koçtaş')})&tarih=lte.${b}T23:59:59&or=(sevk_tarihi.is.null,sevk_tarihi.gt.${a})&limit=5000`).catch(() => [])
     ]);
     if (!kutu.isConnected) return;
     const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
@@ -4470,8 +4472,12 @@ async function sermayeKopru(kutu) {
     const kasaFark = (num(Rb.kasa) - num(Ra.kasa)) - sum(kasaT, kasaTLh) - gcK;
     // 5) yoldaki ithalat: gercek degisim - ithalat odemeleri (teslim alinanlar stoğa gecer; o farkin karsiligi stok satirinda)
     const yoldaFark = (num(Rb.yolda) - num(Ra.yolda)) - sum(ithO, (o) => num(o.tutar_tl));
+    // 6) sevk bekleyen pazaryeri siparisleri: sermayede siparis gelince hakedis (net) olarak sayilir, kar ise sevkte yazilir
+    const plNet = (x) => (x.net != null ? num(x.net) : num(x.brut) - num(x.komisyon) - (x.kargo_kesinti != null ? num(x.kargo_kesinti) : num(x.kargo_tahmin)));
+    const plBek = (t) => plB.filter((x) => !x.iade_durum && String(x.tarih).slice(0, 10) <= t && (!x.sevk_tarihi || x.sevk_tarihi > t));
+    const bekA = plBek(a), bekB = plBek(b), plBekFark = sum(bekB, plNet) - sum(bekA, plNet);
     // 6) kalan: alacak, cek ve platform tarafindaki fark (platform hakedis tahmini / yatan tutar, iptal-iade, yuvarlama)
-    const alacakFark = kalan - gecmis - sayim - stokFark - kasaFark - yoldaFark;
+    const alacakFark = kalan - gecmis - sayim - stokFark - kasaFark - yoldaFark - plBekFark;
     const K = [
       ['Brüt kâr', brutKar, `${kar.length ? fmtN(new Set(kar.map((r) => r.siparis_id)).size) + ' siparişin satış − maliyeti (KDV hariç)' : 'bu dönemde sevk edilen satış yok'}`],
       ['Satışlardaki KDV', kdv, 'alacağa KDV dahil yazılır; devlete ödenince sermayeden çıkar'],
@@ -4494,6 +4500,7 @@ async function sermayeKopru(kutu) {
         <div><span>Net sermaye ${fmtD(b)}</span><b>${fmtTL(net(Rb))}</b></div>
         <div><span>Değişim</span><b style="color:${renk(dNet)}">${isr(dNet)}</b></div>
         <div><span>Brüt kâr</span><b style="color:${renk(brutKar)}">${isr(brutKar)}</b></div>
+        <div><span>Net / brüt kâr</span><b>${Math.abs(brutKar) > 0.5 ? '%' + fmtN(Math.round((dNet / brutKar) * 1000) / 10) : '–'}</b></div>
       </div>
       <div class="table-wrap"><table class="tbl"><tbody>
         ${K.map(([ad, v, alt]) => row(ad, v, alt)).join('')}
@@ -4502,6 +4509,7 @@ async function sermayeKopru(kutu) {
         ${rowO('Stok değerleme farkı', stokFark, `stok ${isr(num(Rb.stok) - num(Ra.stok))} değişti; alış ${fmtTL(alisG)}, satılan malın maliyeti ${fmtTL(cogs)}. Fark: kâr raporundaki maliyet ile depodaki parti maliyetinin (FIFO) ayrışması, sonradan değişen alış maliyetleri`)}
         ${rowO('Kasa kur / bakiye farkı', kasaFark, 'kasalardaki değişim ile kasa hareketlerinin farkı: döviz kasasının kuru, kasa bakiyesinin elle değiştirilmesi')}
         ${rowO('Yoldaki ithalat farkı', yoldaFark, 'yoldaki ithalatın değişimi ile ithalat ödemelerinin farkı: teslim alınıp stoğa geçen siparişler')}
+        ${rowO('Sevk bekleyen pazaryeri siparişleri', plBekFark, `sipariş gelince hakedişi sermayeye girer, kârı sevkte yazılır · ${fmtD(a)}: ${bekA.length} sipariş ${fmtTL(sum(bekA, plNet))} → ${fmtD(b)}: ${bekB.length} sipariş ${fmtTL(sum(bekB, plNet))}`)}
         ${rowO('Alacak, çek ve platform farkı', alacakFark, 'platform hakediş tahmini ile yatan tutar farkı, iptal ve iadeler, kuruş yuvarlamaları')}
       </tbody><tfoot><tr><td>Net sermaye değişimi</td><td class="r" style="color:${renk(dNet)}">${isr(dNet)}</td></tr></tfoot></table></div>
       <p class="tiny" style="margin:8px 2px 0">Net sermaye = toplam sermaye − borçlar (günlük kayıtlardan). Kâr ve hareketler ${fmtD(bas)} – ${fmtD(b)} arasından alınır. Her lira bir satıra dağıtılır; toplam her zaman net sermaye değişimine eşittir.</p>`;
@@ -12992,7 +13000,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.32';
+const APP_V = '4.33';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
