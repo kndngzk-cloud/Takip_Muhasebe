@@ -4319,7 +4319,8 @@ async function raporSermaye(el) {
       <div class="sm-yuzde"><span style="width:${Math.min(100, yz(v))}%;background:${renk}"></span></div><div class="s"><b style="color:${renk}">${yzT(v)}</b> · ${alt} ›</div></button>`).join('')}</div>
     ${borc > 0 ? `<div class="card tiny">Bilgi: ${oz.borc.cari} cariye toplam <b>${fmtTL(borc)}</b> borcumuz var (alacaklı cariler). Bu düşülünce net: <b>${fmtTL(toplam - borc)}</b>. Fabrikalara kalan, henüz ödenmemiş tutarlar sermayeye eklenmez.</div>` : ''}
     <p class="tiny">Stok değeri, depoda kalan alış partilerinin maliyetiyle hesaplanır; eksiye düşmüş stoklar sıfır sayılır. Çekler, müşteriden alınınca cari bakiyesinden düştüğü için alacakta ayrıca sayılmaz. Platform müşterileri perakende olduğu için platform tutarları alacakta yer almaz.</p>
-    <div class="card" id="sm-trend"><div class="tiny">Günlük değişim yükleniyor…</div></div>`;
+    <div class="card" id="sm-trend"><div class="tiny">Günlük değişim yükleniyor…</div></div>
+    <div class="card" id="sm-kopru"><div class="tiny">Kâr → sermaye köprüsü yükleniyor…</div></div>`;
 
   // ---- detay pencereleri ----
   const tablo = (bas, satirlar, bos) => `<div class="table-wrap" style="margin:0 -4px"><table class="tbl sermaye-tbl"><thead><tr>${bas.map(([t, r]) => `<th class="${r ? 'r' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${satirlar.length ? satirlar.join('') : `<tr><td colspan="${bas.length}" class="empty">${bos}</td></tr>`}</tbody></table></div>`;
@@ -4358,9 +4359,90 @@ async function raporSermaye(el) {
   };
   $$('[data-sd]', el).forEach((b) => (b.onclick = () => ac(b.dataset.sd).catch(fail)));
   sermayeTrend($('#sm-trend', el), K).catch((e) => { const t = $('#sm-trend', el); if (t) t.innerHTML = `<div class="tiny">Günlük değişim yüklenemedi: ${esc(e.message || e)}</div>`; });
+  sermayeKopru($('#sm-kopru', el)).catch((e) => { const t = $('#sm-kopru', el); if (t) t.innerHTML = `<div class="tiny">Köprü yüklenemedi: ${esc(e.message || e)}</div>`; });
 }
 
 // Sermaye kalemlerinin gun gun degisimi (cizgi grafik). Veri sermaye_gunluk tablosundan: her saat basi o gunun fotografi alinir.
+/* Kar -> sermaye koprusu: secilen donemde net sermaye (toplam - borc) degisimini kalem kalem aciklar.
+   net degisim = brut kar (KDV haric) + satislardaki KDV + diger gelirler - giderler + cari elle kayitlar + kasa acilis/duzeltme + diger (kalan) */
+async function sermayeKopru(kutu) {
+  if (!kutu) return;
+  const ui = state.ui.smKopru ||= { per: '30' };
+  const gunler = await api.get('sermaye_gunluk', 'select=tarih,toplam,borc&order=tarih.asc&limit=5000');
+  if (gunler.length < 2) { kutu.innerHTML = '<h2>Kâr → sermaye köprüsü</h2><div class="tiny">Köprü için en az iki günlük sermaye kaydı gerekiyor.</div>'; return; }
+  const ilkG = gunler[0].tarih, sonG = gunler[gunler.length - 1].tarih;
+  const ayBas = (d) => d.slice(0, 8) + '01';
+  const aralik = () => {
+    const b = today();
+    if (ui.per === 'ay') return [addDays(ayBas(b), -1), b];
+    if (ui.per === 'gecen') { const gb = ayBas(addDays(ayBas(b), -1)); return [addDays(gb, -1), addDays(ayBas(b), -1)]; }
+    if (ui.per === 'tum') return [ilkG, b];
+    if (ui.per === 'elle') return [ui.a || addDays(b, -30), ui.b || b];
+    return [addDays(b, -+ui.per), b];
+  };
+  const satir = (t) => { let r = null; for (const g of gunler) { if (g.tarih <= t) r = g; else break; } return r || gunler[0]; };
+  const net = (r) => num(r.toplam) - num(r.borc);
+  const ciz = async () => {
+    let [a, b] = aralik(); if (a < ilkG) a = ilkG; if (b > sonG) b = sonG;
+    const Ra = satir(a), Rb = satir(b); a = Ra.tarih; b = Rb.tarih;
+    kutu.innerHTML = `${ust(a, b)}<div class="loading"><div class="spinner"></div></div>`; bagla();
+    const bas = addDays(a, 1), E = encodeURIComponent;
+    const [kar, cari, gider, kasaH] = await Promise.all([
+      api.rpc('kar_raporu', { p_baslangic: bas, p_bitis: b, p_yontem: null }),
+      api.get('v_cari_ekstre', `select=islem,borc,alacak,kdv_tutari,sevk_bekliyor&tarih=gte.${bas}&tarih=lte.${b}&islem=in.(${E('Satış,İptal,Düzeltme,Açılış,Borç kaydı,Alacak kaydı')})&limit=20000`),
+      api.get('v_odeme_takvimi', `select=yon,tutar_tl,gider_kategori,kategori&odendi=is.true&gider_kategori=not.is.null&odeme_tarihi=gte.${bas}&odeme_tarihi=lte.${b}&limit=5000`),
+      api.get('kasa_hareketleri', `select=tutar,kaynak,kasa_id&kaynak=in.(acilis,duzeltme)&tarih=gte.${bas}&tarih=lte.${b}&limit=5000`)
+    ]);
+    if (!kutu.isConnected) return;
+    const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
+    const brutKar = sum(kar, (r) => num(r.kar));
+    const sv = cari.filter((h) => !h.sevk_bekliyor);
+    const kdv = sum(sv.filter((h) => h.islem === 'Satış'), (h) => num(h.kdv_tutari)) - sum(sv.filter((h) => h.islem === 'İptal'), (h) => num(h.kdv_tutari));
+    const elle = sum(sv.filter((h) => !['Satış', 'İptal'].includes(h.islem)), (h) => num(h.borc) - num(h.alacak));
+    const giderOd = sum(gider.filter((g) => g.yon === 'Ödeme'), (g) => num(g.tutar_tl)), gelir = sum(gider.filter((g) => g.yon !== 'Ödeme'), (g) => num(g.tutar_tl));
+    const kasaD = sum(kasaH, (k) => num(k.tutar));
+    const dNet = net(Rb) - net(Ra);
+    const acik = brutKar + kdv + gelir - giderOd + elle + kasaD, kalan = dNet - acik;
+    const K = [
+      ['Brüt kâr', brutKar, `${kar.length ? fmtN(new Set(kar.map((r) => r.siparis_id)).size) + ' siparişin satış − maliyeti (KDV hariç)' : 'bu dönemde sevk edilen satış yok'}`],
+      ['Satışlardaki KDV', kdv, 'alacağa KDV dahil yazılır; devlete ödenince sermayeden çıkar'],
+      ['Giderler', -giderOd, `${gider.filter((g) => g.yon === 'Ödeme').length} ödeme · Giderler ekranındaki ödenmiş kayıtlar`],
+      ['Diğer gelirler', gelir, 'Giderler ekranındaki tahsilat kayıtları'],
+      ['Cari elle kayıtlar', elle, 'açılış, borç / alacak kaydı, düzeltme'],
+      ['Kasa açılış / düzeltme', kasaD, 'kasaya elle girilen açılış ve düzeltmeler'],
+    ].filter((x) => Math.abs(x[1]) > 0.5);
+    const renk = (v) => (v > 0.5 ? 'var(--green)' : v < -0.5 ? 'var(--red)' : 'inherit');
+    const isr = (v) => `${v > 0.5 ? '+' : v < -0.5 ? '−' : ''}${fmtTL(Math.abs(v))}`;
+    const mx = Math.max(...K.map((x) => Math.abs(x[1])), Math.abs(kalan), Math.abs(dNet), 1);
+    const bar = (v) => `<div style="height:6px;border-radius:3px;background:${v >= 0 ? 'var(--green)' : 'var(--red)'};opacity:.75;width:${Math.max(2, (Math.abs(v) / mx) * 100)}%;${v < 0 ? 'margin-left:auto' : ''}"></div>`;
+    const row = (ad, v, alt, cls = '') => `<tr class="${cls}"><td><b>${esc(ad)}</b>${alt ? `<div class="tiny">${alt}</div>` : ''}<div style="max-width:260px;margin-top:4px">${bar(v)}</div></td><td class="r"><b style="color:${renk(v)}">${isr(v)}</b></td></tr>`;
+    kutu.innerHTML = `${ust(a, b)}
+      <div class="kg-ozet" style="margin:4px 0 10px">
+        <div><span>Net sermaye ${fmtD(a)}</span><b>${fmtTL(net(Ra))}</b></div>
+        <div><span>Net sermaye ${fmtD(b)}</span><b>${fmtTL(net(Rb))}</b></div>
+        <div><span>Değişim</span><b style="color:${renk(dNet)}">${isr(dNet)}</b></div>
+        <div><span>Brüt kâr</span><b style="color:${renk(brutKar)}">${isr(brutKar)}</b></div>
+      </div>
+      <div class="table-wrap"><table class="tbl"><tbody>
+        ${K.map(([ad, v, alt]) => row(ad, v, alt)).join('')}
+        ${row('Diğer / açıklanamayan', kalan, 'kur farkı, stok değer farkı (ithalat maliyeti, sayım, fire), platform komisyonları, iadeler ve geçmişe dönük girilen kayıtlar')}
+      </tbody><tfoot><tr><td>Net sermaye değişimi</td><td class="r" style="color:${renk(dNet)}">${isr(dNet)}</td></tr></tfoot></table></div>
+      <p class="tiny" style="margin:8px 2px 0">Net sermaye = toplam sermaye − borçlar (günlük kayıtlardan). Kâr ve hareketler ${fmtD(bas)} – ${fmtD(b)} arasından alınır. ${Math.abs(kalan) > Math.max(Math.abs(dNet) * 0.25, 5000) ? '<b>Açıklanamayan kısım büyük:</b> o dönemde ithalat teslimi, geçmişe dönük kayıt ya da stok düzeltmesi olup olmadığına bakın.' : ''}</p>`;
+    bagla();
+  };
+  const ust = (a, b) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <h2 style="margin:0">Kâr → sermaye köprüsü</h2>
+      <div class="seg" id="kp-per" style="flex:0 1 auto">${[['30', '30 gün'], ['ay', 'Bu ay'], ['gecen', 'Geçen ay'], ['tum', 'Tümü'], ['elle', 'Tarih']].map(([k, t]) => `<button type="button" data-v="${k}" class="${ui.per === k ? 'on' : ''}" style="white-space:nowrap;padding:7px 9px">${t}</button>`).join('')}</div></div>
+    ${ui.per === 'elle' ? `<div class="grid2" style="margin-bottom:8px"><div class="field" style="margin:0"><label>Başlangıç</label><input class="input" type="date" id="kp-a" value="${a}" min="${ilkG}"></div><div class="field" style="margin:0"><label>Bitiş</label><input class="input" type="date" id="kp-b" value="${b}" max="${sonG}"></div></div>` : ''}
+    <p class="tiny" style="margin:0 0 6px">Dönemde sermayenin neden kârdan farklı değiştiğini gösterir.</p>`;
+  const bagla = () => {
+    const sg = kutu.querySelector('#kp-per'); if (sg) sg.onclick = (e) => { const x = e.target.closest('button'); if (!x) return; ui.per = x.dataset.v; ciz(); };
+    const ia = kutu.querySelector('#kp-a'), ib = kutu.querySelector('#kp-b');
+    if (ia) ia.onchange = () => { ui.a = ia.value; ciz(); }; if (ib) ib.onchange = () => { ui.b = ib.value; ciz(); };
+  };
+  await ciz();
+}
+
 async function sermayeTrend(kutu, K) {
   if (!kutu) return;
   await api.rpc('sermaye_gunluk_kaydet').catch(() => {}); // bugunun degeri guncel olsun
@@ -12819,7 +12901,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.29';
+const APP_V = '4.30';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
