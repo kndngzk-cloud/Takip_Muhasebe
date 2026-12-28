@@ -1975,19 +1975,22 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         <div class="field"><label>Gönderim şekli</label><select class="input" id="f-gon"><option value="">Seçin…</option>${(ayar.gonderim_sekilleri || []).map((g) => `<option>${esc(g)}</option>`).join('')}</select></div>
         <div class="field"><label>Sipariş tarihi</label><input class="input" type="date" id="f-tarih" value="${f.tarih}"></div>
       </div>
-      <div class="field" id="f-od-f" style="display:none"><label>Ödeme</label><div class="seg" id="f-od"><button type="button" data-v="Alındı">Ödeme alındı</button><button type="button" data-v="Linkle">Linkle ödeyecek</button></div>
-        <div class="hint" id="f-od-h"></div></div>
-      <div class="field" style="margin-bottom:0"><label>Kâr hesabı yöntemi</label><div class="seg" id="f-yon"><button type="button" data-v="FIFO">FIFO</button><button type="button" data-v="LIFO">LIFO</button></div>
-        <div class="hint">FIFO: önce en eski alış partisinin maliyeti düşülür · LIFO: önce en son alışın maliyeti düşülür</div></div>
     </div>
     <div class="section-title">Ürünler</div>
-    <div class="card" style="border-left:4px solid var(--accent);padding-bottom:2px">
-      <div class="small" style="margin-bottom:8px"><b>Fiyatları hangi para biriminde gireceksiniz?</b> <span class="muted">Dolar / euro seçerseniz birim fiyatları dövizle yazın; kur ile TL’ye çevrilip cariye işlenir.</span></div>
-      ${dovizHtml('f-dv', f.pb, f.pb === 'TRY' ? '' : f.kur)}
-    </div>
     <div class="lines" id="lines"></div>
     <button class="btn block" id="add-line" style="margin-bottom:14px">${icon('plus')}Ürün ekle</button>
     <div class="card">
+      <div class="totals" id="totals"></div>
+      ${editId ? `<p class="tiny" style="margin:4px 0">Durum: <b>${esc(es.durum)}</b>${es.durum === 'Sevk Edildi' ? ' · stok çıkışları yeni miktarlara göre düzeltilir' : ''}. Cari değiştirmek için siparişi iptal edip yenisini açın.</p>` : '<label class="check"><input type="checkbox" id="f-sevk"> Sevk edildi olarak kaydet (stoktan hemen düşer)</label>'}
+      <label class="check"><input type="checkbox" id="f-mf" checked> Değişen fiyatları bu müşterinin fiyatı olarak kaydet</label>
+    </div>
+    <details class="card dg-sec" id="f-dg">
+      <summary><b>Diğer seçenekler</b> <span class="tiny" id="f-dg-oz">ödeme · döviz · iskonto · nakliye · açıklama · tahsilat planı</span></summary>
+      <div style="margin-top:12px">
+      <div class="field" id="f-od-f" style="display:none"><label>Ödeme</label><div class="seg" id="f-od"><button type="button" data-v="Alındı">Ödeme alındı</button><button type="button" data-v="Linkle">Linkle ödeyecek</button></div>
+        <div class="hint" id="f-od-h"></div></div>
+      <div class="small" style="margin-bottom:8px"><b>Fiyatları hangi para biriminde gireceksiniz?</b> <span class="muted">Dolar / euro seçerseniz birim fiyatları dövizle yazın; kur ile TL’ye çevrilip cariye işlenir.</span></div>
+      ${dovizHtml('f-dv', f.pb, f.pb === 'TRY' ? '' : f.kur)}
       <div class="field"><label>Sipariş altı iskonto <span class="tiny" style="font-weight:500">isteğe bağlı · KDV'den önce düşülür</span></label>
         <div style="display:flex;gap:8px"><div class="seg" id="f-isk-t" style="flex:0 0 auto"><button type="button" data-v="%">%</button><button type="button" data-v="tutar">Tutar</button></div>
         <input class="input" id="f-isk" inputmode="decimal" placeholder="İskonto yok" style="flex:1"></div></div>
@@ -1995,21 +1998,35 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
         <div class="seg" id="f-nak-d"><button type="button" data-v="">Nakliye hariç</button><button type="button" data-v="1">Nakliye dahil</button></div>
         <div id="f-nak-w" style="gap:8px;margin-top:8px"><div class="seg" id="f-nak-t" style="flex:0 0 auto"><button type="button" data-v="adet">Ürün başına</button><button type="button" data-v="toplam">Toplam</button></div>
         <input class="input" id="f-nak" inputmode="decimal" placeholder="₺ · KDV hariç" style="flex:1"></div></div>
-      <div class="totals" id="totals"></div>
       <div class="field" style="margin-top:12px"><label>Açıklama <span class="tiny" style="font-weight:500">fişte görünür</span></label><textarea class="input" id="f-acik" placeholder="İsteğe bağlı"></textarea></div>
       ${notAlan('f-not', 'siparisler', editId)}
-      ${editId ? `<p class="tiny" style="margin:4px 0">Durum: <b>${esc(es.durum)}</b>${es.durum === 'Sevk Edildi' ? ' · stok çıkışları yeni miktarlara göre düzeltilir' : ''}. Cari değiştirmek için siparişi iptal edip yenisini açın.</p>` : '<label class="check"><input type="checkbox" id="f-sevk"> Sevk edildi olarak kaydet (stoktan hemen düşer)</label>'}
-      <label class="check"><input type="checkbox" id="f-mf" checked> Değişen fiyatları bu müşterinin fiyatı olarak kaydet</label>
       ${editId ? '' : `<div class="field" style="margin:10px 0 0"><label>Tahsilat planı</label><select class="input" id="f-plan"><option value="">Plan yok</option><option value="elle">Tarih ve oranları kendim gireceğim</option>${Object.keys(sablonlar).map((k) => `<option value="${k}" ${cin && k === '30-30-40' ? 'selected' : ''}>${esc(SABLON_AD[k])}</option>`).join('')}</select>
         <div class="hint" id="f-plan-h">Taksitlerin vadeleri ${cin ? 'ithalat siparişinin aşamalarına göre ' : ''}otomatik hesaplanır; sipariş sayfasından değiştirebilirsiniz.</div>
         <div id="f-planel" style="display:none;margin-top:8px"></div></div>`}
-    </div>
+
+      </div>
+    </details>
     <button class="btn primary block" id="save" style="padding:14px;font-size:16px">${editId ? 'Değişiklikleri kaydet' : 'Siparişi kaydet'}</button>`;
 
+  $('#f-gon').addEventListener('change', (e) => { delete e.target.dataset.oto; });
   const setTip = (t) => { f.tip = t; $$('#f-tip button').forEach((b) => b.classList.toggle('on', b.dataset.v === t)); $('#kdv-f').style.opacity = t === 'R' ? 1 : 0.35; $('#f-kdv').disabled = t !== 'R'; drawTotals(); };
   $('#f-tip').onclick = (e) => { const b = e.target.closest('button'); if (b) setTip(b.dataset.v); };
-  const setYon = (v) => { f.yon = v; $$('#f-yon button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); };
-  setYon(f.yon); $('#f-yon').onclick = (e) => { const b = e.target.closest('button'); if (b) setYon(b.dataset.v); };
+  // FIFO/LIFO formda sorulmaz: yeni sipariste Ayarlar'daki varsayilan, duzenlemede siparisin kendi yontemi (siparis sayfasindan degistirilebilir)
+  // "Diger seçenekler": dolu olanlar ozet satirinda yazar; bir tanesi bile doluysa bolum acik gelir
+  const dgOzet = () => {
+    const el = $('#f-dg-oz'); if (!el) return [];
+    const t = [];
+    if (odemeVar?.() && f.odeme === 'Linkle') t.push('linkle ödeme');
+    if (f.pb && f.pb !== 'TRY') t.push(f.pb);
+    if (parseNum($('#f-isk')?.value) > 0) t.push(`iskonto ${$('#f-isk').value}${f.iskTip === '%' ? '%' : ' ₺'}`);
+    if (f.nakTip) t.push('nakliye dahil');
+    if ($('#f-acik')?.value.trim()) t.push('açıklama');
+    if ($('#f-not')?.value.trim()) t.push('not');
+    const pl = $('#f-plan'); if (pl?.value) t.push('tahsilat planı');
+    el.innerHTML = t.length ? `<b style="color:var(--accent)">${t.map(esc).join(' · ')}</b>` : 'ödeme · döviz · iskonto · nakliye · açıklama · tahsilat planı';
+    return t;
+  };
+  $('#f-dg').addEventListener('input', () => dgOzet()); $('#f-dg').addEventListener('change', () => dgOzet()); $('#f-dg').addEventListener('click', () => setTimeout(dgOzet, 0));
   const dvz = bindDoviz($('#view'), 'f-dv', (yeni, eski) => {
     if (yeni.pb !== eski.pb) {
       // birim degisti: satir fiyatlarini TL uzerinden yeni birime cevir
@@ -2039,8 +2056,15 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
     $('#f-cari').value = c.unvan;
     drawRisk(); setOdeme(f.odeme);
     $('#cari-info').innerHTML = `${c.tip === 'Perakende' ? '<span class="badge">Perakende</span>' : '<span class="badge b-blue">Toptan</span>'} ${esc(c.sehir || '')} · Bakiye <b class="${balCls(c.bakiye)}">${fmtTL(c.bakiye)}</b> (R ${fmtTL(c.bakiye_r)} · GR ${fmtTL(c.bakiye_gr)})`;
-    if (c.tip === 'Perakende') { $('#f-mf').checked = false; if (!$('#f-gon').value && ayar.perakende_gonderimler?.[0]) $('#f-gon').value = ayar.perakende_gonderimler[0]; }
+    if (c.tip === 'Perakende') { $('#f-mf').checked = false; if ((!$('#f-gon').value || $('#f-gon').dataset.oto === '1') && ayar.perakende_gonderimler?.[0]) { $('#f-gon').value = ayar.perakende_gonderimler[0]; $('#f-gon').dataset.oto = '1'; } }
     else $('#f-mf').checked = true;
+    // gonderim bos ise bu carinin son siparisindeki gonderim sekli (yoksa perakende varsayilani) gelir
+    if (!editId) api.get('siparisler', `select=gonderim_sekli&cari_id=eq.${c.id}&gonderim_sekli=not.is.null&durum=neq.${encodeURIComponent('İptal')}&order=id.desc&limit=1`).then(([x]) => {
+      const g = $('#f-gon'); if (!x?.gonderim_sekli || !g || f.cari !== c) return;
+      if (g.value && g.dataset.oto !== '1') return; // kullanici elle secmisse dokunma
+      if (![...g.options].some((o) => o.value === x.gonderim_sekli)) g.insertAdjacentHTML('beforeend', `<option>${esc(x.gonderim_sekli)}</option>`);
+      g.value = x.gonderim_sekli; g.dataset.oto = '1';
+    }).catch(() => {});
     try {
       const mf = await api.get('v_cari_fiyatlari', `select=urun_id,fiyat,para_birimi,kaynak&cari_id=eq.${c.id}`);
       f.mf = Object.fromEntries(mf.map((x) => [x.urun_id, { fiyat: num(x.fiyat), pb: x.para_birimi || 'TRY', liste: x.kaynak === 'liste' }]));
@@ -2158,6 +2182,7 @@ async function viewSiparisYeni(cariId, editId = null, cinId = null) {
   }
   f.lines.push({ urun: null, miktar: '', fiyat: '' });
   setTip(f.tip); drawLines();
+  setTimeout(() => { if (dgOzet().length) $('#f-dg').open = true; }, 0); // dolu secenek varsa (duzenleme, ithalat plani…) acik gelsin
   /* Elle tahsilat plani: tarih + oran */
   const pRows = [{ tarih: '', yuzde: '' }];
   const drawPlan = () => {
@@ -3487,25 +3512,33 @@ function tahsilat(c = null, siparisId = null) {
     title: 'Tahsilat',
     body: `${cariSecField(c)}
       <p class="small muted" style="margin-top:-4px" id="t-bak">${c ? grupBakTxt(c) : ''}</p>
-      <div class="grid2"><div class="field"><label>Hangi hesaba?</label><div class="seg" id="t-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
-        ${grupSecHtml('t-grp', grupOner(c))}</div>
       <div id="t-ds"></div>
-      ${dovizHtml('t-dv')}
       <div class="grid2"><div class="field"><label>Tutar (<span id="t-pbs">₺</span>)</label><input class="input" id="t-tut" inputmode="decimal"><div class="hint" id="t-tl"></div></div>
-        <div class="field"><label>Tarih</label><input class="input" type="date" id="t-t" value="${today()}"></div></div>
-      <div class="grid2"><div class="field"><label>Ödeme şekli</label><select class="input" id="t-os"><option>Nakit</option><option>Havale / EFT</option><option>Kredi kartı</option><option>Çek</option><option>Senet</option><option>Diğer</option></select></div>
-        <div class="field"><label>Belge no</label><input class="input" id="t-bel"></div></div>
+        <div class="field"><label>Ödeme şekli</label><select class="input" id="t-os"><option>Nakit</option><option>Havale / EFT</option><option>Kredi kartı</option><option>Çek</option><option>Senet</option><option>Diğer</option></select></div></div>
       ${cekHtml('t-cek')}
       ${kasaSecHtml('t-ks', 'Para hangi kasaya / hesaba girdi?')}
       ${taksitHtml('t-tk')}
-      <div class="field"><label>Açıklama</label><input class="input" id="t-ac"></div>`,
+      <details class="dg-sec dg-ic" id="t-dg"><summary><b>Diğer seçenekler</b> <span class="tiny" id="t-dg-oz"></span></summary>
+        <div style="margin-top:10px">
+          <div class="grid2"><div class="field"><label>Hangi hesaba?</label><div class="seg" id="t-tip"><button type="button" data-v="R" class="r">R</button><button type="button" data-v="GR" class="gr">GR</button></div></div>
+            ${grupSecHtml('t-grp', grupOner(c))}</div>
+          ${dovizHtml('t-dv')}
+          <div class="grid2"><div class="field"><label>Tarih</label><input class="input" type="date" id="t-t" value="${today()}"></div>
+            <div class="field"><label>Belge no</label><input class="input" id="t-bel"></div></div>
+          <div class="field"><label>Açıklama</label><input class="input" id="t-ac"></div>
+        </div></details>`,
     foot: `<button class="btn" data-close>Vazgeç</button><button class="btn orange" id="t-ok">${icon('cash')}Tahsilatı kaydet</button>`,
     onMount: async (m) => {
       let tip = c && num(c.bakiye_gr) > num(c.bakiye_r) ? 'GR' : 'R';
-      const st = () => $$('#t-tip button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === tip));
+      const st = () => { $$('#t-tip button', m.el).forEach((b) => b.classList.toggle('on', b.dataset.v === tip)); try { tOz(); } catch {} };
       st(); $('#t-tip', m.el).onclick = (e) => { const b = e.target.closest('button'); if (b) { tip = b.dataset.v; st(); } };
       grupBind($('#t-grp', m.el));
       const tdv = bindDoviz(m.el, 't-dv', () => tlGoster());
+      // Diger seçenekler ozeti: hesap (R/GR · grup), para birimi, tarih bugunden farkliysa
+      const tOz = () => { const d = tdv.get(), t = $('#t-t', m.el).value, parca = [tip, grupSec($('#t-grp', m.el)), d.pb !== 'TRY' ? d.pb : '₺'];
+        if (t && t !== today()) parca.push(fmtD(t)); if ($('#t-bel', m.el).value.trim()) parca.push('belge'); if ($('#t-ac', m.el).value.trim()) parca.push('açıklama');
+        $('#t-dg-oz', m.el).innerHTML = `hesap <b>${esc(parca.join(' · '))}</b>`; };
+      $('#t-dg', m.el).addEventListener('input', tOz); $('#t-dg', m.el).addEventListener('change', tOz); $('#t-dg', m.el).addEventListener('click', () => setTimeout(tOz, 0)); tOz();
       const tlNow = () => { const d = tdv.get(); const t = parseNum($('#t-tut', m.el).value); return t > 0 ? t * (d.pb === 'TRY' ? 1 : num(d.kur) || 0) : 0; };
       // dovizli sipariste taksitler siparis kuruyla hesapli: odenen dovizin siparis kurundaki karsiligi kadar kapanir
       const tk = taksitBind(m.el, 't-tk', () => sel, () => { const h = dHesap(); return h && h.dv > 0 ? h.dv * num(h.o.kur) : tlNow(); });
@@ -3574,7 +3607,7 @@ function tahsilat(c = null, siparisId = null) {
           m.close(); cache.dirty('cariler'); toast(`${sel.unvan}: ${d.pb !== 'TRY' ? fmtPB(t, d.pb) + ' = ' : ''}${fmtTL(tl)} tahsilat (${grupSec($('#t-grp', m.el))} · ${tip})${dh ? ` · Fiş ${dh.o.fis_no} borcundan ${dh.tr ? fmtTL(tl) : fmtPB(dvz.doviz_tutar, dh.o.para_birimi)} düşüldü` : ''}`, 'ok'); render();
         } catch (err) { fail(err); }
       };
-      try { await bindCariSec(m, c, (x) => { sel = x; tip = num(x.bakiye_gr) > num(x.bakiye_r) ? 'GR' : 'R'; st(); grupAyarla($('#t-grp', m.el), grupOner(x)); $('#t-bak', m.el).innerHTML = grupBakTxt(x); tk.yukle(); dYukle(); }); } catch (e) { fail(e); }
+      try { await bindCariSec(m, c, (x) => { sel = x; tip = num(x.bakiye_gr) > num(x.bakiye_r) ? 'GR' : 'R'; st(); grupAyarla($('#t-grp', m.el), grupOner(x)); $('#t-bak', m.el).innerHTML = grupBakTxt(x); tk.yukle(); dYukle(); tOz(); }); } catch (e) { fail(e); }
     }
   });
 }
@@ -12786,7 +12819,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.28';
+const APP_V = '4.29';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
