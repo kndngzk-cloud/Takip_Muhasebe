@@ -4405,7 +4405,7 @@ async function raporSermaye(el) {
 async function sermayeKopru(kutu) {
   if (!kutu) return;
   const ui = state.ui.smKopru ||= { per: '30' };
-  const gunler = await api.get('sermaye_gunluk', 'select=tarih,toplam,borc&order=tarih.asc&limit=5000');
+  const gunler = await api.get('sermaye_gunluk', 'select=tarih,toplam,borc,stok,yolda,kasa,guncelleme&order=tarih.asc&limit=5000');
   if (gunler.length < 2) { kutu.innerHTML = '<h2>Kâr → sermaye köprüsü</h2><div class="tiny">Köprü için en az iki günlük sermaye kaydı gerekiyor.</div>'; return; }
   const ilkG = gunler[0].tarih, sonG = gunler[gunler.length - 1].tarih;
   const ayBas = (d) => d.slice(0, 8) + '01';
@@ -4431,6 +4431,17 @@ async function sermayeKopru(kutu) {
       api.get('kasa_hareketleri', `select=tutar,kaynak,kasa_id&kaynak=in.(acilis,duzeltme)&tarih=gte.${bas}&tarih=lte.${b}&limit=5000`)
     ]);
     const sg = await satisGiderleri(kar.map((r) => r.siparis_id), bas, b).catch(() => null);
+    // mutabakat icin: donemdeki tum stok ve kasa hareketleri, ithalat odemeleri, a gunu fotografindan SONRA girilen gecmis tarihli kayitlar
+    const g0 = Ra.guncelleme || (a + 'T23:59:59Z'), G = encodeURIComponent(g0);
+    const [stH, kasaT, ithO, gcStok, gcCari, gcKasa, urL, kasalar] = await Promise.all([
+      api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
+      api.get('kasa_hareketleri', `select=tutar,kasa_id&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
+      api.get('v_odeme_takvimi', `select=tutar_tl&odendi=is.true&yon=eq.${E('Ödeme')}&cin_siparis_id=not.is.null&odeme_tarihi=gte.${bas}&odeme_tarihi=lte.${b}&limit=5000`),
+      api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet,belge_no,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
+      api.get('v_cari_ekstre', `select=islem,borc,alacak,belge_no,cari_unvan,tarih,sevk_bekliyor&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
+      api.get('kasa_hareketleri', `select=tutar,kasa_id,kaynak,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
+      cache.urunler(), api.get('kasa', 'select=id,para_birimi,kur').catch(() => [])
+    ]);
     if (!kutu.isConnected) return;
     const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
     const brutKar = sum(kar, (r) => num(r.kar));
@@ -4442,6 +4453,25 @@ async function sermayeKopru(kutu) {
     const dNet = net(Rb) - net(Ra);
     const pzK = sg ? sg.pzKom + sg.pzKargo : 0, kartK = sg ? sg.kartBize : 0;
     const acik = brutKar + kdv + gelir - giderOd + elle + kasaD - pzK - kartK, kalan = dNet - acik;
+    // --- kalan farkin kalem kalem dagitimi ---
+    const UF = Object.fromEntries(urL.map((u) => [u.id, num(u.son_alis_fiyati)])), KS = Object.fromEntries(kasalar.map((k) => [k.id, k]));
+    const kasaTLh = (x) => { const k = KS[x.kasa_id]; return num(x.tutar) * (!k || k.para_birimi === 'TRY' ? 1 : num(k.kur) || guncelKur(k.para_birimi) || 1); };
+    const stDeger = (h) => num(h.miktar) * (h.birim_maliyet != null ? num(h.birim_maliyet) : UF[h.urun_id] || 0) * (h.tur === 'Giriş' ? 1 : -1);
+    // 1) gecmis tarihli kayitlar: a gunu fotografi cekildikten sonra, a veya once tarihle girilenler (o donemin kar / gideri olarak sayilmaz)
+    const gcS = sum(gcStok, stDeger), gcC = sum(gcCari.filter((h) => !h.sevk_bekliyor), (h) => num(h.borc) - num(h.alacak)), gcK = sum(gcKasa, kasaTLh), gecmis = gcS + gcC + gcK;
+    const gcBelge = [...new Set([...gcStok.map((h) => h.belge_no), ...gcCari.filter((h) => !h.sevk_bekliyor).map((h) => h.belge_no)].filter(Boolean))];
+    // 2) stok sayim / duzeltme
+    const sayimH = stH.filter((h) => ['Sayım', 'Düzeltme'].includes(h.islem)), sayim = sum(sayimH, stDeger);
+    // 3) stok degerleme: stoktaki gercek degisim - (alislar - satilan malin maliyeti + sayim + gecmis tarihli stok)
+    const alisG = sum(stH.filter((h) => h.tur === 'Giriş' && !['İade', 'Sayım', 'Düzeltme'].includes(h.islem)), stDeger);
+    const cogs = sum(kar, (r) => num(r.maliyet));
+    const stokFark = (num(Rb.stok) - num(Ra.stok)) - (alisG - cogs + sayim + gcS);
+    // 4) kasa: kasadaki gercek degisim - hareketlerin toplami (doviz kasasinin kuru, elle bakiye degisikligi)
+    const kasaFark = (num(Rb.kasa) - num(Ra.kasa)) - sum(kasaT, kasaTLh) - gcK;
+    // 5) yoldaki ithalat: gercek degisim - ithalat odemeleri (teslim alinanlar stoğa gecer; o farkin karsiligi stok satirinda)
+    const yoldaFark = (num(Rb.yolda) - num(Ra.yolda)) - sum(ithO, (o) => num(o.tutar_tl));
+    // 6) kalan: alacak, cek ve platform tarafindaki fark (platform hakedis tahmini / yatan tutar, iptal-iade, yuvarlama)
+    const alacakFark = kalan - gecmis - sayim - stokFark - kasaFark - yoldaFark;
     const K = [
       ['Brüt kâr', brutKar, `${kar.length ? fmtN(new Set(kar.map((r) => r.siparis_id)).size) + ' siparişin satış − maliyeti (KDV hariç)' : 'bu dönemde sevk edilen satış yok'}`],
       ['Satışlardaki KDV', kdv, 'alacağa KDV dahil yazılır; devlete ödenince sermayeden çıkar'],
@@ -4457,6 +4487,7 @@ async function sermayeKopru(kutu) {
     const mx = Math.max(...K.map((x) => Math.abs(x[1])), Math.abs(kalan), Math.abs(dNet), 1);
     const bar = (v) => `<div style="height:6px;border-radius:3px;background:${v >= 0 ? 'var(--green)' : 'var(--red)'};opacity:.75;width:${Math.max(2, (Math.abs(v) / mx) * 100)}%;${v < 0 ? 'margin-left:auto' : ''}"></div>`;
     const row = (ad, v, alt, cls = '') => `<tr class="${cls}"><td><b>${esc(ad)}</b>${alt ? `<div class="tiny">${alt}</div>` : ''}<div style="max-width:260px;margin-top:4px">${bar(v)}</div></td><td class="r"><b style="color:${renk(v)}">${isr(v)}</b></td></tr>`;
+    const rowO = (ad, v, alt) => (Math.abs(v) > 0.5 ? row(ad, v, alt) : '');
     kutu.innerHTML = `${ust(a, b)}
       <div class="kg-ozet" style="margin:4px 0 10px">
         <div><span>Net sermaye ${fmtD(a)}</span><b>${fmtTL(net(Ra))}</b></div>
@@ -4466,9 +4497,14 @@ async function sermayeKopru(kutu) {
       </div>
       <div class="table-wrap"><table class="tbl"><tbody>
         ${K.map(([ad, v, alt]) => row(ad, v, alt)).join('')}
-        ${row('Diğer / açıklanamayan', kalan, 'kur farkı, stok değer farkı (ithalat maliyeti, sayım, fire), iadeler ve geçmişe dönük girilen kayıtlar')}
+        ${rowO('Geçmiş tarihli kayıtlar', gecmis, `${fmtD(a)} ve öncesine tarihli olup sonradan girilenler: stok ${isr(gcS)} · cari ${isr(gcC)}${gcK ? ` · kasa ${isr(gcK)}` : ''}${gcBelge.length ? `<br>${gcBelge.slice(0, 12).map(esc).join(', ')}${gcBelge.length > 12 ? ` +${gcBelge.length - 12}` : ''}` : ''}`)}
+        ${rowO('Stok sayım düzeltmeleri', sayim, sayimH.length ? `${sayimH.length} sayım kaydı (son alış fiyatıyla)` : 'yok')}
+        ${rowO('Stok değerleme farkı', stokFark, `stok ${isr(num(Rb.stok) - num(Ra.stok))} değişti; alış ${fmtTL(alisG)}, satılan malın maliyeti ${fmtTL(cogs)}. Fark: kâr raporundaki maliyet ile depodaki parti maliyetinin (FIFO) ayrışması, sonradan değişen alış maliyetleri`)}
+        ${rowO('Kasa kur / bakiye farkı', kasaFark, 'kasalardaki değişim ile kasa hareketlerinin farkı: döviz kasasının kuru, kasa bakiyesinin elle değiştirilmesi')}
+        ${rowO('Yoldaki ithalat farkı', yoldaFark, 'yoldaki ithalatın değişimi ile ithalat ödemelerinin farkı: teslim alınıp stoğa geçen siparişler')}
+        ${rowO('Alacak, çek ve platform farkı', alacakFark, 'platform hakediş tahmini ile yatan tutar farkı, iptal ve iadeler, kuruş yuvarlamaları')}
       </tbody><tfoot><tr><td>Net sermaye değişimi</td><td class="r" style="color:${renk(dNet)}">${isr(dNet)}</td></tr></tfoot></table></div>
-      <p class="tiny" style="margin:8px 2px 0">Net sermaye = toplam sermaye − borçlar (günlük kayıtlardan). Kâr ve hareketler ${fmtD(bas)} – ${fmtD(b)} arasından alınır. ${Math.abs(kalan) > Math.max(Math.abs(dNet) * 0.25, 5000) ? '<b>Açıklanamayan kısım büyük:</b> o dönemde ithalat teslimi, geçmişe dönük kayıt ya da stok düzeltmesi olup olmadığına bakın.' : ''}</p>`;
+      <p class="tiny" style="margin:8px 2px 0">Net sermaye = toplam sermaye − borçlar (günlük kayıtlardan). Kâr ve hareketler ${fmtD(bas)} – ${fmtD(b)} arasından alınır. Her lira bir satıra dağıtılır; toplam her zaman net sermaye değişimine eşittir.</p>`;
     bagla();
   };
   const ust = (a, b) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -12956,7 +12992,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.31';
+const APP_V = '4.32';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
