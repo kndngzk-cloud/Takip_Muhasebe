@@ -10757,11 +10757,18 @@ async function viewEvPlan() {
     $('#ev-kul')?.addEventListener('click', () => giderLinkleri());
     const acik = tum.filter((x) => x.liste === ui.liste && !x.tamam), biten = tum.filter((x) => x.liste === ui.liste && x.tamam);
     const tk = (iso) => fmtD(String(iso).slice(0, 10)).slice(0, 5);
+    // Gizem'in maddelere ekledigi gorseller (ev-gorsel kovasi): kucuk resme tek dokunusla yeni sekmede acilir
+    const gYol = tum.filter((x) => x.liste === ui.liste).flatMap((x) => (x.gorseller || []).map((g) => g.yol)).filter(Boolean);
+    const gUrl = {};
+    if (gYol.length) {
+      try { (await ajDepo('POST', 'object/sign/ev-gorsel', JSON.stringify({ expiresIn: 3600, paths: gYol }), { 'Content-Type': 'application/json' }) || []).forEach((r) => { if (r.signedURL) gUrl[r.path] = `${CFG.url}/storage/v1${r.signedURL}`; }); } catch { /* gorseller yuklenemezse liste yine gorunur */ }
+    }
+    const gorsK = (x) => ((x.gorseller || []).length ? `<span style="display:flex;gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:180px">${x.gorseller.map((g) => `<a href="${esc(gUrl[g.yol] || '#')}" target="_blank" rel="noopener" title="Görseli aç${g.ad ? ' · ' + esc(g.ad) : ''}" style="display:block;width:42px;height:42px;border-radius:8px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border)"><img src="${esc(gUrl[g.yol] || '')}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none';this.parentNode.textContent='🖼'"></a>`).join('')}</span>` : '');
     const satir = (x) => `<div class="row" style="cursor:default;gap:10px"><label style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer">
         <input type="checkbox" data-tm="${x.id}" ${x.tamam ? 'checked' : ''} style="width:20px;height:20px;flex:none;accent-color:var(--green)">
         <span class="main-col"><span class="t" style="display:block;${x.tamam ? 'text-decoration:line-through;color:var(--text-3)' : ''}">${esc(x.metin)}</span>
         <span class="st" style="display:block">${x.aciklama ? `${esc(x.aciklama)} · ` : ''}${esc(x.ekleyen || '')} · ${tk(x.olusturma)}${x.tamam && x.tamam_zamani ? ` · ✓ ${tk(x.tamam_zamani)}` : ''}</span></span></label>
-        <button class="icon-btn" data-isil="${x.id}">${icon('trash')}</button></div>`;
+        ${gorsK(x)}<button class="icon-btn" data-isil="${x.id}">${icon('trash')}</button></div>`;
     $('#view').innerHTML = `${evSekme}
       <div class="chips" id="ev-lst">${LST.map(([k, t]) => { const n = tum.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === ui.liste ? 'on' : ''}" data-l="${esc(k)}">${esc(t)}${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
       <div class="card" style="display:flex;gap:8px;align-items:center;padding:10px"><input class="input" id="ev-yeni" maxlength="200" placeholder="Listeye ekle…" style="flex:1;min-width:0"><button class="btn primary" id="ev-ekle">Ekle</button></div>
@@ -10773,7 +10780,7 @@ async function viewEvPlan() {
     $('#ev-ekle').onclick = ekle;
     $('#ev-yeni').addEventListener('keydown', (e) => { if (e.key === 'Enter') ekle(); });
     $$('[data-tm]').forEach((c) => (c.onchange = async () => { try { await api.update('ev_ihtiyaclari', `id=eq.${c.dataset.tm}`, { tamam: c.checked, tamam_zamani: c.checked ? new Date().toISOString() : null }); render(); } catch (err) { fail(err); } }));
-    $$('[data-isil]').forEach((b) => (b.onclick = async () => { if (!(await confirmBox('Silinsin mi?', 'Bu madde listeden kalıcı olarak silinir.', 'Sil', true))) return; try { await api.del('ev_ihtiyaclari', `id=eq.${b.dataset.isil}`); render(); } catch (err) { fail(err); } }));
+    $$('[data-isil]').forEach((b) => (b.onclick = async () => { if (!(await confirmBox('Silinsin mi?', 'Bu madde listeden kalıcı olarak silinir.', 'Sil', true))) return; try { const m = tum.find((x) => x.id === +b.dataset.isil); const yl = (m?.gorseller || []).map((g) => g.yol).filter(Boolean); if (yl.length) await ajDepo('DELETE', 'object/ev-gorsel', JSON.stringify({ prefixes: yl }), { 'Content-Type': 'application/json' }).catch(() => {}); await api.del('ev_ihtiyaclari', `id=eq.${b.dataset.isil}`); render(); } catch (err) { fail(err); } }));
     return;
   }
   const [liste, kisiler] = await Promise.all([
@@ -13004,7 +13011,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.34';
+const APP_V = '4.35';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {

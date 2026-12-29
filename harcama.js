@@ -16,6 +16,7 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     cikis: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+    foto: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
     ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/><path d="M9 12l2 2 4-4"/>'
   };
   const ik = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IK[n]}</svg>`;
@@ -85,6 +86,58 @@
   const LISTELER = [['Mutfak', 'Mutfak Eksikleri', 'Örn. Zeytinyağı, 2 kg un'], ['Yapılacak', 'Yapılacaklar', 'Örn. Kombi bakımı çağır'], ['Ev', 'Ev Eksikleri', 'Örn. Banyo paspası, ampul']];
   let ihtiyac = null, iSekme = 'Mutfak', ozel = [];
   const ihtiyacIslem = async (body) => { const r = await cagir({ ...body, t: tOku() }); ihtiyac = r.liste || []; ozel = r.listeler || []; };
+  // Gorsel ekleme: telefonun kamerasi / galerisi (JPEG, PNG, HEIC, WEBP, GIF ...). Buyuk fotograflar cihazda kucultulur (en uzun kenar 1600 px).
+  const GMAX = 15 * 1024 * 1024;
+  async function gorselHazirla(f) {
+    if (/gif|svg/i.test(f.type) || f.size < 400 * 1024) return f; // hareketli GIF / SVG ve kucuk dosyalar oldugu gibi
+    try {
+      const bmp = await createImageBitmap(f); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const b = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+      return b && b.size < f.size ? new File([b], (f.name || 'foto').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
+    } catch { return f; } // cozulemeyen bicim (or. bazi HEIC): orijinal yuklenir
+  }
+  const turBul = (f) => f.type || ({ heic: 'image/heic', heif: 'image/heif', webp: 'image/webp', png: 'image/png', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[(f.name || '').split('.').pop().toLowerCase()] || '';
+  const b64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('Görsel okunamadı.')); r.readAsDataURL(f); });
+  async function gorselYukle(id, dosyalar) {
+    for (const d of dosyalar) {
+      const tur = turBul(d);
+      if (!/^image\//.test(tur)) { alert(`${d.name || 'Dosya'}: sadece görsel eklenebilir.`); continue; }
+      const f = await gorselHazirla(d);
+      if (f.size > GMAX) { alert(`${d.name || 'Görsel'} çok büyük (en fazla 15 MB).`); continue; }
+      await ihtiyacIslem({ islem: 'ihtiyac_gorsel_ekle', id, veri: await b64(f), tur: f.type || tur, ad: d.name || '' });
+    }
+  }
+  const dosyaSec = () => new Promise((res) => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*,.heic,.heif'; i.multiple = true; i.style.display = 'none';
+    i.onchange = () => { res([...(i.files || [])]); i.remove(); }; document.body.appendChild(i); i.click();
+  });
+  function gorselGoster(x, n) {
+    const g = x.gorseller || []; if (!g.length) return;
+    const kap = document.createElement('div');
+    kap.style.cssText = 'position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;gap:10px';
+    const ciz2 = () => {
+      const o = g[n];
+      kap.innerHTML = `<div style="color:#fff;font-size:14px;text-align:center">${esc(x.metin)}${g.length > 1 ? ` · ${n + 1}/${g.length}` : ''}</div>
+        <img src="${esc(o.url)}" alt="" style="max-width:100%;max-height:72vh;border-radius:10px;object-fit:contain;background:#222" onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'Bu görsel tarayıcıda önizlenemiyor; “Aç” ile indirebilirsiniz.',style:'color:#fff;padding:30px'}))">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          ${g.length > 1 ? '<button class="btn" data-g="-1">‹ Önceki</button><button class="btn" data-g="1">Sonraki ›</button>' : ''}
+          <a class="btn" href="${esc(o.url)}" target="_blank" rel="noopener">Aç</a>
+          <button class="btn" data-gs style="color:var(--red)">Görseli sil</button>
+          <button class="btn primary" data-gk>Kapat</button></div>`;
+    };
+    ciz2(); document.body.appendChild(kap);
+    kap.onclick = async (e) => {
+      if (e.target === kap || e.target.closest('[data-gk]')) return kap.remove();
+      const y = e.target.closest('[data-g]'); if (y) { n = (n + +y.dataset.g + g.length) % g.length; return ciz2(); }
+      if (e.target.closest('[data-gs]')) {
+        if (!confirm('Bu görsel silinsin mi?')) return;
+        try { await ihtiyacIslem({ islem: 'ihtiyac_gorsel_sil', id: x.id, yol: g[n].yol }); kap.remove(); ihtiyacCiz(); } catch (err) { alert(err.message); }
+      }
+    };
+  }
+  let bekleyen = []; // yeni maddeye eklenecek gorseller (Ekle'ye basinca yuklenir)
   async function ihtiyacCiz() {
     if (!ihtiyac) { $('#view').innerHTML = '<div class="loading"><div class="spinner"></div>Yükleniyor…</div>'; try { await ihtiyacIslem({ islem: 'ihtiyac_liste' }); } catch (e) { $('#view').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; } }
     const TUM = [...LISTELER, ...ozel.map((a) => [a, a, 'Listeye ekle…'])];
@@ -96,12 +149,16 @@
         <input type="checkbox" data-tm="${x.id}" ${x.tamam ? 'checked' : ''} style="width:22px;height:22px;flex:none;accent-color:var(--green)">
         <span class="main-col"><span class="t" style="display:block;${x.tamam ? 'text-decoration:line-through;color:var(--text-3)' : ''}">${esc(x.metin)}</span>
         <span class="st" style="display:block">${x.aciklama ? `${esc(x.aciklama)} · ` : ''}${esc(x.ekleyen || 'Yönetici')} · ${tarihK(x.olusturma)}${x.tamam && x.tamam_zamani ? ` · ✓ ${tarihK(x.tamam_zamani)}` : ''}</span></span></label>
+        ${(x.gorseller || []).length ? `<span style="display:flex;gap:4px;flex:none">${x.gorseller.slice(0, 3).map((g, i) => `<img data-gg="${x.id}" data-gn="${i}" src="${esc(g.url)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:8px;cursor:pointer;background:var(--surface-2,#eee)" onerror="this.removeAttribute('src');this.style.border='1px dashed var(--text-3)'">`).join('')}${x.gorseller.length > 3 ? `<button class="btn sm" data-gg="${x.id}" data-gn="3" style="min-width:0;padding:0 8px">+${x.gorseller.length - 3}</button>` : ''}</span>` : ''}
+        <button class="btn sm" data-gek="${x.id}" title="Görsel ekle" style="min-width:0;padding:0 8px">${ik('foto')}</button>
         <button class="btn sm" data-isil="${x.id}" style="color:var(--red)">Sil</button></div>`;
     $('#view').innerHTML = `
       <div class="chips" id="i-tab" style="flex-wrap:wrap;overflow:visible">${TUM.map(([k, t]) => { const n = ihtiyac.filter((x) => x.liste === k && !x.tamam).length; return `<button class="chip ${k === iSekme ? 'on' : ''}" data-l="${esc(k)}">${esc(t)}${n ? ` · ${n}` : ''}</button>`; }).join('')}<button class="chip" id="i-yeni-l" style="border-style:dashed">+ Yeni liste</button></div>
       <div class="card" style="display:flex;gap:8px;align-items:center;padding:10px">
         <input class="input" id="i-yeni" placeholder="${esc(ornek)}" maxlength="200" style="flex:1;min-width:0">
+        <button class="btn" id="i-foto" title="Görsel ekle" style="min-width:0;padding:0 10px">${ik('foto')}${bekleyen.length ? ` ${bekleyen.length}` : ''}</button>
         <button class="btn primary" id="i-ekle">Ekle</button></div>
+      ${bekleyen.length ? `<div class="tiny" style="margin:-6px 4px 10px">${bekleyen.length} görsel seçildi, maddeyle birlikte eklenecek · <a href="#" id="i-foto-x">kaldır</a></div>` : ''}
       <div class="list">${acik.length ? acik.map(satir).join('') : `<div class="empty">${esc(baslik)} listesi boş.</div>`}</div>
       ${ozelMi ? `<div style="text-align:right;margin:-2px 2px 10px"><button class="btn sm" id="i-lsil" style="color:var(--red)">“${esc(kod)}” listesini sil</button></div>` : ''}
       ${biten.length ? `<div class="section-title">Tamamlananlar <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· son 30 gün</span></div><div class="list">${biten.map(satir).join('')}</div>` : ''}`;
@@ -119,9 +176,23 @@
     const ekle = async () => {
       const v = $('#i-yeni').value.trim(); if (!v) return $('#i-yeni').focus();
       $('#i-ekle').disabled = true;
-      try { await ihtiyacIslem({ islem: 'ihtiyac_ekle', liste: kod, metin: v }); ihtiyacCiz(); setTimeout(() => $('#i-yeni')?.focus(), 50); } catch (e) { alert(e.message); $('#i-ekle').disabled = false; }
+      try {
+        const r = await cagir({ islem: 'ihtiyac_ekle', liste: kod, metin: v, t: tOku() }); ihtiyac = r.liste || []; ozel = r.listeler || [];
+        const fs = bekleyen; bekleyen = [];
+        if (fs.length && r.yeni_id) { $('#i-ekle').textContent = 'Görsel yükleniyor…'; try { await gorselYukle(r.yeni_id, fs); } catch (e) { alert(e.message); } }
+        ihtiyacCiz(); setTimeout(() => $('#i-yeni')?.focus(), 50);
+      } catch (e) { alert(e.message); $('#i-ekle').disabled = false; }
     };
     $('#i-ekle').onclick = ekle;
+    $('#i-foto').onclick = async () => { const v = $('#i-yeni').value; const fs = await dosyaSec(); if (!fs.length) return; bekleyen = [...bekleyen, ...fs].slice(0, 6); ihtiyacCiz(); $('#i-yeni').value = v; };
+    if ($('#i-foto-x')) $('#i-foto-x').onclick = (e) => { e.preventDefault(); const v = $('#i-yeni').value; bekleyen = []; ihtiyacCiz(); $('#i-yeni').value = v; };
+    $$('[data-gek]').forEach((b) => (b.onclick = async () => {
+      const fs = await dosyaSec(); if (!fs.length) return;
+      b.disabled = true; b.textContent = '…';
+      try { await gorselYukle(+b.dataset.gek, fs); } catch (e) { alert(e.message); }
+      ihtiyacCiz();
+    }));
+    $$('[data-gg]').forEach((m) => (m.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const x = ihtiyac.find((y) => y.id === +m.dataset.gg); if (x) gorselGoster(x, +m.dataset.gn || 0); }));
     $('#i-yeni').addEventListener('keydown', (e) => { if (e.key === 'Enter') ekle(); });
     $$('[data-tm]').forEach((c) => (c.onchange = async () => { try { await ihtiyacIslem({ islem: 'ihtiyac_isaretle', id: +c.dataset.tm, tamam: c.checked }); ihtiyacCiz(); } catch (e) { alert(e.message); } }));
     $$('[data-isil]').forEach((b) => (b.onclick = async () => { if (!confirm('Silinsin mi?')) return; try { await ihtiyacIslem({ islem: 'ihtiyac_sil', id: +b.dataset.isil }); ihtiyacCiz(); } catch (e) { alert(e.message); } }));
