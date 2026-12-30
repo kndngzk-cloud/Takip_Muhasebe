@@ -984,7 +984,13 @@ function siparisRow(s, sevkBtn = false, ozet = false) {
   </div>`;
 }
 function bindRows(root = document) {
-  $$('[data-go]', root).forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('button,input,a')) return; go(el.dataset.go); }));
+  $$('[data-go]', root).forEach((el) => el.addEventListener('click', (e) => {
+    if (e.target.closest('button,input,a')) return;
+    // siparis satiri: once kucuk pencerede ozet, "Siparişe git" ile sayfasi
+    const m = el.dataset.go.match(/^#\/siparis\/(\d+)$/);
+    if (m) { sipOnizle(+m[1]).catch(() => go(el.dataset.go)); return; }
+    go(el.dataset.go);
+  }));
   $$('[data-sevk]', root).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); sevkEt(+b.dataset.sevk, b.dataset.fis); }));
 }
 
@@ -13078,7 +13084,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.38';
+const APP_V = '4.39';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
