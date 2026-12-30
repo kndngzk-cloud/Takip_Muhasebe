@@ -1346,3 +1346,11 @@ details.dg-sec > summary::-webkit-details-marker { display: none; }
 details.dg-sec > summary::before { content: '▸'; color: var(--text-3); transition: transform .15s; display: inline-block; }
 details.dg-sec[open] > summary::before { transform: rotate(90deg); }
 details.dg-sec.dg-ic { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 6px; }
+
+/* Tasma onlemi: sag hizali hucrelerdeki aciklama satirlari (maliyet dokumu vb.) sarar; sayilar tek satirda kalir */
+.tbl td.r .tiny, .tbl td.r .kdv-dahil, .tbl td.r .small, .tbl td.r p { white-space: normal; overflow-wrap: anywhere; }
+.tbl td.r .tiny b, .tbl td.r .kdv-dahil b { white-space: nowrap; }
+.card, .list, .table-wrap { max-width: 100%; min-width: 0; }
+.card { overflow-wrap: break-word; }
+#view img, .modal img { max-width: 100%; }
+.tbl td.r .tiny, .tbl td.r .kdv-dahil { max-width: 360px; margin-left: auto; }

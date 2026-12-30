@@ -4372,7 +4372,7 @@ async function raporSermaye(el) {
     ['cek', 'Portföydeki çek / senet', cek, '#b45309', (oz.portfoy || []).map((x) => `${x.adet} ${esc(x.tur).toLocaleLowerCase('tr')}`).join(' · ') || 'yok'],
     ['platform', 'Platformlardan yatacak', platform, '#0e9fbf', `ödeme planında ${fmtTL(plOdeme)}${plTeslim ? ` · teslim bekleyen ${fmtTL(plTeslim)}` : ''}`],
     ['kasa', 'Kasa / banka', kasaTop, '#16a36a', `${kasa.length} hesap`],
-    ['kdv', kdv < 0 ? 'Ödenecek KDV' : 'Devreden KDV alacağı', kdv, '#64748b', KD.devir_tarih ? `${fmtD(KD.devir_tarih)} devri ${fmtTL(KD.devir)} · sonrası hesaplanan −${fmtTL(KD.satis)}, indirilecek +${fmtTL(num(KD.alis) + num(KD.gider) + num(KD.ithalat))}` : 'muhasebeciden ay sonu devrini girin']
+    ['kdv', kdv < 0 ? 'Ödenecek KDV' : 'Devreden KDV alacağı', kdv, '#64748b', KD.devir_tarih ? `${fmtD(KD.devir_tarih)} devri ${fmtTL(KD.devir)} · sonrası hesaplanan −${fmtTL(num(KD.satis) + num(KD.elle_hesaplanan))}, indirilecek +${fmtTL(num(KD.alis) + num(KD.gider) + num(KD.ithalat) + num(KD.platform) + num(KD.elle_indirilecek))}` : 'muhasebeciden ay sonu devrini girin']
   ];
   // halka grafik (SVG): her dilim kendi rengiyle, dokununca detay acilir
   const R = 70, C = 2 * Math.PI * R;
@@ -4434,8 +4434,17 @@ async function raporSermaye(el) {
         sat('Alışlarda indirilecek KDV', num(KD.alis), 'yurt içi faturalı alışlar (ithalat hariç)'),
         sat('Giderlerde indirilecek KDV', num(KD.gider), 'Giderler ekranında “Faturalı” işaretli ödemeler (tutarın %20 KDV dahil olduğu varsayılır)'),
         sat('İthalatta ödenen KDV', num(KD.ithalat), 'ithalat siparişlerinde ödenen KDV’nin indirilebilir kısmı'),
+        sat('Pazaryeri komisyon / kargo faturaları', num(KD.platform), 'pazaryerlerinin kestiği komisyon ve kargo tutarlarındaki KDV (tutar KDV dahil, %20)'),
+        sat('Program dışı kestiğimiz faturalar', -num(KD.elle_hesaplanan), 'aşağıdan elle girilen'),
+        sat('Program dışı bize kesilen faturalar', num(KD.elle_indirilecek), 'aşağıdan elle girilen'),
         sat('Vergi dairesine ödenen KDV', num(KD.odenen), 'Giderler ekranında “KDV ödemesi” kategorisiyle girilen ödemeler'),
         `<tr><td><b>Bugün</b></td><td class="r"><b>${kdv < 0 ? 'ödenecek ' : 'alacak '}${fmtTL(Math.abs(kdv))}</b></td></tr>`], '') : '<p class="tiny">Henüz ay sonu KDV devri girilmedi.</p>';
+      govde += `<div class="card" style="margin-top:12px;padding:12px"><b>Program dışı fatura KDV’si</b><div class="tiny" style="margin:2px 0 8px">İşbaşı ya da program dışında kestiğiniz veya size kesilen faturanın sadece KDV tutarını girin.</div>
+        <div class="seg" id="ke-tur" style="margin-bottom:8px"><button type="button" data-v="Hesaplanan" class="on">Kestiğim fatura (hesaplanan)</button><button type="button" data-v="İndirilecek">Bana kesilen (indirilecek)</button></div>
+        <div class="grid2"><div class="field"><label>Fatura tarihi</label><input class="input" type="date" id="ke-t" value="${today()}"></div>
+        <div class="field"><label>KDV tutarı (TL)</label><input class="input" id="ke-v" inputmode="decimal" placeholder="0,00"></div></div>
+        <div class="field"><label>Açıklama</label><input class="input" id="ke-a" placeholder="Firma / fatura no"></div>
+        <button class="btn primary" id="ke-ok">Ekle</button><div id="ke-list" style="margin-top:10px"></div></div>`;
       govde += `<div class="card" style="margin-top:12px;padding:12px"><b>Yeni ay sonu devri gir</b><div class="tiny" style="margin:2px 0 8px">Muhasebeci beyannameyi verince bildirdiği devreden ya da ödenecek KDV’yi girin; hesap o tarihten yeniden başlar.</div>
         <div class="grid2"><div class="field"><label>Dönem sonu</label><input class="input" type="date" id="kdv-t" value="${addDays(today().slice(0, 8) + '01', -1)}"></div>
         <div class="field"><label>Tutar (TL)</label><input class="input" id="kdv-v" inputmode="decimal" placeholder="0,00"></div></div>
@@ -4447,6 +4456,21 @@ async function raporSermaye(el) {
     modal({ title: x[1], body: ust(k) + govde, foot: '<button class="btn" data-close>Kapat</button>', wide: true, onMount: ({ el: m, close }) => {
       $$('[data-go]', m).forEach((r) => (r.onclick = () => { close(); go(r.dataset.go); }));
       const ky = $('#kdv-y', m); if (!ky) return;
+      let ktur = 'Hesaplanan';
+      $('#ke-tur', m).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; ktur = b.dataset.v; $$('#ke-tur button', m).forEach((y) => y.classList.toggle('on', y === b)); };
+      const keCiz = async () => {
+        const r = await api.get('kdv_elle', `select=*&tarih=gt.${KD.devir_tarih || '1900-01-01'}&order=tarih.desc`).catch(() => []);
+        $('#ke-list', m).innerHTML = r.length ? r.map((x) => `<div class="tiny" style="display:flex;gap:8px;align-items:center;padding:3px 0">${fmtD(x.tarih)} · ${x.tur} · <b>${fmtTL(x.kdv)}</b>${x.aciklama ? ' · ' + esc(x.aciklama) : ''}<a href="#" data-kes="${x.id}" style="margin-left:auto;color:var(--red)">sil</a></div>`).join('') : '';
+        $$('[data-kes]', m).forEach((a) => (a.onclick = async (e) => { e.preventDefault(); try { await api.del('kdv_elle', `id=eq.${a.dataset.kes}`); await api.rpc('sermaye_gunluk_kaydet').catch(() => {}); close(); render(); } catch (err) { fail(err); } }));
+      };
+      keCiz();
+      $('#ke-ok', m).onclick = (e) => busy(e.currentTarget, async () => {
+        const t = $('#ke-t', m).value, v = parseNum($('#ke-v', m).value);
+        if (!t || !(v > 0)) throw new Error('Tarih ve KDV tutarı girin');
+        await api.insert('kdv_elle', [{ tarih: t, tur: ktur, kdv: Math.round(v * 100) / 100, aciklama: $('#ke-a', m).value.trim() || null }]);
+        await api.rpc('sermaye_gunluk_kaydet').catch(() => {});
+        close(); toast('KDV kaydı eklendi', 'ok'); render();
+      }).catch(fail);
       let yon = 1;
       ky.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; yon = +b.dataset.v; $$('button', ky).forEach((y) => y.classList.toggle('on', y === b)); };
       $('#kdv-ok', m).onclick = (e) => busy(e.currentTarget, async () => {
@@ -4520,7 +4544,7 @@ async function sermayeKopru(kutu) {
     const pzK = sg ? sg.pzKom + sg.pzKargo : 0, kartK = sg ? sg.kartBize : 0;
     // KDV hesabi sermayede: satis KDV'si alacakta (+) ve KDV hesabinda (-) birbirini goturur; kalan indirilecek KDV, odemeler ve devir
     const kdvTop = num(Rb.kdv) - num(Ra.kdv) + kdv;
-    const kdvInd = (k) => num(k.alis) + num(k.gider) + num(k.ithalat);
+    const kdvInd = (k) => num(k.alis) + num(k.gider) + num(k.ithalat) + num(k.platform) + num(k.elle_indirilecek) - num(k.elle_hesaplanan);
     const ayniDevir = (kdA.devir_tarih || '') === (kdB.devir_tarih || '');
     const kdvI = ayniDevir ? kdvInd(kdB) - kdvInd(kdA) : kdvInd(kdB), kdvO = ayniDevir ? num(kdB.odenen) - num(kdA.odenen) : num(kdB.odenen);
     const kdvD = kdvTop - kdvI - kdvO; // devir girisi / devir duzeltmesi (+ satis KDV'si kaynak farki)
@@ -4551,7 +4575,7 @@ async function sermayeKopru(kutu) {
     const alacakFark = kalan - gecmis - sayim - stokFark - kasaFark - yoldaFark - plBekFark;
     const K = [
       ['Brüt kâr', brutKar, `${kar.length ? fmtN(new Set(kar.map((r) => r.siparis_id)).size) + ' siparişin satış − maliyeti (KDV hariç)' : 'bu dönemde sevk edilen satış yok'}`],
-      ['İndirilecek KDV', kdvI, 'faturalı alış, gider ve ithalatta ödenen KDV · KDV hesabına geçer (satışlardaki KDV alacak ile KDV hesabında birbirini götürür)'],
+      ['İndirilecek KDV', kdvI, 'faturalı alış, gider, ithalat ve pazaryeri komisyon/kargo faturalarındaki KDV (program dışı faturalar dahil) · KDV hesabına geçer (satışlardaki KDV alacak ile KDV hesabında birbirini götürür)'],
       ['Ödenen KDV', kdvO, 'vergi dairesine ödenen KDV (gider olarak düşer, KDV borcunu kapatır)'],
       [!ayniDevir && kdB.devir_tarih ? 'KDV devri (muhasebeci)' : 'KDV hesabı farkı', kdvD, !ayniDevir && kdB.devir_tarih ? `${fmtD(kdB.devir_tarih)} itibarıyla bildirilen ${num(kdB.devir) >= 0 ? 'devreden KDV alacağı' : 'ödenecek KDV'} sermayeye eklendi` : 'sevk durumu sonradan değişen satışların KDV’si'],
       ['Pazaryeri komisyon ve kargo', -pzK, sg ? Object.entries(sg.kanal).filter(([, k]) => k.kom + k.kargo).map(([p, k]) => `${esc(p)} ${fmtTL(k.kom + k.kargo)}`).join(' · ') : ''],
@@ -13084,7 +13108,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.39';
+const APP_V = '4.40';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
