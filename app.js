@@ -3029,6 +3029,31 @@ async function viewCariDetay(id) {
   });
 }
 
+// Siparisin kucuk pencerede ozeti (cari ekstreden): urunler, toplamlar, durum
+async function sipOnizle(id) {
+  const [[sp], kal] = await Promise.all([
+    api.get('v_siparisler', `select=*&id=eq.${id}`),
+    api.get('siparis_kalemleri', `select=*,urunler(ad,kod,birim)&siparis_id=eq.${id}&order=id.asc`)
+  ]);
+  if (!sp) throw new Error('Sipariş bulunamadı');
+  modal({
+    title: `Fiş ${sp.fis_no} · ${fmtD(sp.tarih)}`,
+    wide: true,
+    body: `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:10px">
+        <div><b>${esc(sp.cari_unvan || '')}</b><div class="small muted" style="margin-top:4px">${tipBadge(sp.fatura_tipi)} ${durumBadge(sp.durum)}${sp.gonderim_sekli ? ` · ${esc(sp.gonderim_sekli)}` : ''}${sp.sevk_tarihi ? ` · sevk ${fmtD(sp.sevk_tarihi)}` : ''}</div></div>
+        <div class="right"><div class="tiny">Genel toplam</div><div style="font-size:19px;font-weight:800" class="num">${fmtTL(sp.genel_toplam)}</div></div></div>
+      <div class="table-wrap" style="margin:0 -4px"><table class="tbl"><thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Birim fiyat</th><th class="r">Tutar</th></tr></thead>
+        <tbody>${kal.map((k) => `<tr><td>${esc(k.urunler?.ad || '')}<div class="tiny">${esc(k.urunler?.kod || '')}</div></td><td class="r">${fmtN(k.miktar)} ${esc(k.urunler?.birim || '')}</td><td class="r">${fmtTL(k.birim_fiyat)}</td><td class="r">${fmtTL(num(k.miktar) * num(k.birim_fiyat))}</td></tr>`).join('')}</tbody>
+        <tfoot>${num(sp.iskonto_tutar) > 0 ? `<tr><td colspan="3" class="r">İskonto</td><td class="r neg">−${fmtTL(sp.iskonto_tutar)}</td></tr>` : ''}
+          <tr><td colspan="3" class="r">Ara toplam</td><td class="r">${fmtTL(sp.ara_toplam)}</td></tr>
+          ${sp.fatura_tipi === 'R' ? `<tr><td colspan="3" class="r">KDV</td><td class="r">${fmtTL(sp.kdv_tutari)}</td></tr>` : ''}
+          <tr><td colspan="3" class="r"><b>Genel toplam</b></td><td class="r"><b>${fmtTL(sp.genel_toplam)}</b></td></tr></tfoot></table></div>
+      ${sp.aciklama ? `<p class="small muted" style="margin-bottom:0">${esc(sp.aciklama)}</p>` : ''}`,
+    foot: `<button class="btn" data-close>Kapat</button><button class="btn primary" id="so-git">${icon('order')}Siparişe git</button>`,
+    onMount: (m) => { $('#so-git', m.el).addEventListener('click', () => { m.close(); go(`#/siparis/${id}`); }); }
+  });
+}
+
 /* Cari hareketi duzenle: elle girilen kayitlar (tahsilat, acilis, duzeltme) duzenlenir;
    siparisten otomatik gelen kayitlar siparis uzerinden duzenlenir. */
 function cariHareketDuzenle(h, c) {
@@ -3043,8 +3068,8 @@ function cariHareketDuzenle(h, c) {
     });
     return;
   }
-  // siparisten gelen kayit: aciklama penceresi yerine siparis dogrudan acilir
-  if (h.otomatik && h.siparis_id) { go(`#/siparis/${h.siparis_id}`); return; }
+  // siparisten gelen kayit: siparis kucuk pencerede acilir; "Siparişe git" sayfasina goturur
+  if (h.otomatik && h.siparis_id) { sipOnizle(h.siparis_id).catch(fail); return; }
   if (h.otomatik) {
     modal({
       title: `${h.islem} · ${fmtD(h.tarih)}`,
@@ -13053,7 +13078,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.37';
+const APP_V = '4.38';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
