@@ -1,0 +1,3 @@
+-- KDV hesabi (v4.36): kdv_devir tablosu (muhasebecinin ay sonu devri), kdv_indirilebilir(), kdv_tarihte(p),
+-- sermaye_gunluk.kdv sutunu; sermaye_ozet / sermaye_gunluk_kaydet KDV'yi toplama katar,
+-- yoldaki ithalattan ithalat KDV'sinin indirilebilir kismi cikarilir. Supabase migration'lari: kdv_hesabi, sermaye_kdv.

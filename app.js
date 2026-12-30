@@ -292,7 +292,7 @@ if (CEV) {
    ayni sirayla sunucuya gonderilir. Cevrimdisi olusan kayitlara gecici (eksi) numara verilir; gonderirken gercek
    numarayla degistirilir, bu yuzden ayni kayda bagli sonraki islemler de dogru kayda gider. */
 /* ------------------------------------------------------------------ */
-const OKUMA_RPC = new Set(['perakende_bagsiz', 'cin_maliyet', 'entegrasyon_alanlar', 'kar_raporu', 'panel_ozet', 'sermaye_ozet', 'siparis_maliyet', 'yedek_tam']);
+const OKUMA_RPC = new Set(['perakende_bagsiz', 'cin_maliyet', 'entegrasyon_alanlar', 'kar_raporu', 'panel_ozet', 'sermaye_ozet', 'siparis_maliyet', 'yedek_tam', 'kdv_tarihte']);
 const GECICI_RE = /-1\d{9}/g; // gecici numaralar: -1000000001, -1000000002 ...
 const cevrim = {
   _db: null, cevrimdisi: !navigator.onLine,
@@ -4317,12 +4317,14 @@ async function sermayeHesap() {
   const stok = num(oz.stok?.deger), yolda = ylFab + ylMas, alacak = num(oz.alacak?.toplam), kasaTop = kasa.reduce((a, k) => a + kasaTL(k), 0);
   const cek = (oz.portfoy || []).reduce((a, x) => a + num(x.tl), 0);
   const plOdeme = (oz.platform || []).reduce((a, x) => a + num(x.tl), 0), plTeslim = (oz.platform_teslim || []).reduce((a, x) => a + num(x.tl), 0), platform = plOdeme + plTeslim;
-  return { oz, kasa, yl, ylFab, ylMas, stok, yolda, alacak, kasaTop, cek, platform, plOdeme, plTeslim, borc: num(oz.borc?.toplam), toplam: stok + yolda + alacak + kasaTop + cek + platform };
+  const kdv = num(oz.kdv?.net); // + devreden KDV alacagi, - odenecek KDV (muhasebecinin ay sonu devri + sonraki hareketler)
+  return { oz, kasa, yl, ylFab, ylMas, stok, yolda, alacak, kasaTop, cek, platform, plOdeme, plTeslim, kdv, borc: num(oz.borc?.toplam), toplam: stok + yolda + alacak + kasaTop + cek + platform + kdv };
 }
 async function raporSermaye(el) {
   const [h, urunler, alC] = await Promise.all([sermayeHesap(), cache.urunler(),
     api.get('v_cariler', 'select=id,unvan,tip,bakiye,ithalat_tahsil,son_hareket&or=(bakiye.gt.0.005,ithalat_tahsil.gt.0.005)&order=bakiye.desc&limit=2000').catch(() => [])]);
-  const { oz, kasa, yl, ylFab, ylMas, stok, yolda, alacak, kasaTop, cek, platform, plOdeme, plTeslim, borc, toplam } = h;
+  const { oz, kasa, yl, ylFab, ylMas, stok, yolda, alacak, kasaTop, cek, platform, plOdeme, plTeslim, kdv, borc, toplam } = h;
+  const KD = oz.kdv || {};
   // ana sayfadaki "Acik alacak" cari bakiyelerinin toplamidir; sermayede bekleyen ithalat siparisine verilen avans ayni carinin borcundan dusulur (net)
   const alBrut = alC.filter((c) => num(c.bakiye) > 0.005).reduce((a, c) => a + num(c.bakiye), 0), alMahsup = Math.max(alBrut - alacak, 0);
   const uBy = Object.fromEntries(urunler.map((u) => [u.id, u]));
@@ -4336,7 +4338,8 @@ async function raporSermaye(el) {
     ['alacak', 'Müşteri alacakları', alacak, '#f59e0b', `${oz.alacak?.cari || 0} cari${alMahsup > 0.5 ? ` · cari bakiyeleri ${fmtTL(alBrut)}, ithalat avansı mahsup −${fmtTL(alMahsup)}` : ''}`],
     ['cek', 'Portföydeki çek / senet', cek, '#b45309', (oz.portfoy || []).map((x) => `${x.adet} ${esc(x.tur).toLocaleLowerCase('tr')}`).join(' · ') || 'yok'],
     ['platform', 'Platformlardan yatacak', platform, '#0e9fbf', `ödeme planında ${fmtTL(plOdeme)}${plTeslim ? ` · teslim bekleyen ${fmtTL(plTeslim)}` : ''}`],
-    ['kasa', 'Kasa / banka', kasaTop, '#16a36a', `${kasa.length} hesap`]
+    ['kasa', 'Kasa / banka', kasaTop, '#16a36a', `${kasa.length} hesap`],
+    ['kdv', kdv < 0 ? 'Ödenecek KDV' : 'Devreden KDV alacağı', kdv, '#64748b', KD.devir_tarih ? `${fmtD(KD.devir_tarih)} devri ${fmtTL(KD.devir)} · sonrası hesaplanan −${fmtTL(KD.satis)}, indirilecek +${fmtTL(num(KD.alis) + num(KD.gider) + num(KD.ithalat))}` : 'muhasebeciden ay sonu devrini girin']
   ];
   // halka grafik (SVG): her dilim kendi rengiyle, dokununca detay acilir
   const R = 70, C = 2 * Math.PI * R;
@@ -4390,10 +4393,37 @@ async function raporSermaye(el) {
         ...(oz.platform_teslim || []).map((y) => [y.platform + ' · teslim bekleyen', `${y.adet} sipariş · teslimden sonra hakedişe girer (net tahmini)`, y.tl])]
         .sort((a, b) => num(b[2]) - num(a[2])).map(([a, d, t]) => `<tr><td><b>${esc(a)}</b><div class="tiny">${d}</div></td><td class="r"><b>${fmtTL(t)}</b></td>${pay(t)}</tr>`), 'Bekleyen platform ödemesi yok')
         + '<p class="tiny">Gün gün dökümü Ödemeler bölümünde.</p>';
+    } else if (k === 'kdv') {
+      const sat = (ad, v, alt) => `<tr><td><b>${ad}</b>${alt ? `<div class="tiny">${alt}</div>` : ''}</td><td class="r"><b>${v > 0.005 ? '+' : v < -0.005 ? '−' : ''}${fmtTL(Math.abs(v))}</b></td></tr>`;
+      govde = KD.devir_tarih ? tablo([['Kalem'], ['Tutar', 1]], [
+        sat(`${fmtD(KD.devir_tarih)} devri`, num(KD.devir), num(KD.devir) >= 0 ? 'muhasebecinin bildirdiği devreden KDV alacağı' : 'muhasebecinin bildirdiği ödenecek KDV'),
+        sat('Satışlarda hesaplanan KDV', -num(KD.satis), 'sevk edilen faturalı (R) satışlar − iptaller'),
+        sat('Alışlarda indirilecek KDV', num(KD.alis), 'yurt içi faturalı alışlar (ithalat hariç)'),
+        sat('Giderlerde indirilecek KDV', num(KD.gider), 'Giderler ekranında “Faturalı” işaretli ödemeler (tutarın %20 KDV dahil olduğu varsayılır)'),
+        sat('İthalatta ödenen KDV', num(KD.ithalat), 'ithalat siparişlerinde ödenen KDV’nin indirilebilir kısmı'),
+        sat('Vergi dairesine ödenen KDV', num(KD.odenen), 'Giderler ekranında “KDV ödemesi” kategorisiyle girilen ödemeler'),
+        `<tr><td><b>Bugün</b></td><td class="r"><b>${kdv < 0 ? 'ödenecek ' : 'alacak '}${fmtTL(Math.abs(kdv))}</b></td></tr>`], '') : '<p class="tiny">Henüz ay sonu KDV devri girilmedi.</p>';
+      govde += `<div class="card" style="margin-top:12px;padding:12px"><b>Yeni ay sonu devri gir</b><div class="tiny" style="margin:2px 0 8px">Muhasebeci beyannameyi verince bildirdiği devreden ya da ödenecek KDV’yi girin; hesap o tarihten yeniden başlar.</div>
+        <div class="grid2"><div class="field"><label>Dönem sonu</label><input class="input" type="date" id="kdv-t" value="${addDays(today().slice(0, 8) + '01', -1)}"></div>
+        <div class="field"><label>Tutar (TL)</label><input class="input" id="kdv-v" inputmode="decimal" placeholder="0,00"></div></div>
+        <div class="seg" id="kdv-y" style="margin-bottom:8px"><button type="button" data-v="1" class="on">Devreden KDV (alacak)</button><button type="button" data-v="-1">Ödenecek KDV</button></div>
+        <button class="btn primary" id="kdv-ok">Kaydet</button></div>`;
     } else if (k === 'kasa') {
       govde = tablo([['Hesap'], ['Bakiye', 1], PAY], kasa.map((y) => `<tr><td><b>${esc(y.ad)}</b>${y.aciklama ? `<div class="tiny">${esc(y.aciklama)}</div>` : ''}</td><td class="r"><b>${fmtTL(kasaTL(y))}</b>${y.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(y.tutar, y.para_birimi)}</div>` : ''}</td>${pay(kasaTL(y))}</tr>`), 'Kasa hesabı yok');
     }
-    modal({ title: x[1], body: ust(k) + govde, foot: '<button class="btn" data-close>Kapat</button>', wide: true, onMount: ({ el: m, close }) => { $$('[data-go]', m).forEach((r) => (r.onclick = () => { close(); go(r.dataset.go); })); } });
+    modal({ title: x[1], body: ust(k) + govde, foot: '<button class="btn" data-close>Kapat</button>', wide: true, onMount: ({ el: m, close }) => {
+      $$('[data-go]', m).forEach((r) => (r.onclick = () => { close(); go(r.dataset.go); }));
+      const ky = $('#kdv-y', m); if (!ky) return;
+      let yon = 1;
+      ky.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; yon = +b.dataset.v; $$('button', ky).forEach((y) => y.classList.toggle('on', y === b)); };
+      $('#kdv-ok', m).onclick = (e) => busy(e.currentTarget, async () => {
+        const t = $('#kdv-t', m).value, v = parseNum($('#kdv-v', m).value);
+        if (!t || isNaN(v)) throw new Error('Tarih ve tutar girin');
+        await api.insert('kdv_devir', [{ donem_sonu: t, tutar: Math.round(yon * v * 100) / 100, aciklama: `${fmtD(t)} devri (${yon > 0 ? 'devreden KDV' : 'ödenecek KDV'})` }], { upsert: true, onConflict: 'donem_sonu' });
+        await api.rpc('sermaye_gunluk_kaydet').catch(() => {});
+        close(); toast('KDV devri kaydedildi', 'ok'); render();
+      }).catch(fail);
+    } });
   };
   $$('[data-sd]', el).forEach((b) => (b.onclick = () => ac(b.dataset.sd).catch(fail)));
   sermayeTrend($('#sm-trend', el), K).catch((e) => { const t = $('#sm-trend', el); if (t) t.innerHTML = `<div class="tiny">Günlük değişim yüklenemedi: ${esc(e.message || e)}</div>`; });
@@ -4406,7 +4436,7 @@ async function raporSermaye(el) {
 async function sermayeKopru(kutu) {
   if (!kutu) return;
   const ui = state.ui.smKopru ||= { per: '30' };
-  const gunler = await api.get('sermaye_gunluk', 'select=tarih,toplam,borc,stok,yolda,kasa,guncelleme&order=tarih.asc&limit=5000');
+  const gunler = await api.get('sermaye_gunluk', 'select=tarih,toplam,borc,stok,yolda,kasa,kdv,guncelleme&order=tarih.asc&limit=5000');
   if (gunler.length < 2) { kutu.innerHTML = '<h2>Kâr → sermaye köprüsü</h2><div class="tiny">Köprü için en az iki günlük sermaye kaydı gerekiyor.</div>'; return; }
   const ilkG = gunler[0].tarih, sonG = gunler[gunler.length - 1].tarih;
   const ayBas = (d) => d.slice(0, 8) + '01';
@@ -4432,12 +4462,13 @@ async function sermayeKopru(kutu) {
       api.get('kasa_hareketleri', `select=tutar,kaynak,kasa_id&kaynak=in.(acilis,duzeltme)&tarih=gte.${bas}&tarih=lte.${b}&limit=5000`)
     ]);
     const sg = await satisGiderleri(kar.map((r) => r.siparis_id), bas, b).catch(() => null);
+    const [kdA, kdB] = await Promise.all([a, b].map((t) => api.rpc('kdv_tarihte', { p: t }).then((r) => (Array.isArray(r) ? r[0] : r) || {}).catch(() => ({}))));
     // mutabakat icin: donemdeki tum stok ve kasa hareketleri, ithalat odemeleri, a gunu fotografindan SONRA girilen gecmis tarihli kayitlar
     const g0 = Ra.guncelleme || (a + 'T23:59:59Z'), G = encodeURIComponent(g0);
     const [stH, kasaT, ithO, gcStok, gcCari, gcKasa, urL, kasalar, plB] = await Promise.all([
       api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
       api.get('kasa_hareketleri', `select=tutar,kasa_id&tarih=gte.${bas}&tarih=lte.${b}&limit=20000`),
-      api.get('v_odeme_takvimi', `select=tutar_tl&odendi=is.true&yon=eq.${E('Ödeme')}&cin_siparis_id=not.is.null&odeme_tarihi=gte.${bas}&odeme_tarihi=lte.${b}&limit=5000`),
+      api.get('v_odeme_takvimi', `select=tutar_tl,kategori,aciklama&odendi=is.true&yon=eq.${E('Ödeme')}&cin_siparis_id=not.is.null&odeme_tarihi=gte.${bas}&odeme_tarihi=lte.${b}&limit=5000`),
       api.get('stok_hareketleri', `select=urun_id,tur,islem,miktar,birim_maliyet,belge_no,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
       api.get('v_cari_ekstre', `select=islem,borc,alacak,belge_no,cari_unvan,tarih,sevk_bekliyor&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
       api.get('kasa_hareketleri', `select=tutar,kasa_id,kaynak,tarih&tarih=lte.${a}&olusturma=gt.${G}&limit=5000`),
@@ -4454,7 +4485,13 @@ async function sermayeKopru(kutu) {
     const kasaD = sum(kasaH, (k) => num(k.tutar));
     const dNet = net(Rb) - net(Ra);
     const pzK = sg ? sg.pzKom + sg.pzKargo : 0, kartK = sg ? sg.kartBize : 0;
-    const acik = brutKar + kdv + gelir - giderOd + elle + kasaD - pzK - kartK, kalan = dNet - acik;
+    // KDV hesabi sermayede: satis KDV'si alacakta (+) ve KDV hesabinda (-) birbirini goturur; kalan indirilecek KDV, odemeler ve devir
+    const kdvTop = num(Rb.kdv) - num(Ra.kdv) + kdv;
+    const kdvInd = (k) => num(k.alis) + num(k.gider) + num(k.ithalat);
+    const ayniDevir = (kdA.devir_tarih || '') === (kdB.devir_tarih || '');
+    const kdvI = ayniDevir ? kdvInd(kdB) - kdvInd(kdA) : kdvInd(kdB), kdvO = ayniDevir ? num(kdB.odenen) - num(kdA.odenen) : num(kdB.odenen);
+    const kdvD = kdvTop - kdvI - kdvO; // devir girisi / devir duzeltmesi (+ satis KDV'si kaynak farki)
+    const acik = brutKar + gelir - giderOd + elle + kasaD - pzK - kartK + kdvTop, kalan = dNet - acik;
     // --- kalan farkin kalem kalem dagitimi ---
     const UF = Object.fromEntries(urL.map((u) => [u.id, num(u.son_alis_fiyati)])), KS = Object.fromEntries(kasalar.map((k) => [k.id, k]));
     const kasaTLh = (x) => { const k = KS[x.kasa_id]; return num(x.tutar) * (!k || k.para_birimi === 'TRY' ? 1 : num(k.kur) || guncelKur(k.para_birimi) || 1); };
@@ -4471,7 +4508,8 @@ async function sermayeKopru(kutu) {
     // 4) kasa: kasadaki gercek degisim - hareketlerin toplami (doviz kasasinin kuru, elle bakiye degisikligi)
     const kasaFark = (num(Rb.kasa) - num(Ra.kasa)) - sum(kasaT, kasaTLh) - gcK;
     // 5) yoldaki ithalat: gercek degisim - ithalat odemeleri (teslim alinanlar stoğa gecer; o farkin karsiligi stok satirinda)
-    const yoldaFark = (num(Rb.yolda) - num(Ra.yolda)) - sum(ithO, (o) => num(o.tutar_tl));
+    const kdvIndir = (o) => { const m = String(o.aciklama || '').match(/İndirilebilir ([0-9.]+(?:,[0-9]+)?)/); return m ? parseNum(m[1]) : num(o.tutar_tl); };
+    const yoldaFark = (num(Rb.yolda) - num(Ra.yolda)) - sum(ithO, (o) => num(o.tutar_tl) - (o.kategori === 'İthalat KDV' ? kdvIndir(o) : 0));
     // 6) sevk bekleyen pazaryeri siparisleri: sermayede siparis gelince hakedis (net) olarak sayilir, kar ise sevkte yazilir
     const plNet = (x) => (x.net != null ? num(x.net) : num(x.brut) - num(x.komisyon) - (x.kargo_kesinti != null ? num(x.kargo_kesinti) : num(x.kargo_tahmin)));
     const plBek = (t) => plB.filter((x) => !x.iade_durum && String(x.tarih).slice(0, 10) <= t && (!x.sevk_tarihi || x.sevk_tarihi > t));
@@ -4480,7 +4518,9 @@ async function sermayeKopru(kutu) {
     const alacakFark = kalan - gecmis - sayim - stokFark - kasaFark - yoldaFark - plBekFark;
     const K = [
       ['Brüt kâr', brutKar, `${kar.length ? fmtN(new Set(kar.map((r) => r.siparis_id)).size) + ' siparişin satış − maliyeti (KDV hariç)' : 'bu dönemde sevk edilen satış yok'}`],
-      ['Satışlardaki KDV', kdv, 'alacağa KDV dahil yazılır; devlete ödenince sermayeden çıkar'],
+      ['İndirilecek KDV', kdvI, 'faturalı alış, gider ve ithalatta ödenen KDV · KDV hesabına geçer (satışlardaki KDV alacak ile KDV hesabında birbirini götürür)'],
+      ['Ödenen KDV', kdvO, 'vergi dairesine ödenen KDV (gider olarak düşer, KDV borcunu kapatır)'],
+      [!ayniDevir && kdB.devir_tarih ? 'KDV devri (muhasebeci)' : 'KDV hesabı farkı', kdvD, !ayniDevir && kdB.devir_tarih ? `${fmtD(kdB.devir_tarih)} itibarıyla bildirilen ${num(kdB.devir) >= 0 ? 'devreden KDV alacağı' : 'ödenecek KDV'} sermayeye eklendi` : 'sevk durumu sonradan değişen satışların KDV’si'],
       ['Pazaryeri komisyon ve kargo', -pzK, sg ? Object.entries(sg.kanal).filter(([, k]) => k.kom + k.kargo).map(([p, k]) => `${esc(p)} ${fmtTL(k.kom + k.kargo)}`).join(' · ') : ''],
       ['Kart / PayTR komisyonu', -kartK, 'PayTR kesintisinin bize kalan kısmı (müşteriye yansıtılan hariç)'],
       ['Giderler', -giderOd, `${gider.filter((g) => g.yon === 'Ödeme').length} ödeme · Giderler ekranındaki ödenmiş kayıtlar`],
@@ -10465,7 +10505,7 @@ function gnTakvimCiz(items, kasaTop, gunSec, gecmis = []) {
 /* Giderler odeme_plani'nda tutulur (kaynak 'Gider'): odenmemisler Odemeler'de ve nakit akisinda gorunur, */
 /* odenince secilen kasadan duser. Sabit giderler her ay icin otomatik odeme satiri uretir (6 ay ileri). */
 /* ------------------------------------------------------------------ */
-const GIDER_KAT = ['Kira', 'Maaş / SGK', 'Elektrik / su / doğalgaz', 'İnternet / telefon', 'Yakıt / araç', 'Yemek', 'Kargo / ambalaj', 'Reklam', 'Muhasebe', 'Banka / POS komisyonu', 'Vergi', 'Ofis / kırtasiye', 'Bakım / onarım', 'Diğer'];
+const GIDER_KAT = ['Kira', 'Maaş / SGK', 'Elektrik / su / doğalgaz', 'İnternet / telefon', 'Yakıt / araç', 'Yemek', 'Kargo / ambalaj', 'Reklam', 'Muhasebe', 'Banka / POS komisyonu', 'Vergi', 'KDV ödemesi', 'Ofis / kırtasiye', 'Bakım / onarım', 'Diğer'];
 const GIDER_OS = ['Nakit', 'Havale / EFT', 'Kredi kartı', 'Diğer'];
 const GELIR_KAT = ['Kira geliri', 'Faiz / getiri', 'Komisyon', 'Hizmet geliri', 'Diğer'];
 // Odemeler'deki genel kategori (veritabanindaki gider_plan_kategori ile ayni)
@@ -13011,7 +13051,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.35';
+const APP_V = '4.36';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
