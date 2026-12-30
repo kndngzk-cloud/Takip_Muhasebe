@@ -3043,6 +3043,8 @@ function cariHareketDuzenle(h, c) {
     });
     return;
   }
+  // siparisten gelen kayit: aciklama penceresi yerine siparis dogrudan acilir
+  if (h.otomatik && h.siparis_id) { go(`#/siparis/${h.siparis_id}`); return; }
   if (h.otomatik) {
     modal({
       title: `${h.islem} · ${fmtD(h.tarih)}`,
@@ -13051,7 +13053,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.36';
+const APP_V = '4.37';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
