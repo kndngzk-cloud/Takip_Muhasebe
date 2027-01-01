@@ -34,8 +34,19 @@
   </style>
 </head>
 <body>
-  <div id="app"></div>
-  <script src="config.js"></script>
-  <script src="harcama.js?v=5"></script>
+  <div id="app"><div style="min-height:100vh;display:grid;place-items:center;color:#8a93a6;font:15px -apple-system,sans-serif">Yükleniyor…</div></div>
+  <script>
+    // beyaz ekran kalmasin: yukleme ya da calisma hatasi ekranda yazsin (yeniden dene dugmesiyle)
+    window.addEventListener('error', function (e) {
+      var a = document.getElementById('app'); if (!a || a.getAttribute('data-hata')) return;
+      if (a.children.length && !a.textContent.match(/^Yükleniyor/)) return; // program acildiysa dokunma
+      a.setAttribute('data-hata', '1');
+      a.innerHTML = '<div style="padding:40px 20px;font:15px -apple-system,sans-serif;text-align:center"><b>Program açılamadı</b><p style="color:#5b6578">' +
+        String((e && (e.message || (e.target && e.target.src))) || 'Bilinmeyen hata').replace(/[<>&]/g, '') +
+        '</p><button onclick="location.reload()" style="font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#2563eb;color:#fff">Yeniden dene</button></div>';
+    }, true);
+  </script>
+  <script src="config.js?v=2"></script>
+  <script src="harcama.js?v=6"></script>
 </body>
 </html>
