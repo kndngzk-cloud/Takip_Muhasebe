@@ -2386,13 +2386,34 @@ function maliyetOzetHtml(mo) {
 const islemBadge = (h) => `<span class="badge ${h.tur === 'Giriş' ? 'b-green' : 'b-red'}">${esc(h.islem)}</span>`;
 // Bekleyen (sevk edilmemis) siparis kalemleri: siparis tarihine gore, KDV haric ve iskonto dusulmus tutar
 async function bekleyenSatislar(bas, bit, urunId) {
-  let q = `select=siparis_id,urun_id,miktar,birim_fiyat,hesap_grubu,urunler(ad),siparisler!inner(tarih,durum,fatura_tipi,iskonto_kat)&siparisler.durum=eq.${encodeURIComponent('Beklemede')}&limit=20000`;
+  let q = `select=siparis_id,urun_id,miktar,birim_fiyat,hesap_grubu,urunler(ad),siparisler!inner(fis_no,tarih,durum,fatura_tipi,iskonto_kat,cariler(unvan))&siparisler.durum=eq.${encodeURIComponent('Beklemede')}&limit=20000`;
   if (bas) q += `&siparisler.tarih=gte.${bas}`;
   if (bit) q += `&siparisler.tarih=lte.${bit}`;
   if (urunId) q += `&urun_id=eq.${urunId}`;
   const r = await api.get('siparis_kalemleri', q);
   return r.map((k) => ({ siparis_id: k.siparis_id, urun_id: k.urun_id, urun_ad: k.urunler?.ad || '#' + k.urun_id, miktar: num(k.miktar),
-    tutar: num(k.miktar) * num(k.birim_fiyat) * (k.siparisler?.iskonto_kat != null ? num(k.siparisler.iskonto_kat) : 1), fatura_tipi: k.siparisler?.fatura_tipi, grup: k.hesap_grubu || 'GRADDE' }));
+    tutar: num(k.miktar) * num(k.birim_fiyat) * (k.siparisler?.iskonto_kat != null ? num(k.siparisler.iskonto_kat) : 1), fatura_tipi: k.siparisler?.fatura_tipi, grup: k.hesap_grubu || 'GRADDE',
+    fis_no: k.siparisler?.fis_no, tarih: k.siparisler?.tarih, cari_unvan: k.siparisler?.cariler?.unvan || '', bekleyen: true }));
+}
+
+// Ortalamanin hangi siparislerden / partilerden geldigi: kucuk pencere (satira dokununca siparis onizlemesi)
+function ortDetay(baslik, rows, bek, al, birim = 'adet') {
+  const sat = [...(rows || []).map((r) => ({ id: r.siparis_id, fis: r.fis_no, tarih: r.tarih, cari: r.cari_unvan, tip: r.fatura_tipi, m: num(r.miktar), t: num(r.satis_tutari), mal: num(r.miktar) - num(r.maliyetsiz_miktar) > 0 ? num(r.maliyet) / (num(r.miktar) - num(r.maliyetsiz_miktar)) : null, bek: false })),
+    ...(bek || []).map((r) => ({ id: r.siparis_id, fis: r.fis_no, tarih: r.tarih, cari: r.cari_unvan, tip: r.fatura_tipi, m: r.miktar, t: r.tutar, mal: null, bek: true }))]
+    .sort((a, b) => String(b.tarih).localeCompare(String(a.tarih)) || (b.fis || 0) - (a.fis || 0));
+  const sm = sat.reduce((x, r) => x + r.m, 0), st = sat.reduce((x, r) => x + r.t, 0);
+  const alM = (al || []).reduce((x, h) => x + num(h.miktar), 0), alT = (al || []).reduce((x, h) => x + num(h.miktar) * num(h.birim_maliyet), 0);
+  const body = `${sat.length ? `<div class="table-wrap"><table class="tbl stack"><thead><tr><th>Fiş</th><th>Tarih</th><th>Cari</th><th class="r">Adet</th><th class="r">Birim fiyat</th><th class="r">Tutar</th><th class="r">Birim maliyet</th></tr></thead><tbody>
+      ${sat.map((r) => `<tr class="click" data-sid="${r.id}"><td class="num"><b>${r.fis ?? ''}</b> ${tipBadge(r.tip)}${r.bek ? ' <span class="badge b-orange">bekleyen</span>' : ''}</td><td class="num small" data-l="Tarih">${fmtD(r.tarih)}</td><td class="w small">${esc(r.cari || '')}</td>
+        <td class="r" data-l="Adet">${fmtN(r.m)}</td><td class="r" data-l="Birim fiyat"><b>${r.m ? fmtTL(r.t / r.m) : '–'}</b></td><td class="r" data-l="Tutar">${fmtTL(r.t)}</td><td class="r small" data-l="Maliyet">${r.mal != null ? fmtTL(r.mal) : r.bek ? '<span class="tiny">sevkte</span>' : '–'}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">Toplam · ${new Set(sat.map((r) => r.id)).size} sipariş</td><td class="r">${fmtN(sm)}</td><td class="r">${sm ? fmtTL(st / sm) : '–'}</td><td class="r">${fmtTL(st)}</td><td></td></tr></tfoot></table></div>` : '<p class="tiny">Bu aralıkta satış yok.</p>'}
+    ${al && al.length ? `<div class="section-title" style="margin-top:14px">Alış partileri</div><div class="table-wrap"><table class="tbl stack"><thead><tr><th>Tarih</th><th>Kaynak</th><th class="r">Adet</th><th class="r">Birim maliyet</th></tr></thead><tbody>
+      ${al.map((h) => `<tr><td class="num small">${fmtD(h.tarih)}</td><td class="w small">${esc(h.cin_kalemler?.cin_siparisler ? `İthalat ${h.cin_kalemler.cin_siparisler.kod || '#' + h.cin_kalemler.cin_siparisler.no}` : h.tedarikci || h.belge_no || 'Alış')}</td><td class="r" data-l="Adet">${fmtN(h.miktar)}</td><td class="r" data-l="Birim maliyet"><b>${fmtTL(h.birim_maliyet)}</b>${h.doviz_maliyet != null && h.para_birimi && h.para_birimi !== 'TRY' ? `<div class="tiny">${fmtPB(h.doviz_maliyet, h.para_birimi)}</div>` : ''}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="2">Toplam</td><td class="r">${fmtN(alM)}</td><td class="r">${alM ? fmtTL(alT / alM) : '–'}</td></tr></tfoot></table></div>` : ''}
+    <p class="tiny" style="margin-bottom:0">Birim fiyat KDV hariç ve iskonto düşülmüş. Satıra dokununca sipariş açılır.</p>`;
+  modal({ title: baslik, wide: true, body, foot: '<button class="btn" data-close>Kapat</button>', onMount: ({ el: m, close }) => {
+    $$('[data-sid]', m).forEach((tr) => (tr.onclick = () => { close(); sipOnizle(+tr.dataset.sid).catch(fail); }));
+  } });
 }
 
 // Urun sayfasi: secilen tarih araliginda agirlikli ortalama satis fiyati, satilan malin ortalama maliyeti, ortalama alis maliyeti
@@ -2438,12 +2459,14 @@ async function urunOrtalama(kutu, u, har) {
     const ortMal = T.mm > 0 ? T.mal / T.mm : null, ortSat = T.m ? T.st / T.m : null;
     const bekY = ui.bek && T.bm ? ` <span style="color:var(--orange)">(${fmtN(T.bm)} bekleyen dahil)</span>` : '';
     g.innerHTML = `<div class="kpis" style="margin-bottom:6px">
-        <div class="kpi"><div class="l">Ort. satış fiyatı</div><div class="v num">${rows ? ort(T) : '–'}</div><div class="s">${rows ? `${fmtN(T.m)} ${esc(u.birim || 'adet')} · ${T.sip} sipariş${bekY}` : 'hesaplanamadı'}</div></div>
-        <div class="kpi purple"><div class="l">R · GR</div><div class="v num" style="font-size:16px">${ort(R)} · ${ort(G)}</div><div class="s">R ${fmtN(R.m)} · GR ${fmtN(G.m)} ${esc(u.birim || 'adet')}</div></div>
-        <div class="kpi orange"><div class="l">Satılanın ort. maliyeti</div><div class="v num">${ortMal != null ? fmtTL(ortMal) : '–'}</div><div class="s">${ortMal != null && ortSat ? `adet başı kâr ${fmtTL(ortSat - ortMal)} · marj ${fmtN(Math.round(((ortSat - ortMal) / ortSat) * 1000) / 10)}%` : 'FIFO / LIFO'}${T.m - T.mm > 0 ? ` · ${fmtN(T.m - T.mm)} maliyetsiz` : ''}</div></div>
-        <div class="kpi green"><div class="l">Ort. alış maliyeti</div><div class="v num">${alM ? fmtTL(alT / alM) : '–'}</div><div class="s">${alM ? `${fmtN(alM)} ${esc(u.birim || 'adet')} · ${al.length} parti${alDM ? ` · ≈ ${fmtPB(alDT / alDM, alD[0].para_birimi)}` : ''}` : 'bu aralıkta alış yok'}</div></div>
+        <div class="kpi" data-od="sat" style="cursor:pointer"><div class="l">Ort. satış fiyatı</div><div class="v num">${rows ? ort(T) : '–'}</div><div class="s">${rows ? `${fmtN(T.m)} ${esc(u.birim || 'adet')} · ${T.sip} sipariş${bekY}` : 'hesaplanamadı'}</div></div>
+        <div class="kpi purple" data-od="sat" style="cursor:pointer"><div class="l">R · GR</div><div class="v num" style="font-size:16px">${ort(R)} · ${ort(G)}</div><div class="s">R ${fmtN(R.m)} · GR ${fmtN(G.m)} ${esc(u.birim || 'adet')}</div></div>
+        <div class="kpi orange" data-od="sat" style="cursor:pointer"><div class="l">Satılanın ort. maliyeti</div><div class="v num">${ortMal != null ? fmtTL(ortMal) : '–'}</div><div class="s">${ortMal != null && ortSat ? `adet başı kâr ${fmtTL(ortSat - ortMal)} · marj ${fmtN(Math.round(((ortSat - ortMal) / ortSat) * 1000) / 10)}%` : 'FIFO / LIFO'}${T.m - T.mm > 0 ? ` · ${fmtN(T.m - T.mm)} maliyetsiz` : ''}</div></div>
+        <div class="kpi green" data-od="al" style="cursor:pointer"><div class="l">Ort. alış maliyeti</div><div class="v num">${alM ? fmtTL(alT / alM) : '–'}</div><div class="s">${alM ? `${fmtN(alM)} ${esc(u.birim || 'adet')} · ${al.length} parti${alDM ? ` · ≈ ${fmtPB(alDT / alDM, alD[0].para_birimi)}` : ''}` : 'bu aralıkta alış yok'}</div></div>
       </div>
-      <p class="tiny" style="margin:0">Tutarlar KDV hariç, iskonto düşülmüş; ağırlıklı ortalama = toplam tutar ÷ toplam adet. Satışlar sevk tarihine göre (sevk edilmiş siparişler)${ui.bek ? '; bekleyen siparişler sipariş tarihine göre satış ortalamasına eklenir, maliyet ve kâra girmez (maliyet sevkte belli olur)' : ''}, alışlar giriş tarihine göre.${a || b ? ` Aralık: ${a ? fmtD(a) : 'başlangıç'} – ${b ? fmtD(b) : 'bugün'}.` : ''}</p>`;
+      <p class="tiny" style="margin:0">Kutulara dokununca hangi siparişlerden / partilerden geldiği görünür. Tutarlar KDV hariç, iskonto düşülmüş; ağırlıklı ortalama = toplam tutar ÷ toplam adet. Satışlar sevk tarihine göre (sevk edilmiş siparişler)${ui.bek ? '; bekleyen siparişler sipariş tarihine göre satış ortalamasına eklenir, maliyet ve kâra girmez (maliyet sevkte belli olur)' : ''}, alışlar giriş tarihine göre.${a || b ? ` Aralık: ${a ? fmtD(a) : 'başlangıç'} – ${b ? fmtD(b) : 'bugün'}.` : ''}</p>`;
+    const ar = a || b ? ` · ${a ? fmtD(a) : '…'} – ${b ? fmtD(b) : 'bugün'}` : '';
+    $$('[data-od]', g).forEach((k) => (k.onclick = () => (k.dataset.od === 'al' ? ortDetay(`${u.ad} · alış partileri${ar}`, [], [], al, u.birim) : ortDetay(`${u.ad} · satışlar${ar}`, rows, bek, null, u.birim))));
   };
   ciz();
 }
@@ -4120,13 +4143,15 @@ async function raporKar(el, ui) {
         ${eksik > 0 ? `<div class="card" style="border-left:4px solid var(--orange)"><b>${fmtN(eksik)} birim satışın maliyeti bilinmiyor.</b> <span class="muted">Bu satışların maliyeti 0 sayıldığı için kâr olduğundan yüksek görünür. Sebebi ya alış kaydının hiç girilmemiş olması (stoktan fazla satılmış) ya da alışta fiyat boş bırakılmış olmasıdır.</span>
           <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${Object.values(byU).filter((o) => o.eksik > 0).map((o) => `<div><b>${esc(o.ad)}</b> <span class="muted">· ${fmtN(o.eksik)} birim</span> — <a href="#/alis/yeni?urun=${o.id}">Alış gir →</a> · <a href="#/urun/${o.id}">Hareketleri gör →</a></div>`).join('')}</div></div>` : ''}
         <div class="list"><div class="table-wrap"><table class="tbl stack"><thead><tr><th>Ürün</th><th class="r">Miktar</th><th class="r">Ort. satış fiyatı</th><th class="r">Ort. maliyet</th><th class="r">Satış</th><th class="r">Maliyet</th><th class="r">Kâr</th><th class="r">Marj</th></tr></thead>
-          <tbody>${Object.values(byU).sort((a, b) => b.satis - a.satis).map((o) => `<tr><td class="w"><a href="#/urun/${o.id}"><b>${esc(o.ad)}</b></a>${o.eksik ? ` <span class="tiny" style="color:var(--orange)">· ${fmtN(o.eksik)} birim maliyetsiz</span>` : ''}</td><td class="r" data-l="Miktar">${fmtN(o.miktar)}${o.bm ? `<div class="tiny" style="color:var(--orange)">+${fmtN(o.bm)} bekleyen</div>` : ''}</td><td class="r" data-l="Ort. satış">${o.miktar + (o.bm || 0) ? fmtTL((o.satis + (o.bs || 0)) / (o.miktar + (o.bm || 0))) : '–'}</td><td class="r" data-l="Ort. maliyet">${o.miktar - (o.eksik || 0) > 0 ? fmtTL(o.maliyet / (o.miktar - (o.eksik || 0))) : '–'}</td><td class="r" data-l="Satış">${fmtTL(o.satis)}</td><td class="r" data-l="Maliyet">${fmtTL(o.maliyet)}</td><td class="r" data-l="Kâr"><b>${fmtTL(o.kar)}</b></td><td class="r" data-l="Marj">${o.satis ? fmtN(Math.round((o.kar / o.satis) * 1000) / 10) + '%' : '–'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Bu aralıkta sevk edilmiş satış yok</td></tr>'}</tbody>
+          <tbody>${Object.values(byU).sort((a, b) => b.satis - a.satis).map((o) => `<tr><td class="w"><a href="#/urun/${o.id}"><b>${esc(o.ad)}</b></a>${o.eksik ? ` <span class="tiny" style="color:var(--orange)">· ${fmtN(o.eksik)} birim maliyetsiz</span>` : ''}</td><td class="r" data-l="Miktar">${fmtN(o.miktar)}${o.bm ? `<div class="tiny" style="color:var(--orange)">+${fmtN(o.bm)} bekleyen</div>` : ''}</td><td class="r" data-l="Ort. satış">${o.miktar + (o.bm || 0) ? `<a href="#" data-ods="${o.id}">${fmtTL((o.satis + (o.bs || 0)) / (o.miktar + (o.bm || 0)))}</a>` : '–'}</td><td class="r" data-l="Ort. maliyet">${o.miktar - (o.eksik || 0) > 0 ? fmtTL(o.maliyet / (o.miktar - (o.eksik || 0))) : '–'}</td><td class="r" data-l="Satış">${fmtTL(o.satis)}</td><td class="r" data-l="Maliyet">${fmtTL(o.maliyet)}</td><td class="r" data-l="Kâr"><b>${fmtTL(o.kar)}</b></td><td class="r" data-l="Marj">${o.satis ? fmtN(Math.round((o.kar / o.satis) * 1000) / 10) + '%' : '–'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Bu aralıkta sevk edilmiş satış yok</td></tr>'}</tbody>
           ${rows.length ? `<tfoot><tr><td class="w">Toplam</td><td></td><td></td><td></td><td class="r" data-l="Satış">${fmtTL(satis)}</td><td class="r" data-l="Maliyet">${fmtTL(mal)}</td><td class="r" data-l="Kâr">${fmtTL(kar)}</td><td class="r">${satis ? fmtN(Math.round((kar / satis) * 1000) / 10) + '%' : ''}</td></tr></tfoot>` : ''}
         </table></div></div>
         <div id="r-dvz"></div>
         <p class="tiny" style="margin:0 4px 10px">Kâr, sevk tarihine göre ve sevk edilmiş satışlar üzerinden hesaplanır. Satış tutarları KDV hariçtir. İthalattan gelen malların maliyeti dolar maliyeti × sevk günündeki TCMB kuruyla hesaplanır. “Siparişe göre”: her satış kendi siparişinde seçilen FIFO/LIFO ile hesaplanır; FIFO veya LIFO seçerseniz tüm satışlar o yöntemle yeniden hesaplanır (karşılaştırma için).</p>
         <div id="r-bek"></div>`;
       karBekleyen(el.querySelector('#r-bek'));
+      $$('[data-ods]', el).forEach((x) => (x.onclick = (e) => { e.preventDefault(); const id = +x.dataset.ods, o = Object.values(byU).find((y) => y.id === id);
+        ortDetay(`${o?.ad || ''} · satışlar${ui.bas || ui.bit ? ` · ${ui.bas ? fmtD(ui.bas) : '…'} – ${ui.bit ? fmtD(ui.bit) : 'bugün'}` : ''}`, rows.filter((r) => r.urun_id === id), bekR.filter((r) => r.urun_id === id)); }));
       satisGiderleri(rows.map((r) => r.siparis_id), ui.grp === 'Tümü' ? (ui.bas || null) : '9999-12-31', ui.bit || null).then((sg) => {
         const yer = el.querySelector('#r-sg'); if (!yer) return;
         yer.innerHTML = satisGiderKart(sg, kar, num(state.ayarlar?.kdv_orani ?? 0.2) || 0.2, ui.grp === 'Tümü' ? 'Kart komisyonu çekim tarihine, pazaryeri kesintileri sevk tarihine göre. Kart komisyonları PayTR işlem dökümünden her gün kendiliğinden gelir.' : 'Ürün grubu seçiliyken kart komisyonu gösterilmez (grup ayrımı yok); pazaryeri kesintileri bu gruptaki siparişlerden.', satis);
@@ -13208,7 +13233,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.43';
+const APP_V = '4.44';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
