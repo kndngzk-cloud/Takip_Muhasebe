@@ -2476,7 +2476,7 @@ async function viewUrunDetay(id) {
   const [[u], har, bekK, yolK, mo, mfU] = await Promise.all([
     api.get('v_stok', `select=*&id=eq.${id}`),
     api.get('stok_hareketleri', `select=*,siparisler(fis_no,cari_id,cariler(unvan)),cin_kalemler(cin_siparis_id,cin_siparisler(no,kod))&urun_id=eq.${id}&order=tarih.desc,id.desc&limit=1000`),
-    api.get('siparis_kalemleri', `select=miktar,siparis_id,siparisler!inner(id,fis_no,tarih,durum,cari_id,cariler(unvan))&urun_id=eq.${id}&siparisler.durum=eq.Beklemede`).catch(() => []),
+    api.get('siparis_kalemleri', `select=miktar,siparis_id,siparisler!inner(id,fis_no,tarih,durum,cari_id,cin_siparis_id,cariler(unvan),cin_siparisler(no,kod,durum,tahmini_varis))&urun_id=eq.${id}&siparisler.durum=eq.Beklemede`).catch(() => []),
     api.get('cin_kalemler', `select=miktar,devreden,dahil_urun_ids,cin_siparis_id,cin_siparisler!inner(id,no,kod,durum,tahmini_varis,fabrikalar(ad))&urun_id=eq.${id}&cin_siparisler.durum=not.in.(${encodeURIComponent('"Teslim Alındı","İptal"')})`).catch(() => []),
     isAdmin() ? api.rpc('urun_maliyet_oto', { p_urun_id: +id }).catch(() => null) : null,
     api.get('musteri_fiyatlari', `select=*,cariler(id,unvan,kod)&urun_id=eq.${id}&order=tarih.desc,id.desc`).catch(() => [])
@@ -2510,8 +2510,18 @@ async function viewUrunDetay(id) {
       <button class="btn" id="b-dz">${icon('edit')}Sayım / fire</button>
       ${isAdmin() ? `<button class="btn red" id="b-usil">${icon('trash')}Ürünü sil</button>` : ''}
     </div>
-    ${bekSip.length ? `<div class="section-title" id="u-bek">Bekleyen siparişler <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ${fmtN(bekSip.reduce((a, x) => a + x.adet, 0))} adet</span></div>
-    <div class="list">${bekSip.map((x) => `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">Fiş ${x.fis_no} · ${x.cari_id ? `<a href="#/cari/${x.cari_id}">${esc(x.cariler?.unvan || '')}</a>` : ''}</div><div class="st"><span>${fmtD(x.tarih)}</span></div></div><div class="end"><div class="amt">${fmtN(x.adet)} adet</div></div></div>`).join('')}</div>` : ''}
+    ${bekSip.length ? (() => {
+      // stoktan karsilanacaklar (ithalata bagli degil ya da ithalati teslim alinmis) / yoldaki ithalattan karsilanacaklar (ithalat bazinda)
+      const ylMi = (x) => !!x.cin_siparis_id && x.cin_siparisler && !['Teslim Alındı', 'İptal'].includes(x.cin_siparisler.durum);
+      const st = bekSip.filter((x) => !ylMi(x)), yl = bekSip.filter(ylMi);
+      const ad = (a) => fmtN(a.reduce((t, x) => t + x.adet, 0));
+      const satir = (x) => `<div class="row" data-go="#/siparis/${x.id}"><div class="main-col"><div class="t">Fiş ${x.fis_no} · ${x.cari_id ? `<a href="#/cari/${x.cari_id}">${esc(x.cariler?.unvan || '')}</a>` : ''}</div><div class="st"><span>${fmtD(x.tarih)}</span>${x.cin_siparis_id && !ylMi(x) && x.cin_siparisler ? `<span class="badge">${esc(cinNo(x.cin_siparisler.no, x.cin_siparisler.kod))} geldi</span>` : ''}</div></div><div class="end"><div class="amt">${fmtN(x.adet)} adet</div></div></div>`;
+      const gr = {}; yl.forEach((x) => (gr[x.cin_siparis_id] ||= { c: x.cin_siparisler, id: x.cin_siparis_id, l: [] }).l.push(x));
+      const alt = (t, n, ek = '') => `<div class="tiny" style="margin:12px 4px 6px;line-height:1.5"><b style="text-transform:uppercase;letter-spacing:.4px;color:var(--text-2)">${t}</b> · ${n} adet${ek}</div>`;
+      return `<div class="section-title" id="u-bek">Bekleyen siparişler <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ${ad(bekSip)} adet</span></div>
+        ${st.length ? `${alt('Stoktan karşılanacak', ad(st), ` · sevk sonrası eldeki ${fmtN(u.sevk_sonrasi_stok)}`)}<div class="list">${st.map(satir).join('')}</div>` : ''}
+        ${Object.values(gr).map((g) => `${alt(`İthalattan · <a href="#/cin/${g.id}" style="text-transform:none;white-space:nowrap">${esc(cinNo(g.c.no, g.c.kod))}</a>`, ad(g.l), ` · ${esc(g.c.durum)}${g.c.tahmini_varis ? ` · tahmini varış ${fmtD(g.c.tahmini_varis)}` : ''}`)}<div class="list">${g.l.map(satir).join('')}</div>`).join('')}`;
+    })() : ''}
     ${yolC.length ? `<div class="section-title" id="u-yol">Yoldaki ithalatlar</div>
     <div class="list">${yolC.map((x) => `<div class="row" data-go="#/cin/${x.id}"><div class="main-col"><div class="t">${esc(cinNo(x.no, x.kod))} · ${esc(x.fabrikalar?.ad || '')}</div><div class="st">${cinBadge(x.durum)}${x.tahmini_varis ? `<span>tahmini varış ${fmtD(x.tahmini_varis)}</span>` : ''}</div></div><div class="end"><div class="amt">${fmtN(x.adet)} adet</div></div></div>`).join('')}</div>` : ''}
     <div class="section-title" id="u-mf">Müşteriye özel fiyatlar${mfU.length ? ` <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:500">· ${mfU.length} cari</span>` : ''} <a href="#" id="umf-add">+ Cariye fiyat ata</a></div>
@@ -13233,7 +13243,7 @@ async function raporGrafik(el) {
   yukle();
 }
 
-const APP_V = '4.44';
+const APP_V = '4.45';
 /* Tarayicinin (Safari) daha once yazilanlari oneren otomatik doldurma kutucugu cikmasin: giris/sifre alanlari haric
    tum metin alanlarinda kapatilir (odaklanmadan once, cunku tarayici oneriyi odakta acar) */
 const otoDoldurmaKapat = (el) => {
